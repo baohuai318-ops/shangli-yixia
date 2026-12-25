@@ -7,6 +7,14 @@ final class SyncState {
     enum Source { CHAOXING, USST }
     enum Outcome { COMPLETE, PARTIAL, FAILED, SIGN_IN_REQUIRED }
     enum Submission { SUBMITTED, NOT_SUBMITTED, UNKNOWN }
+    static Submission classify(String raw){
+        String status=raw==null?"":raw.trim().replaceAll("\\s+"," ").toLowerCase(java.util.Locale.ROOT);
+        return switch(status){
+            case "已交","已提交","已交付","待批阅","已批阅","已完成","submitted","to be reviewed","reviewed","completed","to be marked" -> Submission.SUBMITTED;
+            case "未交","未提交","待提交","未完成","not submitted","unsubmitted","to be submitted" -> Submission.NOT_SUBMITTED;
+            default -> Submission.UNKNOWN;
+        };
+    }
 
     record Item(String id, String course, String title, Instant deadline, String originalStatus,
                 Submission submission, String officialUrl, boolean notice, String term, String detailUrl) {

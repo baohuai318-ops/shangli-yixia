@@ -9,6 +9,9 @@ public class SyncStateTest {
     private static final Instant SECOND = FIRST.plusSeconds(60);
 
     public static void main(String[] args) {
+        check(classify("To be Submitted")==Submission.NOT_SUBMITTED,"real CX English state");
+        check(classify("To be marked")==Submission.SUBMITTED&&classify("Completed")==Submission.SUBMITTED,"real English completed statuses");
+        check(classify("Not submitted")==Submission.NOT_SUBMITTED&&classify("unknown submitted maybe")==Submission.UNKNOWN,"exact status classification");
         SyncState state = new SyncState();
         Item first = item("1", "第一次作业", Submission.UNKNOWN);
         Item updated = item("1", "第一次作业", Submission.SUBMITTED);

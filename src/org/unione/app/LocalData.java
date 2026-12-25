@@ -158,11 +158,7 @@ final class LocalData {
         for (int index = 0; index < data.length(); index++) {
             JSONObject row = data.getJSONObject(index);
             String status = row.optString("status").trim();
-            Submission submission = switch (status) {
-                case "已交", "已提交", "已交付", "Submitted" -> Submission.SUBMITTED;
-                case "未交", "未提交", "待提交", "Not submitted", "Unsubmitted", "To be submitted" -> Submission.NOT_SUBMITTED;
-                default -> Submission.UNKNOWN;
-            };
+            Submission submission = SyncState.classify(status);
             Instant deadline = null;
             String exact = row.optString("deadline");
             String date = row.optString("date");

@@ -31,14 +31,7 @@ public final class TaskStatusActivity extends Activity {
     private boolean done;
     private int generation;
 
-    static String submissionFor(String raw) {
-        String status = raw == null ? "" : raw.trim();
-        return switch (status) {
-            case "已交", "已提交", "已交付", "Submitted" -> "SUBMITTED";
-            case "未交", "未提交", "待提交", "Not submitted", "Unsubmitted", "To be submitted" -> "NOT_SUBMITTED";
-            default -> "UNKNOWN";
-        };
-    }
+    static String submissionFor(String raw) { return SyncState.classify(raw).name(); }
 
     static boolean validHomeworkUrl(Uri uri) {
         String path=uri.getEncodedPath();

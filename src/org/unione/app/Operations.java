@@ -74,14 +74,11 @@ final class Operations {
     static void present(MainActivity a,SharedPreferences p,JSONObject json,boolean manual){
         JSONObject ann=json.optJSONObject("announcement"),update=json.optJSONObject("latestVersion");
         if(update!=null&&UpdatePolicy.valid(update.optString("url"),update.optString("sha256"),UpdateInstaller.version(a),update.optLong("code"))&&(manual||p.getInt("prompt",0)<update.optInt("code"))){
-            new AlertDialog.Builder(a).setTitle("发现新版本 "+update.optString("name"))
-                .setMessage("下载并校验新版安装包，你可以在 App 内完成升级。")
-                .setNegativeButton("稍后",null).setPositiveButton("下载更新",(d,i)->UpdateInstaller.request(a,update)).show();
+            UiDialog.show(a,"发现新版本 "+update.optString("name"),"下载并校验新版安装包，安装由你确认。","稍后",null,"下载更新",()->UpdateInstaller.request(a,update),null,null);
             p.edit().putInt("prompt",update.optInt("code")).apply();return;
         }        if(manual)message(a,"当前已是最新版本");
         if(ann==null||ann.optString("id").isBlank()||p.getBoolean("read-"+ann.optString("id"),false))return;
-        if(ann.optBoolean("popup"))new AlertDialog.Builder(a).setTitle(ann.optString("title")).setMessage(ann.optString("content"))
-            .setPositiveButton("知道了",(d,i)->p.edit().putBoolean("read-"+ann.optString("id"),true).apply()).show();
+        if(ann.optBoolean("popup"))UiDialog.show(a,ann.optString("title"),ann.optString("content"),null,null,"知道了",()->p.edit().putBoolean("read-"+ann.optString("id"),true).apply(),null,null);
         else {message(a,ann.optString("title")+" · "+ann.optString("content"));p.edit().putBoolean("read-"+ann.optString("id"),true).apply();}
     }
 }

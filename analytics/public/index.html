@@ -1,0 +1,8 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>上理一下 · 使用概况</title><link rel="stylesheet" href="/dashboard.css"><script src="/dashboard.js" defer></script></head>
+<body><main><header><span class="brand">上理一下</span><h1>使用概况</h1><p>每日匿名活跃安装与版本分布，仅供运营参考</p></header>
+<section class="card"><label for="secret">管理访问令牌</label><div class="login"><input id="secret" type="password" autocomplete="off" placeholder="仅在本页面内使用"><button id="connect">连接</button><button class="ghost" id="disconnect">断开</button></div><small id="status">未连接</small></section>
+<section class="metrics"><article class="card"><p>今日活跃安装</p><strong id="active">—</strong></article><article class="card"><p>北京时间</p><strong id="date">—</strong></article></section>
+<section class="card"><h2>版本分布 · 今日</h2><table><thead><tr><th>版本</th><th>活跃安装</th></tr></thead><tbody id="versions"></tbody></table></section>
+<section class="card"><h2>近 14 天活跃安装趋势</h2><div id="trend"></div></section>
+<p class="foot">同一安装每日去重；不等同真实人数、注册人数或实时在线人数。运营面板不展示任何个人账号、课程、成绩、作业或原始匿名标识。</p></main></body></html>

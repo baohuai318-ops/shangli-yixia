@@ -15,8 +15,8 @@ label{display:block;margin:12px 0 4px;font-weight:600}input:not([type=checkbox])
 <section class="card"><h2>功能管理</h2><label><input id="registrar" type="checkbox" checked> 教务同步</label><label><input id="usst" type="checkbox" checked> 一网畅学</label><label><input id="cx" type="checkbox" checked> 学习通</label><div class="grid"><div><label for="revision">配置版本（每次递增）</label><input id="revision" type="number" min="1" value="1"></div><div><label for="days">有效天数</label><input id="days" type="number" min="1" max="90" value="30"></div></div><label for="old">导入上一版配置（可选）</label><input type="file" id="old" accept=".json"><small>导入后将保留历史公告并递增版本号。</small></section>
 <section class="card"><h2>签名与发布</h2><p class="hint">先生成或导入专用运维私钥。私钥仅留在本地，不发给 App 用户，也不上传服务器。</p><button id="generate" class="secondary">首次生成密钥</button><label for="pem">导入已有 PKCS#8 私钥 PEM</label><input type="file" id="pem" accept=".pem,.key,.txt"><div id="keyInfo" class="hint">尚未导入密钥。</div>
 <button id="export" disabled>生成 config.json 和 config.json.sig</button><p id="message"></p></section>
-<section class="card span"><h2>匿名使用概况</h2><p class="hint">独立的云端统计面板仅展示用户自愿开启的匿名安装活跃量、近五分钟在线量与版本分布，不记录校园账号、课程或成绩。请勿将运维签名私钥输入云端面板。</p>
-<label for="statsUrl">已部署的统计面板 HTTPS 地址</label><input id="statsUrl" type="url" placeholder="https://你的统计服务域名/"><button id="openStats" type="button">打开统计面板</button><p id="statsHint" class="hint">未配置线上统计服务时，不能获取实际使用数据。</p></section>
+<section class="card span"><h2>匿名使用概况</h2><p class="hint">独立的云端统计面板仅展示每日匿名活跃安装数及版本分布，不记录校园账号、课程或成绩。请勿将运维签名私钥输入云端面板。</p>
+<label for="statsUrl">已部署的统计面板 HTTPS 地址</label><input id="statsUrl" type="url" value="https://shangli-yixia-activity.pages.dev/"><button id="openStats" type="button">打开统计面板</button><p id="statsHint" class="hint">独立管理令牌仅输入统计面板，不传给应用或公告工具。</p></section>
 <section class="card span"><h2>发布前预览</h2><pre id="preview">配置预览将在生成时显示。</pre><p class="hint">将导出的两个签名文件发布到你控制的 HTTPS 静态目录，并将公钥与完整 config.json 地址填入项目配置。控制台不会擅自上传任何文件。未配置真实托管地址之前，手机端不能远程接收。</p></section>
 </main>
 <script>

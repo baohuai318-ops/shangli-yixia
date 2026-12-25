@@ -58,25 +58,30 @@ final class ReminderSettings {
         s.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{a.getColor(R.color.accent),a.getColor(R.color.surface)}));
         return s;
     }
-    /** Add independently functional school reminders and their lead-time controls. */
+    private static void separator(Activity a,LinearLayout group){View v=new View(a);v.setBackgroundColor(a.getColor(R.color.rule));group.addView(v,-1,Math.max(1,dp(a,1)));}
+    private static LinearLayout row(Activity a){LinearLayout r=new LinearLayout(a);r.setGravity(Gravity.CENTER_VERTICAL);r.setMinimumHeight(dp(a,52));r.setPadding(0,dp(a,7),0,dp(a,7));return r;}
+    private static TextView value(Activity a,String value){TextView t=text(a,value,14,R.color.muted,false);t.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);t.setPadding(dp(a,12),dp(a,4),0,dp(a,4));return t;}
+    private static void switchRow(Activity a,LinearLayout group,String label,boolean checked,java.util.function.Consumer<Boolean> action){
+        LinearLayout r=row(a);TextView name=text(a,label,16,R.color.ink,false);r.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        Switch sw=toggle(a,"",checked);sw.setContentDescription(label);r.addView(sw,new LinearLayout.LayoutParams(-2,-2));
+        sw.setOnCheckedChangeListener((v,on)->action.accept(on));r.setOnClickListener(v->sw.setChecked(!sw.isChecked()));group.addView(r,-1,-2);
+    }
+    /** Grouped rows, one primary switch per reminder and time text only when enabled. */
     static void render(Activity a,LinearLayout parent,SharedPreferences prefs,Runnable changed,Runnable requestNotifications){
         section(a,parent,"提醒设置");LinearLayout group=card(a,parent);
         for(Kind kind:new Kind[]{Kind.CLASS,Kind.EXAM,Kind.TASK}){
-            LinearLayout line=new LinearLayout(a);line.setGravity(Gravity.CENTER_VERTICAL);
-            Switch sw=toggle(a,kind.label,enabled(prefs,kind));line.addView(sw,new LinearLayout.LayoutParams(0,-2,1));
-            Button timing=button(a,leadLabel(lead(prefs,kind)),()->chooseLead(a,prefs,kind,changed));
-            timing.setEnabled(sw.isChecked());line.addView(timing,-2,-2);group.addView(line,-1,-2);
-            sw.setOnCheckedChangeListener((v,on)->{
-                set(prefs,kind,on?priorLead(prefs,kind):0);timing.setText(leadLabel(lead(prefs,kind)));timing.setEnabled(on);
-                changed.run();
-            });
-            if(kind!=Kind.TASK){View rule=new View(a);rule.setBackgroundColor(a.getColor(R.color.rule));group.addView(rule,-1,Math.max(1,dp(a,1)));}
+            LinearLayout line=row(a);
+            LinearLayout labels=column(a);TextView title=text(a,kind.label,16,R.color.ink,false);labels.addView(title);
+            TextView timing=text(a,leadLabel(lead(prefs,kind))+"  ›",13,R.color.accent,false);timing.setVisibility(enabled(prefs,kind)?View.VISIBLE:View.GONE);labels.addView(timing);
+            labels.setPadding(0,0,dp(a,8),0);line.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+            Switch sw=toggle(a,"",enabled(prefs,kind));sw.setContentDescription(kind.label);line.addView(sw,new LinearLayout.LayoutParams(-2,-2));group.addView(line,-1,-2);
+            labels.setOnClickListener(v->{if(sw.isChecked())chooseLead(a,prefs,kind,changed);else sw.setChecked(true);});
+            sw.setOnCheckedChangeListener((v,on)->{set(prefs,kind,on?priorLead(prefs,kind):0);timing.setText(leadLabel(lead(prefs,kind))+"  ›");timing.setVisibility(on?View.VISIBLE:View.GONE);changed.run();});
+            if(kind!=Kind.TASK)separator(a,group);
         }
-        if(!Reminders.systemAllowed(a)){
-            description(a,group,"系统通知权限未开启，提醒无法送达。");
-            if(requestNotifications!=null)group.addView(button(a,"开启系统通知",requestNotifications),-1,-2);
+        if(!Reminders.systemAllowed(a)&&requestNotifications!=null){
+            separator(a,group);LinearLayout line=row(a);line.addView(text(a,"系统通知未授权",14,R.color.muted,false),new LinearLayout.LayoutParams(0,-2,1));TextView open=text(a,"开启  ›",14,R.color.accent,true);line.addView(open,-2,-2);line.setOnClickListener(v->requestNotifications.run());group.addView(line,-1,-2);
         }
-        description(a,parent,"各类提醒独立生效；系统省电、休眠可能使提醒延迟。新增作业/成绩更新通知与到期提醒分开。");
     }
     private static void chooseLead(Activity a,SharedPreferences p,Kind kind,Runnable changed){
         String[] values=new String[LEADS.length];int index=-1;for(int i=0;i<LEADS.length;i++){values[i]=leadLabel(LEADS[i]);if(lead(p,kind)==LEADS[i])index=i;}
@@ -101,20 +106,19 @@ final class ReminderSettings {
     static int weekAt(LocalDate day,LocalDate start){return Math.toIntExact((monday(day).toEpochDay()-monday(start).toEpochDay())/7+1);}
     static void renderTimetable(Activity a,LinearLayout parent,SharedPreferences p,LocalDate termStart,Runnable changed){
         section(a,parent,"课程表设置");LinearLayout box=card(a,parent);
-        description(a,box,AcademicTerm.now().label()+" · 依据已同步教务课表");
-        Switch weekend=toggle(a,"隐藏周末",p.getBoolean(HIDE_WEEKEND,false));box.addView(weekend,-1,-2);
-        weekend.setOnCheckedChangeListener((v,on)->{p.edit().putBoolean(HIDE_WEEKEND,on).apply();changed.run();});
-        description(a,box,"仅改变周课表显示，不关闭周末课程提醒。");
-        Switch compact=toggle(a,"隐藏末尾空白第13节",p.getBoolean(COMPACT_PERIODS,false));box.addView(compact,-1,-2);
-        compact.setOnCheckedChangeListener((v,on)->{p.edit().putBoolean(COMPACT_PERIODS,on).apply();changed.run();});
-        description(a,box,"实际有第13节课程时仍显示完整课表。");
+        TextView semester=text(a,AcademicTerm.now().label(),13,R.color.muted,false);semester.setPadding(0,dp(a,2),0,dp(a,6));box.addView(semester);
+        switchRow(a,box,"隐藏周末",p.getBoolean(HIDE_WEEKEND,false),on->{p.edit().putBoolean(HIDE_WEEKEND,on).apply();changed.run();});
+        separator(a,box);
+        switchRow(a,box,"隐藏空白第13节",p.getBoolean(COMPACT_PERIODS,false),on->{p.edit().putBoolean(COMPACT_PERIODS,on).apply();changed.run();});
+        separator(a,box);
         LocalDate today=LocalDate.now(AcademicTerm.SHANGHAI);int current=termStart.toEpochDay()==0?1:Math.max(1,Math.min(30,weekAt(today,termStart)));
-        box.addView(button(a,"校正当前周次（第 "+current+" 周）",()->{
+        LinearLayout week=row(a);week.addView(text(a,"校正当前周次",16,R.color.ink,false),new LinearLayout.LayoutParams(0,-2,1));week.addView(value(a,"第 "+current+" 周  ›"),-2,-2);box.addView(week,-1,-2);
+        week.setOnClickListener(v->{
             NumberPicker n=new NumberPicker(a);n.setMinValue(1);n.setMaxValue(30);n.setValue(current);
             new AlertDialog.Builder(a).setTitle("当前为第几教学周").setView(n).setNegativeButton("取消",null).setPositiveButton("保存",(d,k)->{
                 p.edit().putLong("start-"+AcademicTerm.now().key(),startForWeek(today,n.getValue()).toEpochDay()).apply();changed.run();
             }).show();
-        }),-1,-2);
-        description(a,box,"校正仅更改本机当前学期周次，不修改学校记录。");
+        });
+        description(a,box,"校正和隐藏选项仅改变本机课表显示。");
     }
 }

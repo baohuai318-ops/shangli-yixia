@@ -39,6 +39,17 @@ final class CxTaskNavigation {
                 if(matches.length!==1)return {state:matches.length?'ambiguous-task':'task-not-found'};
                 if(window.uniOneCxTaskOpened)return {state:'wait'};
                 const row=matches[0], title=row.querySelector('.overHidden2');
+                // The verified Learning通 work list exposes the actual homework href
+                // on the visible task row. Follow that existing authorized GET
+                // if it matches the observed provider route and exact work identity.
+                try{
+                  const raw=row.getAttribute('data');
+                  if(raw&&expectedId){const u=new URL(raw,location.href);
+                    if(official(u)&&(!u.port||u.port==='443')&&u.pathname==='/mooc-ans/mooc2/work/task'&&u.searchParams.getAll('workId').length===1&&u.searchParams.get('workId')===expectedId){
+                      window.uniOneCxTaskOpened=true;location.assign(u.href);return {state:'opened-task'};
+                    }
+                  }
+                }catch(ignored){}
                 const link=title.closest('a[href]');
                 if(link){
                   try{

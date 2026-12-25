@@ -76,7 +76,7 @@ public class TaskReadActivity extends Activity {
                     const bodyText=blocks.map(e=>(e.innerText||"").trim()).filter(Boolean).join("\\n\\n");
                     if(files.length||bodyText)return {text:bodyText||(files.length?"老师提供了 "+files.length+" 份作业附件。":""),files};
                   }
-                   const selectors=['.homework-description','.homework-content','.assignment-description','.assignment-content','.work-content','.question-content','.task-description','#workContent','.work_question','#workQuestion'];
+                   const selectors=['.questionLi .mark_name .qtContent','.questionLi .qtContent','.homework-description','.homework-content','.assignment-description','.assignment-content','.work-content','.question-content','.task-description','#workContent','.work_question','#workQuestion'];
                   const visible=e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';
                   const rows=[];
                   for(const selector of selectors){

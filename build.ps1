@@ -67,3 +67,11 @@ Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.WordPreviewTe
 
 Run $java @('--release','17','-encoding','UTF-8','-cp',$tests,'-d',$tests,"$PSScriptRoot/src/org/unione/app/CourseTermMatcher.java","$PSScriptRoot/test/org/unione/app/CourseTermMatcherTest.java")
 Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.CourseTermMatcherTest')
+
+Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/CxSubmitScripts.java","$PSScriptRoot/test/org/unione/app/CxSubmitScriptFixture.java")
+$cxFixture=Join-Path $tests 'cx-submit-fixtures'
+Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.CxSubmitScriptFixture',$cxFixture)
+$node=Get-Command node -ErrorAction SilentlyContinue
+if($node){Run $node.Source @("$PSScriptRoot/test/org/unione/app/CxSubmitScriptsTest.cjs",$cxFixture)}else{Write-Warning 'Node.js unavailable; generated CX fixtures, DOM interaction tests not run.'}
+Run $java @('--release','17','-encoding','UTF-8','-cp',$android,'-d',$tests,"$PSScriptRoot/src/org/unione/app/CxNativeDrafts.java","$PSScriptRoot/test/org/unione/app/CxNativeDraftsTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-cp',"$tests;$android",'org.unione.app.CxNativeDraftsTest')

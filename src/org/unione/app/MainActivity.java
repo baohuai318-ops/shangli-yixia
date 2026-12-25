@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         Chrome.install(this,brandSplash());
         Repository.read(this,d->{},()->{
             show();
-            if(saved==null)Operations.foreground(this);
+            if(saved==null)Operations.foreground(this);handler.postDelayed(()->{if(data!=null&&hasWindowFocus()){Telemetry.maybePrompt(this);handler.postDelayed(this::maybeBackgroundPrompt,500);}},1800);
             if(saved==null&&!data.settings.getBoolean("campus-connected",false))campusLogin(true);else {refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();scheduleRefresh();handler.postDelayed(this::askAssignmentNotifications,1200);}
         });
     }
@@ -110,7 +110,7 @@ public class MainActivity extends Activity {
 
     private void show() {
         if(data==null)return;
-        android.widget.FrameLayout root=new android.widget.FrameLayout(this); root.setClipChildren(false);root.setClipToPadding(false);
+        android.widget.FrameLayout root=new android.widget.FrameLayout(this); root.setClipChildren(false);root.setClipToPadding(selected==4&&sub==2);
         root.setBackgroundColor(PAPER);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -133,10 +133,10 @@ public class MainActivity extends Activity {
         boolean night=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
         GradientDrawable outline=new GradientDrawable();outline.setColor(0x01ffffff);outline.setCornerRadius(dp(32));
         shell.setBackground(outline);shell.setElevation(dp(8));shell.setClipToOutline(true);
-        shell.addView(new GlassBackdrop(this,scroll,dp(32),false,night,PAPER),new android.widget.FrameLayout.LayoutParams(-1,-1));
+        if(selected==4&&sub==2){GradientDrawable clean=new GradientDrawable();clean.setColor(getColor(R.color.surface));clean.setCornerRadius(dp(32));View base=new View(this);base.setBackground(clean);shell.addView(base,new FrameLayout.LayoutParams(-1,-1));}else shell.addView(new GlassBackdrop(this,scroll,dp(32),false,night,PAPER),new android.widget.FrameLayout.LayoutParams(-1,-1));
         android.widget.FrameLayout.LayoutParams navParams=new android.widget.FrameLayout.LayoutParams(-1,dp(68),Gravity.BOTTOM);
         navParams.setMargins(dp(14),0,dp(14),dp(10));root.addView(shell,navParams);
-        View droplet=new GlassBackdrop(this,scroll,dp(28),true,night,PAPER);droplet.setElevation(dp(2));
+        View droplet;if(selected==4&&sub==2){droplet=new View(this);droplet.setBackground(ripple(getColor(R.color.tint),dp(28)));}else droplet=new GlassBackdrop(this,scroll,dp(28),true,night,PAPER);droplet.setElevation(dp(2));
         android.widget.FrameLayout.LayoutParams dropParams=new android.widget.FrameLayout.LayoutParams(0,dp(58),Gravity.CENTER_VERTICAL);
         shell.addView(droplet,dropParams);
         LinearLayout navigation = new LinearLayout(this);
@@ -226,13 +226,29 @@ public class MainActivity extends Activity {
         }
     };
     @Override protected void onResume() {
-        super.onResume(); resumed=true;if(data==null)return;tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();animated=false;show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
+        super.onResume(); resumed=true;Telemetry.start(this);if(data==null)return;tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();animated=false;show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
         scheduleRefresh();
     }
 
     @Override protected void onPause() {
-        handler.removeCallbacks(periodic);
+        handler.removeCallbacks(periodic);Telemetry.stop();
         resumed=false;handler.removeCallbacks(tick); super.onPause();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused)handler.postDelayed(()->{if(data!=null&&hasWindowFocus()){Telemetry.maybePrompt(this);handler.postDelayed(this::maybeBackgroundPrompt,500);}},1800);
+    }
+
+    private boolean backgroundPrompting;
+    private void maybeBackgroundPrompt(){
+        if(data==null||!resumed||isFinishing()||isDestroyed()||!hasWindowFocus()||backgroundPrompting||!data.settings.getBoolean("campus-connected",false)||data.settings.getBoolean("background-update-asked",false))return;
+        if(data.settings.getBoolean("background-auto-update",false)){data.settings.edit().putBoolean("background-update-asked",true).apply();return;}
+        backgroundPrompting=true;
+        Runnable skip=()->data.settings.edit().putBoolean("background-update-asked",true).apply();
+        Runnable enable=()->{data.settings.edit().putBoolean("background-update-asked",true).putBoolean("background-auto-update",true).putBoolean(GradeWatchJob.CONFIG,true).apply();updateAlarms();
+            if(!Reminders.allowed(this)&&android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},87);};
+        if(UiDialog.show(this,"后台自动更新","在系统允许时，每小时检查新作业、成绩和校园通知，发现更新就提醒你。无需长驻后台，可在设置随时关闭。","暂不开启",skip,"开启",enable,skip,()->backgroundPrompting=false)==null)backgroundPrompting=false;
     }
 
     private void refreshCardOnOpen(){
@@ -1023,7 +1039,7 @@ public class MainActivity extends Activity {
             String state=switch(item.submission()){case SUBMITTED->"已提交";case NOT_SUBMITTED->"未提交";case UNKNOWN->"提交状态未知";};
             textColumn.addView(label(state,13,switch(item.submission()){case SUBMITTED->getColor(R.color.secondary);case NOT_SUBMITTED->getColor(overdue?R.color.warning:R.color.exam_mark);case UNKNOWN->MUTED;},false));
         }
-        TextView details=touch("详情",14,ACCENT,()->{if(!item.notice())AssignmentActivity.open(this,source,item);else DetailActivity.lines(this,item.title(),List.of(item.course(),"课程通知 · "+name(source)));});
+        TextView details=touch("详情",14,ACCENT,()->{if(!item.notice())AssignmentActivity.open(this,source,item,source==Source.CHAOXING&&!CourseTermMatcher.names(currentCourseNames()).isEmpty()&&CourseTermMatcher.names(currentCourseNames()).contains(CourseTermMatcher.name(item.course()))&&belongsTo(item,AcademicTerm.now())?AcademicTerm.now().key():"");else DetailActivity.lines(this,item.title(),List.of(item.course(),"课程通知 · "+name(source)));});
         details.setContentDescription(item.notice()?"通知详情":"作业详情");details.setPadding(dp(14),0,dp(14),0);details.setBackground(ripple(getColor(R.color.tint),dp(22)));
         LinearLayout.LayoutParams btn=new LinearLayout.LayoutParams(-2,-2);btn.leftMargin=dp(10);row.addView(details,btn);
         body.addView(row,new LinearLayout.LayoutParams(-1,-2));space(10);
@@ -1099,6 +1115,12 @@ public class MainActivity extends Activity {
             Toast.makeText(this,"已清理公开页面缓存",Toast.LENGTH_SHORT).show();
         });
         link("隐私政策","查看",()->PrivacyPolicy.show(this));
+        if(Telemetry.available(this)){
+            Switch stats=new Switch(this);stats.setText(Telemetry.LABEL);stats.setTextSize(16);stats.setPadding(0,dp(10),0,dp(10));
+            stats.setChecked(Telemetry.enabled(this));
+            stats.setOnCheckedChangeListener((button,on)->Telemetry.choose(this,on));body.addView(stats);
+            note("每日统计一次匿名活跃安装及版本，可随时关闭");
+        }
         rule();
         body.addView(label("服务地址", 20, INK, true));
         space(12);
@@ -1119,7 +1141,7 @@ public class MainActivity extends Activity {
         Switch background=new Switch(this);background.setText("后台自动更新");background.setTextSize(16);background.setPadding(0,dp(10),0,dp(10));
         background.setChecked(data.settings.getBoolean("background-auto-update",false));
         background.setOnCheckedChangeListener((button,on)->{
-            data.settings.edit().putBoolean("background-auto-update",on).putBoolean(GradeWatchJob.CONFIG,on).apply();if(on&&!Reminders.allowed(this)&&android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},87);updateAlarms();
+            data.settings.edit().putBoolean("background-update-asked",true).putBoolean("background-auto-update",on).putBoolean(GradeWatchJob.CONFIG,on).apply();if(on&&!Reminders.allowed(this)&&android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},87);updateAlarms();
         });body.addView(background);
         note("每小时检查作业、成绩和校园通知，系统休眠时可能延迟");
         if(data.settings.getBoolean("background-auto-update",false)){
@@ -1138,7 +1160,7 @@ public class MainActivity extends Activity {
         action("退出登录并清除数据",false,()->new AlertDialog.Builder(this)
             .setTitle("退出并清除数据？")
             .setMessage("清除 上理一下 内的全部登录会话、课表、作业草稿与本地缓存，不会删除学校服务器上的数据。下次打开需重新登录。")
-            .setNegativeButton("取消",null).setPositiveButton("退出并清除",(d,n)->{
+            .setNegativeButton("取消",null).setPositiveButton("退出并清除",(d,n)->{Telemetry.choose(this,false);
                 suspendQuickRefresh();android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
                 if(manager==null||!manager.clearApplicationUserData()){quickSuspended=false;Operations.message(this,"未能清除，请在系统设置中重试");}
             }).show());
@@ -1269,7 +1291,7 @@ public class MainActivity extends Activity {
     private void launch(Source source, boolean sync, boolean clear, String url) {launch(source,sync,clear,url,false);}
     private void launch(Source source, boolean sync, boolean clear, String url,boolean workOnly) {
         if(!clear&&!Operations.enabled(source.name())){Operations.message(this,"平台维护中");refreshNext();return;}
-        suspendQuickRefresh();Class<?> platform = source == Source.USST ? PlatformActivity.School.class : PlatformActivity.Chaoxing.class;
+        suspendQuickRefresh();if(source==Source.CHAOXING&&!sync&&!clear)CxNativeDrafts.clearAll(this);Class<?> platform = source == Source.USST ? PlatformActivity.School.class : PlatformActivity.Chaoxing.class;
         Intent intent = new Intent(this, platform).putExtra("rules",Operations.rules()).putExtra("sync", sync).putExtra("clear", clear).putExtra("workOnly",workOnly);
         if (url != null) intent.putExtra("url", url);
         if(!clear&&source==Source.CHAOXING){
@@ -1291,7 +1313,7 @@ public class MainActivity extends Activity {
         if(request==94){
             if(result==RESULT_OK&&intent!=null)try{
                 Source source=Source.valueOf(intent.getStringExtra("taskSource"));String id=intent.getStringExtra("taskIdentity"),raw=intent.getStringExtra("taskStatus");
-                Submission state=Set.of("已交","已提交","已交付","Submitted").contains(raw)?Submission.SUBMITTED:Set.of("未交","未提交","Not submitted").contains(raw)?Submission.NOT_SUBMITTED:Submission.UNKNOWN;
+                Submission state=SyncState.classify(raw);if(source==Source.CHAOXING&&state==Submission.SUBMITTED&&id!=null)CxNativeDrafts.clearWork(this,AssignmentActivity.key(source.name(),id));
                 if(state!=Submission.UNKNOWN)Repository.read(this,next->next.updateOne(source,id,raw,state),()->{show();updateAlarms();});
             }catch(Exception ignored){}
             return;
