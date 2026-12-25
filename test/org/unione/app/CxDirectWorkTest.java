@@ -112,7 +112,7 @@ public final class CxDirectWorkTest {
         ok(!CxDirectWorkList.courseReadRedirect(middle,realLegacy+"&t=12345678901234567"),"oversized timestamp rejected");
         ok(CxDirectWorkList.courseReadRedirect(middle,realLegacy+"&t=1234.12"),"bounded decimal timestamp safe on exact landing route");
         ok(CxDirectWorkList.courseReadRedirect(middle,realLegacy.replace("pageheader=0","pageheader=")),"empty display flag safe on observed landing route");
-        ok(CxDirectWorkList.courseReadRedirect(middle,realLegacy.replace("pageheader=0","pageheader=none")),"alphabetic presentation selector safe on exact landing");
+        ok(CxDirectWorkList.courseReadRedirect(middle,realLegacy.replace("pageheader=0","pageheader=desktop_mode")),"bounded presentation selector safe on exact landing");
         ok(!CxDirectWorkList.courseReadRedirect(middle,realLegacy.replace("pageheader=0","pageheader=https://evil.invalid")),"presentation selector never a URL");
         ok(!CxDirectWorkList.courseReadRedirect(middle,realMiddle2+"&pageheader="),"empty flag not allowed on other route");
         String badTime=CxDirectWorkList.courseRedirectShape(middle,realLegacy+"&t=http%3A%2F%2Fevil.invalid");

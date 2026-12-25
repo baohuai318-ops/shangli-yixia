@@ -122,7 +122,7 @@ final class CxDirectWorkList {
             if(flags.contains(key)){
                 // Empty display options are harmless on the observed official
                 // course landing page; they cannot alter course or account.
-                if((value.isEmpty()||("pageheader".equals(key)&&value.matches("[A-Za-z]{1,12}")))&&Set.of("pageheader","hidehead").contains(key)&&"/mooc2-ans/mycourse/stu".equals(to.getRawPath())
+                if((value.isEmpty()||("pageheader".equals(key)&&value.matches("[A-Za-z0-9_-]{1,24}")))&&Set.of("pageheader","hidehead").contains(key)&&"/mooc2-ans/mycourse/stu".equals(to.getRawPath())
                         &&"mooc2-ans.chaoxing.com".equals(to.getHost()))continue;
                 if(!value.matches("(?i)(?:[0-9]{1,3}|true|false)"))return "bad-"+key+"-"+scalarShape(value);continue;
             }
