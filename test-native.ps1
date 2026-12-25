@@ -6,7 +6,7 @@ $classes=(New-Item -ItemType Directory -Force $Output).FullName
 $src=Join-Path $PSScriptRoot 'src/org/unione/app'
 $tests=Join-Path $PSScriptRoot 'test/org/unione/app'
 function Run([string]$program,[string[]]$arguments){& $program @arguments;if($LASTEXITCODE -ne 0){throw "$program exited with $LASTEXITCODE"}}
-$names=@('SchoolHomeworkApi','SchoolDirectHomework','AttendanceApi','AttendanceWatch','CxDirectWorkList','CxDirectWorkFetch','CxAttachmentPolicy','AcademicTerm','ExamTime','RegistrarDirect','RegistrarPlanDirect')
-$testNames=@('SchoolDirectHomeworkTest','AttendanceApiTest','AttendanceWatchTest','CxDirectWorkTest','CxAttachmentPolicyTest','RegistrarDirectTest')
+$names=@('SchoolHomeworkApi','SchoolDirectHomework','AttendanceApi','AttendanceWatch','CxDirectWorkList','CxDirectWorkFetch','CxDirectWorkDeadline','CxDirectRoster','CxSessionGuard','CxAttachmentPolicy','AcademicTerm','ExamTime','RegistrarDirect','RegistrarPlanDirect','CoursePortalReader','SchoolDirectRoster')
+$testNames=@('SchoolDirectHomeworkTest','AttendanceApiTest','AttendanceWatchTest','CxDirectWorkTest','CxDirectRosterTest','CxSessionGuardTest','CxAttachmentPolicyTest','RegistrarDirectTest','CoursePortalReaderTest','SchoolDirectRosterTest')
 Run javac (@('--release','17','-encoding','UTF-8','-cp',"$json;$android",'-d',$classes)+@($names|ForEach-Object{Join-Path $src "$_.java"})+@($testNames|ForEach-Object{Join-Path $tests "$_.java"}))
 foreach($test in $testNames){Run java @('-cp',"$classes;$json;$android",('org.unione.app.'+$test))}

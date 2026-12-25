@@ -545,7 +545,8 @@ final class CxSubmitScripts {
         const deadline=dates&&(dates.length===2||/截止|结束|\\b(?:Deadline|Due|End time)\\b/i.test(raw))?dates[dates.length-1].replace(/[/.]/g,'-'):'';
         if(/^(?:未交|未提交|待完成|未完成|TobeSubmitted)$/i.test(value))return {state:'not-submitted',status:value,matched:true,deadline,route:new URL(rows[0].getAttribute('data'),location.href).href};
         if(/^(?:已交|已提交|待批阅|已批阅|已完成|Submitted|TobeReviewed|Reviewed|Completed|Tobemarked)$/i.test(value))return {state:'submitted',status:value,matched:true,deadline,route:new URL(rows[0].getAttribute('data'),location.href).href};
-        return {state:'unknown',matched:true,deadline};
+        if(/^(?:草稿|已暂存|草稿已保存|草稿已暂存|未提交草稿|Draft|SavedDraft|Uncommitted)$/i.test(value))return {state:'draft',status:value,matched:true,deadline,route:new URL(rows[0].getAttribute('data'),location.href).href};
+        return {state:'unknown',status:value,matched:true,deadline,route:new URL(rows[0].getAttribute('data'),location.href).href};
       })()
       """;
 }

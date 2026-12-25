@@ -575,9 +575,9 @@ public class MainActivity extends Activity {
             Instant due=exam(r);if(due!=null)events.add(new Reminders.Event(ReminderSettings.Kind.EXAM,due.toEpochMilli(),r.optString("name")+" · "+TIME.format(due)+" "+room(r)));
         }
         for(Source src:Source.values())for(Item item:data.sync.get(src).items()){
-            if(item.notice()||item.deadline()==null||item.submission()==Submission.SUBMITTED)continue;
+            if(item.notice()||item.deadline()==null||item.deadlineRetained()||item.submission()==Submission.SUBMITTED)continue;
             if(src==Source.CHAOXING&&!belongsTo(item,AcademicTerm.now()))continue;
-            events.add(new Reminders.Event(ReminderSettings.Kind.TASK,item.deadline().toEpochMilli(),item.title()+" 将于 "+TIME.format(item.deadline())+" 截止"));
+            events.add(new Reminders.Event(ReminderSettings.Kind.TASK,item.deadline().toEpochMilli(),item.title()+" 将于 "+(item.deadlineEstimated()?"约 ":"")+TIME.format(item.deadline())+" 截止"));
         }
         android.content.SharedPreferences prefs=data.settings;
         Repository.IO.execute(()->Reminders.scheduleTyped(getApplicationContext(),prefs,events));
@@ -632,8 +632,24 @@ public class MainActivity extends Activity {
         for(String n:names){if(n.equals(name))return palette[index%palette.length];index++;}
         return palette[Math.floorMod(name.hashCode(),palette.length)];
     }
+    private int portalFilter;
+    private void coursePortal(){
+        back("课程表");heading("课程门户");
+        tabs(new String[]{"双平台","一网畅学","学习通"},portalFilter,n->{portalFilter=n;show();});
+        int count=0;for(Source source:Source.values()){
+            if(portalFilter==1&&source!=Source.USST||portalFilter==2&&source!=Source.CHAOXING||!linked(source))continue;
+            JSONArray roster;try{roster=new JSONArray(data.settings.getString("work-roster-"+source.name()+"-"+AcademicTerm.now().key(),"[]"));}catch(JSONException invalid){continue;}if(roster.length()==0)continue;section(name(source));Set<String> seen=new HashSet<>();
+            for(int i=0;i<roster.length();i++){JSONObject course=roster.optJSONObject(i);if(course==null)continue;String url=course.optString("url"),title=course.optString("course");if(url.isBlank()||title.isBlank()||!seen.add(url))continue;count++;
+                Class<?> detail=source==Source.USST?CoursePortalActivity.School.class:CoursePortalActivity.Chaoxing.class;
+                link(title,"课程详情",()->startActivity(new Intent(this,detail).putExtra("courseUrl",url).putExtra("courseName",title).putExtra("term",AcademicTerm.now().key())));
+            }
+        }
+        if(count==0)link("同步本学期课程","账号管理",()->open(4,1));
+    }
     private void courses(){
+        if(sub==2){coursePortal();return;}
         heading("课程");
+        link("课程门户","资料与课堂活动",()->open(1,2));
         if(list("schedule").isEmpty()){link("获取课表","同步教务",()->campusLogin(false));return;}
         if(start().toEpochDay()==0){semesterGrid=true;link("设置本学期开学日","开启准确周课表",this::chooseDate);}
         tabs(new String[]{"周课表","学期课表"},semesterGrid?1:0,i->{if(i==0&&start().toEpochDay()==0){chooseDate();return;}semesterGrid=i==1;show();});
@@ -701,7 +717,7 @@ public class MainActivity extends Activity {
     }
     private Instant exam(JSONObject r){return ExamTime.read(r.optString("time"));}
     private List<JSONObject> exams(){
-        List<JSONObject> a=list("exams");a.removeIf(r->{AcademicTerm t=Forecast.term(r);Instant time=exam(r);if(t==null&&time!=null)t=AcademicTerm.at(time.atZone(AcademicTerm.SHANGHAI).toLocalDate());return !AcademicTerm.now().equals(t);});a.sort(Comparator.comparing(this::exam,Comparator.nullsLast(Comparator.naturalOrder())));return a;
+        List<JSONObject> a=list("exams");a.removeIf(r->{AcademicTerm t=Forecast.term(r);Instant time=exam(r);if(t==null&&time!=null)t=AcademicTerm.at(time.atZone(AcademicTerm.SHANGHAI).toLocalDate());return time==null||!AcademicTerm.now().equals(t);});a.sort(Comparator.comparing(this::exam,Comparator.nullsLast(Comparator.naturalOrder())));return a;
     }
     private LocalDate date(JSONObject r){return exam(r).atZone(AcademicTerm.SHANGHAI).toLocalDate();}
     private void summaryPanel(List<Map.Entry<Source,Item>> rows){
@@ -1073,7 +1089,7 @@ public class MainActivity extends Activity {
         TextView title=label(item.title(),18,INK,true);title.setPadding(0,dp(5),0,dp(5));textColumn.addView(title);
         if(!item.notice()){
             boolean overdue=item.deadline()!=null&&item.deadline().isBefore(Instant.now())&&item.submission()==Submission.NOT_SUBMITTED;
-            String deadline=item.deadline()==null?"截止时间未知":"截止 "+TIME.format(item.deadline());
+            String deadline=item.deadline()==null?"截止时间未知":(item.deadlineRetained()?"上次截止 ":item.deadlineEstimated()?"约截止 ":"截止 ")+TIME.format(item.deadline());
             textColumn.addView(label(deadline+(overdue?" · 已逾期":""),13,overdue?getColor(R.color.warning):MUTED,false));
             String state=switch(item.submission()){case SUBMITTED->"已提交";case NOT_SUBMITTED->"未提交";case UNKNOWN->"提交状态未知";};
             textColumn.addView(label(state,13,switch(item.submission()){case SUBMITTED->getColor(R.color.secondary);case NOT_SUBMITTED->getColor(overdue?R.color.warning:R.color.exam_mark);case UNKNOWN->MUTED;},false));
@@ -1334,6 +1350,7 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(this, platform).putExtra("rules",Operations.rules()).putExtra("sync", sync).putExtra("clear", clear).putExtra("workOnly",workOnly);
         if (url != null) intent.putExtra("url", url);
         if(!clear&&source==Source.CHAOXING){
+            if(data!=null)intent.putExtra("priorCxRoster",data.workRoster(source).toString());
             intent.putStringArrayListExtra("currentCourseNames",currentCourseNames()).putStringArrayListExtra("knownCourseNames",knownCourseNames());
             if(!sync){intent.putExtra("syncAfterLogin",true);data.settings.edit().putBoolean("cx-onboarding-offered",true).remove("cx-onboarding-pending").apply();}
             ArrayList<String> yes=new ArrayList<>(),no=new ArrayList<>();

@@ -18,20 +18,23 @@ final class RegistrarPlanDirect {
     static final String OTHER=RegistrarDirect.ORIGIN+"/jwglxt/xsxy/xsxyqk_cxJxzxjhxfyqFKcxx.html?gnmkdm=N105515";
     private static final String REF=RegistrarDirect.ORIGIN+"/jwglxt/xsxy/xsxyqk_cxXsxyqkIndex.html?echarts=1&gnmkdm=N105515&layout=default";
     private static final int MAX=4*1024*1024;
-    record Node(String id,String parent,String name,double earned,double required){}
+    record Node(String id,String parent,String name,double earned,double required,String pass){}
     record Tree(List<Node> leaves,JSONArray modules){}
-    private static final Pattern NODE=Pattern.compile("<p class='title1' id='p([0-9A-Za-z_-]{1,100})' yxxf='([0-9.]+)' yqzdxf='([0-9.]+)' sftg='([01])'>\"\\s*\\+\\s*\"([^\"&<>]+)&nbsp;");
-    private static final Pattern PARENT=Pattern.compile("<li\\b[^>]*\\bfxfyqjd_id='([0-9A-Za-z_-]*)'[^>]*>",Pattern.CASE_INSENSITIVE);
+    private static final Pattern NODE=Pattern.compile("<p class='title1' id='p([0-9A-Za-z_-]{1,100})' yxxf='([0-9.]*)' yqzdxf='([0-9.]*)' sftg='([01]*)'>\"\\s*\\+\\s*\"([^\"&<>]+)&nbsp;");
+    private static final Pattern PARENT=Pattern.compile("fxfyqjd_id='([0-9A-Za-z_-]*)'");
     private RegistrarPlanDirect(){}
     static Tree tree(String html)throws Exception{
         if(html==null||html.length()>MAX)throw new IOException("tree_shape");
         Matcher m=NODE.matcher(html),p=PARENT.matcher(html);LinkedHashMap<String,Node> nodes=new LinkedHashMap<>();
-        boolean parentFound=p.find();String parent=null;
+        boolean parentFound=p.find();String parent=null;int parentOffset=-1,rawNodes=0;
         while(m.find()){
-            while(parentFound&&p.start()<m.start()){parent=p.group(1);parentFound=p.find();}
-            if(parent==null||m.start()<0||nodes.size()>=64)throw new IOException("tree_shape");
-            double earned=number(m.group(2)),required=number(m.group(3));Node n=new Node(m.group(1),parent,m.group(5).trim(),earned,required);
-            if(n.name().isBlank()||n.name().length()>200||nodes.putIfAbsent(n.id(),n)!=null)throw new IOException("tree_shape");
+            while(parentFound&&p.start()<m.start()){parent=p.group(1);parentOffset=p.start();parentFound=p.find();}
+            if(++rawNodes>256)throw new IOException("tree_shape");
+            String earnedText=m.group(2),requiredText=m.group(3),pass=m.group(4);
+            if(earnedText.isEmpty()&&requiredText.isEmpty()&&pass.isEmpty())continue;
+            if(parent==null||m.start()-parentOffset>3000||earnedText.isEmpty()||requiredText.isEmpty()||!pass.matches("[01]"))throw new IOException("tree_shape");
+            double earned=number(earnedText),required=number(requiredText);Node n=new Node(m.group(1),parent,m.group(5).trim(),earned,required,pass);
+            if(n.name().isBlank()||n.name().length()>200)throw new IOException("tree_shape");Node old=nodes.putIfAbsent(n.id(),n);if(old!=null&&!old.equals(n)||nodes.size()>64)throw new IOException("tree_shape");
         }
         if(nodes.size()<2)throw new IOException("tree_shape");Node root=null;Map<String,List<Node>> children=new LinkedHashMap<>();
         for(Node n:nodes.values()){if(n.parent().isEmpty()){if(root!=null)throw new IOException("tree_shape");root=n;}else{if(!nodes.containsKey(n.parent())||n.id().equals(n.parent()))throw new IOException("tree_shape");children.computeIfAbsent(n.parent(),key->new ArrayList<>()).add(n);}}

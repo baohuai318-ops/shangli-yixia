@@ -40,6 +40,18 @@ public final class RegistrarDirectTest {
         rejects(()->RegistrarPlanDirect.ownId("<label>姓名</label><p class='form-control-static'>1234567890</p>"));
         JSONArray pc=RegistrarPlanDirect.courses("[{\"KCMC\":\"测试课程\",\"KCH\":\"TEST\",\"XF\":\"2.5\",\"XDZT\":\"1\"}]",parsed.leaves().get(0));check(pc.length()==1);check(pc.getJSONObject(0).getString("studyStatus").equals("在修"));check(pc.getJSONObject(0).getString("module").equals("模块"));
         rejects(()->RegistrarPlanDirect.courses("{\"error\":1}",parsed.leaves().get(0)));
+        JSONObject hidden=j("{\"kssj\":\"未放开不可查\"}");
+        JSONObject shown=j(exam.toString()).put("kssj","2027-01-15(09:00-11:00)");JSONObject filtered=RegistrarDirect.parse("exams",t,page(shown,hidden));check(filtered.getBoolean("complete"));check(filtered.getJSONArray("rows").length()==1);check(filtered.getJSONArray("rows").getJSONObject(0).getString("time").equals("2027-01-15(09:00-11:00)"));
+        JSONObject allHidden=RegistrarDirect.parse("exams",t,page(hidden,hidden));check(allHidden.getBoolean("empty")&&allHidden.getBoolean("complete")&&allHidden.getJSONArray("rows").length()==0);check(allHidden.getString("term").equals(t.key()));
+        rejects(()->RegistrarDirect.parse("exams",t,page(hidden,j("{\"kssj\":\"未知格式\"}"))));
+        String blank="fxfyqjd_id='UNKNOWN'<p class='title1' id='pTMP' yxxf='' yqzdxf='' sftg=''>\" + \"模板&nbsp;";
+        RegistrarPlanDirect.Tree repeated=RegistrarPlanDirect.tree((tree+blank+blank).repeat(3));check(repeated.leaves().size()==1);check(repeated.modules().length()==1);
+        rejects(()->RegistrarPlanDirect.tree(tree+tree.replace("sftg='0'>\" + \"模块","sftg='1'>\" + \"模块")));
+        rejects(()->RegistrarPlanDirect.tree(tree+blank.replace("yxxf=''","yxxf='1'")));
+        StringBuilder actualShape=new StringBuilder();for(int repeat=0;repeat<3;repeat++){
+            actualShape.append("fxfyqjd_id=''<p class='title1' id='pROOT' yxxf='25' yqzdxf='50' sftg='0'>\" + \"测试专业&nbsp;");
+            for(int i=1;i<=25;i++)actualShape.append("fxfyqjd_id='ROOT'<p class='title1' id='pC").append(i).append("' yxxf='1' yqzdxf='2' sftg='0'>\" + \"模块").append(i).append("&nbsp;");actualShape.append(blank).append(blank);
+        }RegistrarPlanDirect.Tree liveLike=RegistrarPlanDirect.tree(actualShape.toString());check(liveLike.modules().length()==25&&liveLike.leaves().size()==25);
         System.out.println("RegistrarDirect: "+count+" checks passed");
     }
 }

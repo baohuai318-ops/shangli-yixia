@@ -17,7 +17,8 @@ final class SyncState {
     }
 
     record Item(String id, String course, String title, Instant deadline, String originalStatus,
-                Submission submission, String officialUrl, boolean notice, String term, String detailUrl) {
+                Submission submission, String officialUrl, boolean notice, String term, String detailUrl, boolean deadlineEstimated, boolean deadlineRetained) {
+        Item(String id,String course,String title,Instant deadline,String originalStatus,Submission submission,String officialUrl,boolean notice,String term,String detailUrl){this(id,course,title,deadline,originalStatus,submission,officialUrl,notice,term,detailUrl,false,false);}
         Item(String id,String course,String title,Instant deadline,String originalStatus,Submission submission,String officialUrl,boolean notice,String term){
             this(id,course,title,deadline,originalStatus,submission,officialUrl,notice,term,"");
         }
@@ -77,7 +78,7 @@ final class SyncState {
     }
 
     void update(Source source, Result result, Instant now) {
-        snapshots.put(source, get(source).apply(result, now));
+        Snapshot prior=get(source);if(source==Source.CHAOXING)result=new Result(result.outcome(),preserveDeadline(prior.items(),result.items()),result.explicitEmpty(),result.detail());snapshots.put(source, prior.apply(result, now));
     }
 
     void updateWork(Source source,Result result,Instant now){
@@ -85,15 +86,24 @@ final class SyncState {
         if(result.outcome()==Outcome.COMPLETE&&(!result.items().isEmpty()||result.explicitEmpty())){
             ArrayList<Item> rows=new ArrayList<>();
             for(Item item:previous.items())if(item.notice())rows.add(item);
-            rows.addAll(result.items());
+            rows.addAll(source==Source.CHAOXING?preserveDeadline(previous.items(),result.items()):result.items());
             snapshots.put(source,new Snapshot(rows,Outcome.COMPLETE,previous.lastComplete(),result.detail()));
         }else update(source,result,now);
     }
     void mergeCourseWork(Source source,String courseUrl,List<Item> observations,boolean complete){
         Snapshot previous=get(source);Map<String,Item> map=new LinkedHashMap<>();
         for(Item item:previous.items())if(item.notice()||!complete||!courseUrl.equals(item.officialUrl()))map.put(item.id(),item);
-        for(Item item:observations)map.put(item.id(),item);
+        for(Item item:source==Source.CHAOXING?preserveDeadline(previous.items(),observations):observations)map.put(item.id(),item);
         snapshots.put(source,new Snapshot(new ArrayList<>(map.values()),previous.outcome()==null?Outcome.PARTIAL:previous.outcome(),previous.lastComplete(),previous.detail()));
+    }
+    /** A missing or rounded new CX date must not erase previously verified data.
+     * The retained qualifier prevents an old date from masquerading as a fresh one. */
+    static List<Item> preserveDeadline(List<Item> previous,List<Item> current){
+        Map<String,Item> old=new HashMap<>();for(Item i:previous)old.put(i.id(),i);ArrayList<Item> merged=new ArrayList<>();
+        for(Item now:current){Item before=old.get(now.id());if(before==null||now.notice()||before.notice()||!now.course().equals(before.course())||!now.title().equals(before.title())||!Objects.equals(now.term(),before.term())||before.deadline()==null){merged.add(now);continue;}
+            boolean retain=now.deadline()==null;boolean sameEstimate=now.deadlineEstimated()&&!before.deadlineEstimated()&&!before.deadlineRetained()&&now.deadline()!=null&&Math.abs(java.time.Duration.between(now.deadline(),before.deadline()).toSeconds())<=120;
+            if(retain||sameEstimate)merged.add(new Item(now.id(),now.course(),now.title(),before.deadline(),now.originalStatus(),now.submission(),now.officialUrl(),now.notice(),now.term(),(now.detailUrl()==null||now.detailUrl().isBlank())?before.detailUrl():now.detailUrl(),before.deadlineEstimated(),retain));else merged.add(now);
+        }return merged;
     }
     void mergeNotices(Source source,String category,List<Item> observed,boolean complete){
         Snapshot previous=get(source);Map<String,Item> rows=new LinkedHashMap<>();
@@ -105,7 +115,7 @@ final class SyncState {
         Snapshot previous=get(source);ArrayList<Item> rows=new ArrayList<>();boolean changed=false;
         for(Item item:previous.items()){
             if(!item.notice()&&item.id().equals(identity)){
-                rows.add(new Item(item.id(),item.course(),item.title(),item.deadline(),original,status,item.officialUrl(),false,item.term(),item.detailUrl()));changed=true;
+                rows.add(new Item(item.id(),item.course(),item.title(),item.deadline(),original,status,item.officialUrl(),false,item.term(),item.detailUrl(),item.deadlineEstimated(),item.deadlineRetained()));changed=true;
             }else rows.add(item);
         }
         if(changed)snapshots.put(source,new Snapshot(rows,previous.outcome(),previous.lastComplete(),previous.detail()));

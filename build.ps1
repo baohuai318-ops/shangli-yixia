@@ -75,3 +75,8 @@ $node=Get-Command node -ErrorAction SilentlyContinue
 if($node){Run $node.Source @("$PSScriptRoot/test/org/unione/app/CxSubmitScriptsTest.cjs",$cxFixture)}else{Write-Warning 'Node.js unavailable; generated CX fixtures, DOM interaction tests not run.'}
 Run $java @('--release','17','-encoding','UTF-8','-cp',$android,'-d',$tests,"$PSScriptRoot/src/org/unione/app/CxNativeDrafts.java","$PSScriptRoot/test/org/unione/app/CxNativeDraftsTest.java")
 Run (Join-Path $javaBin 'java.exe') @('-cp',"$tests;$android",'org.unione.app.CxNativeDraftsTest')
+# Native read-only answer/grade review fixtures, including strict no-write guards.
+Run $java @('--release','17','-encoding','UTF-8','-cp',$tests,'-d',$tests,"$PSScriptRoot/src/org/unione/app/CxReviewScripts.java","$PSScriptRoot/test/org/unione/app/CxReviewScriptFixture.java")
+$reviewFixture=Join-Path $tests 'cx-review-fixtures'
+Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.CxReviewScriptFixture',$reviewFixture)
+if($node){Run $node.Source @("$PSScriptRoot/test/org/unione/app/CxReviewScriptsTest.cjs",$reviewFixture)}else{Write-Warning 'Node.js unavailable; CX review fixture interaction tests not run.'}

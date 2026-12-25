@@ -91,10 +91,13 @@ public final class AssignmentActivity extends Activity {
         line(info,i.getStringExtra("deadline"),14,R.color.muted,false);
         description=line(info,"",14,R.color.muted,false);teacherAttachments=new LinearLayout(this);teacherAttachments.setOrientation(1);info.addView(teacherAttachments,-1,-2);
         String detailUrl=i.getStringExtra("detailUrl");
-        if(cxEligible(i)&&!"SUBMITTED".equals(status)&&!"VERIFIED".equals(SubmissionJournal.state(this,key))&&!closed){description.setText("\u6253\u5f00\u4f5c\u4e1a\u5373\u53ef\u67e5\u770b\u5168\u90e8\u9898\u76ee\u548c\u4f5c\u7b54\u3002");}else if((detailUrl!=null&&!detailUrl.isBlank())||("USST".equals(source)?safeSchoolList(i.getStringExtra("officialUrl")):safeCxCourse(i.getStringExtra("officialUrl")))){description.setText("正在读取作业内容…");readDetail();}else description.setText("已同步标题、截止时间和提交状态。平台尚未提供可读取的正文入口。");
+        if(cxEligible(i)){description.setText("打开作业即可查看官方题目、作答、得分与评语。");}else if((detailUrl!=null&&!detailUrl.isBlank())||("USST".equals(source)?safeSchoolList(i.getStringExtra("officialUrl")):safeCxCourse(i.getStringExtra("officialUrl")))){description.setText("正在读取作业内容…");readDetail();}else description.setText("已同步标题、截止时间和提交状态。平台尚未提供可读取的正文入口。");
         if("SUBMITTED".equals(status)||"VERIFIED".equals(SubmissionJournal.state(this,key))||closed){
-            line(info,"SUBMITTED".equals(status)?"已提交的作业仅供查看。":"已截止，不在此修改提交。",14,R.color.muted,false);return;
+            line(info,"SUBMITTED".equals(status)?"已提交的作业仅供查看。":"已截止，不在此修改提交。",14,R.color.muted,false);
+            if(cxEligible(i))button(info,"查看题目、得分与教师评语",this::openCxReview);
+            return;
         }
+        if(cxEligible(i))button(info,"查看官方作答/草稿详情",this::openCxReview);
         LinearLayout draft=card();draftPanel=draft;
         line(draft,"作业草稿",18,R.color.ink,true);
         line(draft,"保存草稿不会提交给老师。",14,R.color.muted,false);
@@ -210,6 +213,12 @@ public final class AssignmentActivity extends Activity {
         }
         save();Intent submit=new Intent(this,CxSubmitActivity.class).putExtra("listUrl",i.getStringExtra("officialUrl")).putExtra("identity",i.getStringExtra("identity")).putExtra("title",i.getStringExtra("title")).putExtra("text",text==null?"":text.getText().toString()).putExtra("submissionKey",key).putExtra("termKey",i.getStringExtra("termKey")).putExtra("deadlineMillis",i.getLongExtra("deadlineMillis",0L)).putExtra("statusOnly",statusOnly).putExtra("recovery",recovery).putExtra("legacyLocalCount",pictures.size());
         startActivityForResult(submit,603);
+    }
+    private void openCxReview(){
+        Intent i=getIntent();if(!cxEligible(i))return;
+        startActivity(new Intent(this,CxSubmitActivity.class).putExtra("listUrl",i.getStringExtra("officialUrl"))
+            .putExtra("identity",i.getStringExtra("identity")).putExtra("title",i.getStringExtra("title"))
+            .putExtra("submissionKey",key).putExtra("termKey",i.getStringExtra("termKey")).putExtra("reviewOnly",true));
     }
     private void showTeacherAttachments(String json){
         if(teacherAttachments==null)return;

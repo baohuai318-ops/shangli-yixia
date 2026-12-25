@@ -5,8 +5,12 @@ import java.net.*;
 import java.nio.*;
 import java.nio.charset.*;
 import java.security.MessageDigest;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.concurrent.*;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Consumer;
 
 /**
  * Bounded read-only network path. Reference routes from GPL-3.0
@@ -15,7 +19,9 @@ import java.util.function.Function;
  */
 final class CxDirectWorkFetch {
     private CxDirectWorkFetch(){}
-    record Response(int status,String location,String html){}
+    record Response(int status,String location,String html,Instant serverDate){
+        Response(int status,String location,String html){this(status,location,html,null);}
+    }
     interface Transport{Response get(String url,String cookie,String userAgent,String referer,long deadline)throws IOException;}
     static final class Trace {
         private volatile String route="none",stage="not-started";
@@ -31,16 +37,23 @@ final class CxDirectWorkFetch {
     private record Cached(String listUrl,String listCookieHash,long expires){}
     private static final long CACHE_TTL=600_000L; private static final int MAX_CACHE=32,MAX_REQUESTS=5;
     private static final Map<Key,Cached> ROUTES=new LinkedHashMap<>(32,0.75f,true);
+    private static final ConcurrentHashMap<String,FutureTask<Response>> GLOBAL_IN_FLIGHT=new ConcurrentHashMap<>();
+    private static final ExecutorService GLOBAL_IO=Executors.newFixedThreadPool(2,r->{Thread t=new Thread(r,"cx-global-read");t.setDaemon(true);return t;});
     static CxDirectWorkList.ListResult fetch(String source,long deadline,Function<String,String> cookies,String userAgent)throws IOException{
         return fetch(source,deadline,cookies,userAgent,new Trace(),CxDirectWorkFetch::get);
     }
     static CxDirectWorkList.ListResult fetch(String source,long deadline,Function<String,String> cookies,String userAgent,Trace trace)throws IOException{
         return fetch(source,deadline,cookies,userAgent,trace,CxDirectWorkFetch::get);
     }
-    static CxDirectWorkList.ListResult fetch(String source,long deadline,Function<String,String> cookies,String userAgent,Transport transport)throws IOException{
+    static CxDirectWorkList.ListResult fetch(String source,long deadline,Function<String,String> cookies,String userAgent,Trace trace,Consumer<CxDirectWorkList.ListResult> checkpoint)throws IOException{
+        return fetch(source,deadline,cookies,userAgent,trace,CxDirectWorkFetch::get,checkpoint);
+    }    static CxDirectWorkList.ListResult fetch(String source,long deadline,Function<String,String> cookies,String userAgent,Transport transport)throws IOException{
         return fetch(source,deadline,cookies,userAgent,new Trace(),transport);
     }
     static CxDirectWorkList.ListResult fetch(String source,long deadline,Function<String,String> cookies,String userAgent,Trace trace,Transport transport)throws IOException{
+        return fetch(source,deadline,cookies,userAgent,trace,transport,x->{});
+    }
+    static CxDirectWorkList.ListResult fetch(String source,long deadline,Function<String,String> cookies,String userAgent,Trace trace,Transport transport,Consumer<CxDirectWorkList.ListResult> checkpoint)throws IOException{
         CxDirectWorkList.Identity identity=CxDirectWorkList.courseIdentity(source);
         if(identity==null){trace.note("none","unsupported-origin");return null;}
         Key key=cacheKey(source,cookies);
@@ -51,12 +64,12 @@ final class CxDirectWorkFetch {
             if(warm!=null&&CxDirectWorkList.listUrl(source,warm.listUrl)&&Objects.equals(warm.listCookieHash,hash(validCookie(cookies.apply(warm.listUrl))))){
                 trace.note("memory","cached-route");
                 CxDirectWorkList.ListResult result=readList(source,warm.listUrl,deadline,cookies,userAgent,trace,transport,"memory",visited);
-                if(result!=null)return result;
+                if(result!=null){checkpoint.accept(result);CxDirectWorkList.ListResult enriched=supplement(source,result,deadline,cookies,userAgent,trace,transport);checkpoint.accept(enriched);return enriched;}
                 forget(key,warm);if("rate-limited".equals(trace.stage))return null;
             }
             for(CxDirectWorkList.Candidate candidate:CxDirectWorkList.candidates(source)){
                 String route=candidate.category(),course=candidate.url();
-                if(trace.requests>=MAX_REQUESTS)break;
+                if(trace.requests>=MAX_REQUESTS-1)break;
                 remaining(deadline);
                 if(!identity.equals(CxDirectWorkList.courseIdentity(course)))continue;
                 Response first;
@@ -83,9 +96,17 @@ final class CxDirectWorkFetch {
                 String list=CxDirectWorkList.discoverList(course,first.html);
                 if(list==null||!CxDirectWorkList.listUrl(source,list)){trace.note(route,"no-validated-list");continue;}
                 CxDirectWorkList.ListResult result=readList(source,list,deadline,cookies,userAgent,trace,transport,route,visited);
-                if(result!=null){rememberValidated(source,list,cookies);return result;}
+                if(result!=null){
+                    checkpoint.accept(result);
+                    CxDirectWorkList.ListResult enriched=supplement(source,result,deadline,cookies,userAgent,trace,transport);
+                    checkpoint.accept(enriched);
+                    if(deadline-System.nanoTime()>300_000_000L)try{rememberValidated(source,list,cookies);}catch(RuntimeException ignored){}
+                    return enriched;
+                }
                 if("rate-limited".equals(trace.stage))return null;
             }
+            Response global=readGlobal(deadline,cookies,userAgent,trace,transport);
+            if(global!=null){CxDirectWorkList.ListResult partial=CxDirectWorkList.globalPartial(source,global.html,global.serverDate);trace.note("global",partial==null?"no-current-work":"verified-partial");return partial;}
             return null;
         }catch(InterruptedIOException timed){trace.note(trace.route,"deadline");throw timed;}
     }
@@ -101,10 +122,52 @@ final class CxDirectWorkFetch {
         if(page==null)return null;
         if(page.status==429){trace.note(route,"rate-limited");return null;}
         if(page.status!=200){trace.note(route,redirect(page.status)?"list-redirect-blocked":"list-http");return null;}
-        CxDirectWorkList.ParseCheck checked=CxDirectWorkList.parseChecked(source,list,page.html);
+        CxDirectWorkList.ParseCheck checked=CxDirectWorkList.parseChecked(source,list,page.html,page.serverDate);
         trace.note(route,checked.result()==null?"list-reject-"+checked.reject():"success");return checked.result();
     }
-    private static boolean redirect(int status){return status==301||status==302||status==303||status==307||status==308;}
+    private static CxDirectWorkList.ListResult supplement(String source,CxDirectWorkList.ListResult base,long deadline,Function<String,String> cookies,String ua,Trace trace,Transport transport){
+        boolean missing=false;for(CxDirectWorkList.Row row:base.rows())if(row.date().isBlank()||row.deadlineEstimated()){missing=true;break;}
+        if(!missing)return base;
+        Response page=readGlobal(deadline,cookies,ua,trace,transport);if(page==null)return base;
+        try{
+            CxDirectWorkList.ListResult enriched=CxDirectWorkList.enrichGlobal(source,base,page.html,page.serverDate);
+            trace.note("global",enriched.rows().equals(base.rows())?"no-matched-deadline":"deadline-enriched");return enriched;
+        }catch(RuntimeException invalid){trace.note("global","parse-unavailable");return base;}
+    }
+    private static Response readGlobal(long deadline,Function<String,String> cookies,String ua,Trace trace,Transport transport){
+        // Reserve one optional global read even when a verified course list needed
+        // the entire bounded candidate-route budget.
+        if(trace.requests>MAX_REQUESTS){trace.note("global","request-cap-skip");return null;}
+        long left=deadline-System.nanoTime();if(left<450_000_000L){trace.note("global","budget-skip");return null;}
+        // Best effort, never lose a successfully verified list if this optional
+        // global read is slow. Two short per-phase HTTP timeouts under the budget.
+        long globalDeadline=System.nanoTime()+Math.min(1_800_000_000L,left-150_000_000L);
+        final String cookie,key;
+        try{cookie=validCookie(cookies.apply(CxDirectWorkList.GLOBAL_WORK));key=hash(cookie);}
+        catch(RuntimeException unavailable){trace.note("global","no-cookie");return null;}
+        if(key==null){trace.note("global","no-cookie");return null;}
+        FutureTask<Response> fresh=new FutureTask<>(()->transport.get(CxDirectWorkList.GLOBAL_WORK,cookie,ua,null,globalDeadline));
+        FutureTask<Response> previous=GLOBAL_IN_FLIGHT.putIfAbsent(key,fresh);FutureTask<Response> task=previous==null?fresh:previous;
+        try{
+            if(previous==null){trace.attempted();trace.note("global","request");GLOBAL_IO.execute(fresh);}
+            else trace.note("global","shared");
+            long ms=(globalDeadline-System.nanoTime())/1_000_000L;if(ms<1)return null;
+            Response page=task.get(ms,TimeUnit.MILLISECONDS);
+            if(page==null||page.status!=200){trace.note("global","unavailable");return null;}
+            return page;
+        }catch(Exception failed){trace.note("global","read-unavailable");return null;}
+        finally{if(previous==null){if(!fresh.isDone())fresh.cancel(true);GLOBAL_IN_FLIGHT.remove(key,fresh);}}
+    }    static Instant verifiedServerDate(String date,String age,long requestStartMs,long receivedMs){
+        if(date==null||receivedMs<requestStartMs||receivedMs-requestStartMs>10000)return null;
+        try{
+            if(age!=null){long seconds=Long.parseLong(age.trim());if(seconds<0||seconds>2)return null;}
+            Instant instant=ZonedDateTime.parse(date,DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+            // Disallow stale HTTP Date/clock anomalies. Only the current official
+            // TLS response, not a cached local wall-clock estimate, anchors countdowns.
+            long stamp=instant.toEpochMilli();if(stamp<requestStartMs-120000L||stamp>receivedMs+120000L)return null;
+            return instant;
+        }catch(RuntimeException invalid){return null;}
+    }    private static boolean redirect(int status){return status==301||status==302||status==303||status==307||status==308;}
     private static int remaining(long deadline)throws InterruptedIOException{
         long ms=(deadline-System.nanoTime())/1_000_000L;
         if(ms<1||Thread.currentThread().isInterrupted())throw new InterruptedIOException("native read deadline");
@@ -154,10 +217,12 @@ final class CxDirectWorkFetch {
         return response;
     }
     private static Response get(String url,String cookie,String userAgent,String referer,long deadline)throws IOException{
+        long requestStart=System.currentTimeMillis();
         HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
         try{
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setRequestMethod("GET");
-            c.setConnectTimeout(remaining(deadline));c.setReadTimeout(remaining(deadline));
+            int timeout=remaining(deadline);if(CxDirectWorkList.GLOBAL_WORK.equals(url))timeout=Math.min(timeout,1000);
+            c.setConnectTimeout(timeout);c.setReadTimeout(timeout);
             c.setRequestProperty("Accept","text/html,application/xhtml+xml;q=0.9");
             c.setRequestProperty("Cache-Control","no-cache");
             c.setRequestProperty("Cookie",cookie);
@@ -165,6 +230,7 @@ final class CxDirectWorkFetch {
             if(userAgent!=null&&!userAgent.isBlank()&&!userAgent.contains("\r")&&!userAgent.contains("\n"))
                 c.setRequestProperty("User-Agent",userAgent);
             int status=c.getResponseCode();
+            Instant serverDate=verifiedServerDate(c.getHeaderField("Date"),c.getHeaderField("Age"),requestStart,System.currentTimeMillis());
             if(redirect(status))return new Response(status,c.getHeaderField("Location"),null);
             if(status!=200)return new Response(status,null,null);
             String type=c.getContentType();if(type==null||!type.toLowerCase(Locale.ROOT).contains("text/html")&&!type.toLowerCase(Locale.ROOT).contains("application/xhtml+xml"))return null;
@@ -185,7 +251,7 @@ final class CxDirectWorkFetch {
                     charset=Charset.forName(name);
                 }
                 String html=charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes.toByteArray())).toString();
-                return new Response(status,null,html);
+                return new Response(status,null,html,serverDate);
             }
         }finally{c.disconnect();}
     }

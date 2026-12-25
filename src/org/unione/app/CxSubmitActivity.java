@@ -3,6 +3,9 @@ package org.unione.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.database.Cursor;
 import android.net.Uri;
@@ -38,8 +41,9 @@ public final class CxSubmitActivity extends Activity {
     private Map<String,String> approvedAnswers=Map.of();
     private final Map<String,List<CxAttachmentUpload.Input>> selectedAttachments=new LinkedHashMap<>();
     private final Map<String,LinearLayout> attachmentRows=new LinkedHashMap<>();
-    private final Map<String,Button> attachmentButtons=new LinkedHashMap<>();
-    private static final int PICK_ATTACHMENT=721;
+    private final Map<String,Button> attachmentButtons=new LinkedHashMap<>(),cameraButtons=new LinkedHashMap<>();
+    private static final int PICK_ATTACHMENT=721,PICK_PHOTO=722;
+    private Uri pendingPhoto;private boolean processingPhoto;
     private String pickingQuestion="",approvedUploadJson="{}";
     private volatile boolean uploadCanceled;
     private Thread uploadThread;
@@ -57,7 +61,8 @@ public final class CxSubmitActivity extends Activity {
     private String source,identity,title,writing,key,workId,termKey,courseId,classId,listHost="",listPath="",receiptUrl="",formHost="",formPath="",questionId="",nonce="";
     private long deadline;private int generation,receiptAttempts;private boolean busy,pending,dialogOpen,receiptCheckScheduled,statusOnly,listNotSubmitted,frameRequested,verifiedOpenForm;
     private Uri sourceUri;
-    private boolean recovery,recoveryVerified,providerConfirmed,providerConfirmRequested;
+    private boolean recovery,recoveryVerified,providerConfirmed,providerConfirmRequested,reviewOnly;
+    private String reviewHost="",reviewState="",reviewStatus="";private int reviewLinks;
     private long submitClickedAt,providerConfirmedAt;private int postConfirmClear;private boolean formClaimed;
     private static final Set<String> ACTIVE_FORMS=new HashSet<>();
     private String param(Uri u,String... names){
@@ -78,6 +83,12 @@ public final class CxSubmitActivity extends Activity {
         String c=param(u,"courseid","courseId"),cl=param(u,"clazzid","clazzId","classId");
         return (c.isEmpty()||courseId.equals(c))&&(cl.isEmpty()||classId.isEmpty()||classId.equals(cl));
     }
+    private boolean reviewWork(Uri u){
+        if(!official(u)||reviewHost.isEmpty()||!reviewHost.equals(u.getHost())||!CxReviewScripts.allowedPath(u.getEncodedPath())||
+           !workId.equals(param(u,"workId"))||!param(u,"workid").isEmpty())return false;
+        String c=param(u,"courseid","courseId"),cl=param(u,"clazzid","clazzId","classId");
+        return (c.isEmpty()||courseId.equals(c))&&(cl.isEmpty()||classId.isEmpty()||classId.equals(cl));
+    }
     private boolean form(Uri u){return work(u)&&formHost.equals(u.getHost())&&formPath.equals(u.getEncodedPath());}
     private Uri current(){return Uri.parse(web==null||web.getUrl()==null?"":web.getUrl());}
     private boolean live(){return stage!=Stage.STOPPED&&!isFinishing()&&!isDestroyed();}
@@ -95,16 +106,16 @@ public final class CxSubmitActivity extends Activity {
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         Intent i=getIntent();source=i.getStringExtra("listUrl");if(source==null||source.isBlank())source=i.getStringExtra("officialUrl");if(source==null||source.isBlank())source=i.getStringExtra("url");identity=i.getStringExtra("identity");title=i.getStringExtra("title");writing=i.getStringExtra("text");
-        key=i.getStringExtra("submissionKey");termKey=i.getStringExtra("termKey");deadline=i.getLongExtra("deadlineMillis",0);statusOnly=i.getBooleanExtra("statusOnly",false);recovery=i.getBooleanExtra("recovery",false)&&!statusOnly;
+        key=i.getStringExtra("submissionKey");termKey=i.getStringExtra("termKey");deadline=i.getLongExtra("deadlineMillis",0);reviewOnly=i.getBooleanExtra("reviewOnly",false);statusOnly=i.getBooleanExtra("statusOnly",false)&&!reviewOnly;recovery=i.getBooleanExtra("recovery",false)&&!statusOnly&&!reviewOnly;
         workId=CxSubmitScripts.numericId(identity);sourceUri=Uri.parse(source==null?"":source);courseId=param(sourceUri,"courseid","courseId");classId=param(sourceUri,"clazzid","clazzId","classId");
         ArrayList<String> pictures=i.getStringArrayListExtra("pictures");
         if(state!=null||source==null||!official(sourceUri)||!CxWorkRefreshService.validAuthorizedOrigin(sourceUri)||!courseId.matches("[0-9]+")||
                 workId.isEmpty()||title==null||title.isBlank()||title.length()>300||!statusOnly&&writing!=null&&writing.length()>50000||
                 key==null||!key.matches("CHAOXING-[0-9a-f]{64}")||!AssignmentActivity.key("CHAOXING",identity).equals(key)||
-                termKey==null||!termKey.equals(AcademicTerm.now().key())||!statusOnly&&(pictures!=null&&!pictures.isEmpty()||!journalAllowedAtStart())){
+                termKey==null||!termKey.equals(AcademicTerm.now().key())||!statusOnly&&!reviewOnly&&(pictures!=null&&!pictures.isEmpty()||!journalAllowedAtStart())){
             Toast.makeText(this,"未满足学习通文字提交条件，请重新核实作业。",Toast.LENGTH_LONG).show();finish();return;
         }
-        if(!statusOnly){synchronized(ACTIVE_FORMS){if(!ACTIVE_FORMS.add(key)){Toast.makeText(this,"此作业已有一个作答页面。",Toast.LENGTH_LONG).show();finish();return;}formClaimed=true;}}
+        if(!statusOnly&&!reviewOnly){synchronized(ACTIVE_FORMS){if(!ACTIVE_FORMS.add(key)){Toast.makeText(this,"此作业已有一个作答页面。",Toast.LENGTH_LONG).show();finish();return;}formClaimed=true;}}
         if(writing==null)writing="";pending=statusOnly&&"PENDING".equals(SubmissionJournal.state(this,key));if(recovery)setResult(RESULT_CANCELED,new Intent().putExtra("pending",true));
         draftScope=CxNativeDrafts.scope(this);draftBinding=CxNativeDrafts.hash(termKey,courseId,classId,workId,key,title);
         if(draftScope.isBlank()){Toast.makeText(this,"本机草稿存储暂不可用，请重试。",Toast.LENGTH_LONG).show();finish();return;}
@@ -112,17 +123,17 @@ public final class CxSubmitActivity extends Activity {
         Button back=new Button(this);back.setText("返回");back.setOnClickListener(v->onBackPressed());root.addView(back,-1,-2);
         root.addView(text(title,22,R.color.ink),-1,-2);
         int legacyLocalCount=i.getIntExtra("legacyLocalCount",0);
-        if(!statusOnly&&legacyLocalCount>0)root.addView(text("旧版的 "+Math.min(legacyLocalCount,10)+" 张本机草稿图片不会自动提交；请在对应题目重新选择附件。",12,R.color.muted),-1,-2);
+        if(!statusOnly&&!reviewOnly&&legacyLocalCount>0)root.addView(text("旧版的 "+Math.min(legacyLocalCount,10)+" 张本机草稿图片不会自动提交；请在对应题目重新选择附件。",12,R.color.muted),-1,-2);
         status=text("正在核对学习通作业入口…",15,R.color.muted);root.addView(status,-1,-2);
         review=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(1);
         prompt=text("",15,R.color.ink);body.addView(prompt,-1,-2);
         draftStatus=text("本机草稿自动保存",12,R.color.muted);body.addView(draftStatus,-1,-2);
         clearDraft=new Button(this);clearDraft.setText("清除本机逐题草稿");clearDraft.setVisibility(View.GONE);clearDraft.setOnClickListener(v->clearNativeDraft());body.addView(clearDraft,-1,-2);
-        if(statusOnly)draftStatus.setVisibility(View.GONE);
+        if(statusOnly||reviewOnly)draftStatus.setVisibility(View.GONE);
         questionsPanel=new LinearLayout(this);questionsPanel.setOrientation(1);body.addView(questionsPanel,-1,-2);
         retry=new Button(this);retry.setText("重新读取题目和公式图");retry.setVisibility(View.GONE);retry.setOnClickListener(v->retryForm());body.addView(retry,-1,-2);
         review.addView(body);root.addView(review,new LinearLayout.LayoutParams(-1,0,1));
-        proceed=new Button(this);proceed.setAllCaps(false);proceed.setText("确认正式提交");proceed.setEnabled(false);proceed.setOnClickListener(v->confirmNative());root.addView(proceed,-1,-2);if(statusOnly)proceed.setVisibility(View.GONE);
+        proceed=new Button(this);proceed.setAllCaps(false);proceed.setText("确认正式提交");proceed.setEnabled(false);proceed.setOnClickListener(v->confirmNative());root.addView(proceed,-1,-2);if(statusOnly||reviewOnly)proceed.setVisibility(View.GONE);
         try{
             WebProfiles.prepare(false);
             web=new WebView(this);web.setAlpha(1f);web.setFocusable(false);web.setClickable(false);web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -155,7 +166,7 @@ public final class CxSubmitActivity extends Activity {
                     Uri u=r.getUrl();
                     if(official(u)){
                         if(stage==Stage.COURSE&&(course(u)||list(u))||
-                           stage==Stage.LIST&&list(u)||stage==Stage.OPENING&&(list(u)||work(u))||
+                           stage==Stage.LIST&&list(u)||stage==Stage.OPENING&&(list(u)||work(u)||reviewOnly&&reviewWork(u))||
                            stage==Stage.FORM&&work(u)||stage==Stage.READY&&form(u)||stage==Stage.UPLOADING&&form(u)||
                            stage==Stage.FILLING&&form(u)||
                            stage==Stage.SENDING&&(work(u)||list(u)||course(u))||
@@ -177,7 +188,7 @@ public final class CxSubmitActivity extends Activity {
                 @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){if(r.isForMainFrame())fail("学习通返回错误。");}
             });
             FrameLayout overlay=new FrameLayout(this);overlay.addView(web,new FrameLayout.LayoutParams(-1,-1));overlay.addView(root,new FrameLayout.LayoutParams(-1,-1));Chrome.install(this,overlay);web.loadUrl(source);handler.postDelayed(this::step,400);
-            handler.postDelayed(()->{if(live()&&stage!=Stage.READY&&stage!=Stage.FORM&&(!pending||statusOnly))fail(statusOnly?"未能确认学习通作业列表状态。":"未能验证学习通作业表单，未提交。");},45000);
+            handler.postDelayed(()->{if(live()&&stage!=Stage.READY&&stage!=Stage.FORM&&(!pending||statusOnly))fail(reviewOnly?"作业详情暂未完整读取，请稍后重试。":statusOnly?"未能确认学习通作业列表状态。":"未能验证学习通作业表单，未提交。");},45000);
         }catch(Exception e){fail("无法打开学习通授权页面。");}
     }
 
@@ -224,12 +235,21 @@ public final class CxSubmitActivity extends Activity {
                         setResult(RESULT_OK,new Intent().putExtra("submitted",true).putExtra("status",o.optString("status")));
                         new AlertDialog.Builder(this).setTitle("作业已提交").setPositiveButton("完成",(d,n)->finish()).show();return;
                     }
+                    if(statusOnly&&"draft".equals(state)){fail("学习通当前显示已暂存草稿，尚未正式提交。");return;}
                     if(statusOnly&&"not-submitted".equals(state)){fail("学习通当前显示未提交，可能仍有自动保存的草稿；不会重复写入。");return;}
                     if(statusOnly&&o.optBoolean("matched")){fail("学习通显示的提交状态暂不能确认。");return;}
                     if("not-submitted".equals(state)&&receiptAttempts++<2){handler.postDelayed(()->{if(live()){generation++;busy=false;web.loadUrl(receiptUrl);}},800);return;}
                     if("not-submitted".equals(state)){fail("学习通未确认提交，请检查这一份作业，勿重复交付。");return;}
                     later();return;
                 }
+                if(reviewOnly){
+                    if(!o.optBoolean("matched")){later();return;}
+                    Uri route=Uri.parse(o.optString("route"));
+                    if(!work(route)||!CxNativeDrafts.current(this,draftScope)){fail("未能核对本人的作业详情入口。");return;}
+                    reviewHost=route.getHost();reviewState=state;reviewStatus=o.optString("status");receiptUrl=u.toString();stage=Stage.OPENING;
+                    web.loadUrl(route.toString());later();return;
+                }
+                if("draft".equals(state)){fail("学习通显示已暂存草稿，尚未正式提交。为避免覆盖已有作答，请查看官方草稿详情。");return;}
                 if("submitted".equals(state)){if(CxNativeDrafts.current(this,draftScope))CxNativeDrafts.clearWork(this,draftScope,key);draftCleared=true;fail("学习通已显示提交，不会覆盖已有作业。");return;}
                 if(!o.optBoolean("matched")){later();return;}
                 listNotSubmitted="not-submitted".equals(state);observeDeadline(o.optString("deadline"));
@@ -241,6 +261,21 @@ public final class CxSubmitActivity extends Activity {
         }
         if(stage==Stage.OPENING){
             if(list(u)){later();return;}
+            if(reviewOnly){
+                if(!reviewWork(u)||!CxNativeDrafts.current(this,draftScope)){fail("作业详情来源或账号已变化。");return;}
+                eval(CxReviewScripts.inspect(title,identity,u.getHost(),u.getEncodedPath(),reviewState,reviewStatus),o->{
+                    if(!live()||stage!=Stage.OPENING)return;
+                    String found=o.optString("state");
+                    if("ready".equals(found)){showReview(o);return;}
+                    if("link".equals(found)){
+                        Uri next=Uri.parse(o.optString("url"));
+                        if(!reviewWork(next)||reviewLinks++>=3){fail("作业详情链接未能核对。");return;}
+                        generation++;web.loadUrl(next.toString());later();return;
+                    }
+                    if("blocked".equals(found)||"too-many".equals(found)){fail("官方详情无法完整核验，请稍后重试。");return;}
+                    later();
+                });return;
+            }
             if(!work(u)){fail("未能核对作业身份。");return;}
             if(!"/mooc-ans/mooc2/work/dowork".equals(u.getEncodedPath())){later();return;} formHost=u.getHost();formPath=u.getEncodedPath();stage=Stage.FORM;resetFormWait();
         }
@@ -287,6 +322,32 @@ public final class CxSubmitActivity extends Activity {
         }
     }
 
+    private void showReview(JSONObject data){
+        if(!live()||!reviewOnly||!reviewWork(current())||!CxNativeDrafts.current(this,draftScope)){fail("账号或作业已变化，未读取详情。");return;}
+        stage=Stage.READY;handler.removeCallbacksAndMessages(null);questionsPanel.removeAllViews();proceed.setVisibility(View.GONE);
+        String label=reviewStatus.isBlank()?"状态未核验":reviewStatus;
+        status.setText("学习通作业 · "+label);prompt.setText("官方详情（仅查看）");
+        if(data.optBoolean("draft"))questionsPanel.addView(text("学习通显示已有暂存草稿，尚未正式提交。",14,R.color.accent),-1,-2);
+        else if(!"submitted".equals(reviewState)&&data.optBoolean("existing"))questionsPanel.addView(text("作答页显示已有内容；不代表已正式提交。",14,R.color.accent),-1,-2);
+        String score=data.optString("score");if(!score.isBlank())questionsPanel.addView(text("作业得分 "+score,22,R.color.accent),-1,-2);
+        else if("submitted".equals(reviewState))questionsPanel.addView(text(data.optBoolean("scoreAmbiguous")?"本页得分存在歧义，未确认总分。":"本页未读取到官方总分。",14,R.color.muted),-1,-2);
+        String feedback=data.optString("feedback");if(!feedback.isBlank()){TextView comment=text("教师评语：\n"+feedback,16,R.color.ink);comment.setTextIsSelectable(true);questionsPanel.addView(comment,-1,-2);}
+        JSONArray questions=data.optJSONArray("questions");
+        for(int i=0;questions!=null&&i<questions.length();i++){
+            JSONObject q=questions.optJSONObject(i);if(q==null)continue;
+            LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(10),dp(10),dp(10),dp(14));
+            card.addView(text((i+1)+" · "+q.optString("kind"),17,R.color.accent),-1,-2);
+            String stem=q.optString("prompt");if(!stem.isBlank()){TextView tv=text(stem,15,R.color.ink);tv.setTextIsSelectable(true);card.addView(tv,-1,-2);addCopyPrompt(card,stem,q.optJSONArray("options"));}
+            JSONArray choices=q.optJSONArray("options");for(int j=0;choices!=null&&j<choices.length();j++){JSONObject c=choices.optJSONObject(j);if(c!=null)card.addView(text(c.optString("letter")+". "+c.optString("text"),14,R.color.ink),-1,-2);}
+            if(q.optInt("images")>0)card.addView(text("官方题干含 "+q.optInt("images")+" 张图片；本次只读文本未包含图片。",12,R.color.muted),-1,-2);
+            String answer=q.optString("myAnswer");if(!answer.isBlank()){TextView tv=text("我的作答：\n"+answer,14,R.color.ink);tv.setTextIsSelectable(true);card.addView(tv,-1,-2);}
+            String earned=q.optString("score");if(!earned.isBlank())card.addView(text("本题得分 "+earned,14,R.color.accent),-1,-2);
+            String comment=q.optString("feedback");if(!comment.isBlank()){TextView tv=text("教师批语：\n"+comment,14,R.color.ink);tv.setTextIsSelectable(true);card.addView(tv,-1,-2);}
+            questionsPanel.addView(card,-1,-2);
+        }
+        if(data.optBoolean("limited"))questionsPanel.addView(text("部分题目结构未能核验，仅展示已读取内容。",13,R.color.muted),-1,-2);
+        if(data.optBoolean("explicitAction"))questionsPanel.addView(text("官方页面显示撤回或重交入口，但学习通撤回接口尚未验证；本页不会编辑或撤回任何已交作业。",13,R.color.muted),-1,-2);
+    }
     private void resetFormWait(){
         formStarted=android.os.SystemClock.elapsedRealtime();lastFormShape="";stableFormReads=0;
         final long start=formStarted;
@@ -359,14 +420,14 @@ public final class CxSubmitActivity extends Activity {
         if(!CxNativeDrafts.current(this,draftScope)){fail("账号已变化，请重新打开作业。");return;}
         String shape=draftShape(data);
         if(shape.isBlank()){fail("题目身份不完整，无法保存本机草稿。");return;}
-        if(!shape.equals(draftForm)){keptDrafts.clear();selectedAttachments.clear();draftForm=shape;}
+        if(!shape.equals(draftForm)){keptDrafts.clear();discardSelectedPhotos();selectedAttachments.clear();draftForm=shape;}
         CxNativeDrafts.Loaded stored=CxNativeDrafts.load(this,draftScope,key,draftBinding,draftForm);
         boolean priorSaved=stored.exists();
         if(keptDrafts.isEmpty()&&priorSaved)keptDrafts.putAll(stored.values());
         buildingFields=true;draftDirty=false;
         draftStatus.setText(priorSaved&&!keptDrafts.isEmpty()?"已恢复本机逐题草稿":"本机草稿自动保存");
         clearDraft.setVisibility(View.VISIBLE);
-        rendering=true;allImagesReady=false;imagesFailed=false;fields.clear();formulaQueue.clear();attachmentRows.clear();attachmentButtons.clear();questionsPanel.removeAllViews();
+        rendering=true;allImagesReady=false;imagesFailed=false;fields.clear();formulaQueue.clear();attachmentRows.clear();attachmentButtons.clear();cameraButtons.clear();questionsPanel.removeAllViews();
         final int round=++captureRound;
         handler.postDelayed(()->{
             if(live()&&stage==Stage.READY&&rendering&&round==captureRound){
@@ -382,7 +443,7 @@ public final class CxSubmitActivity extends Activity {
             if(!id.matches("[0-9]{1,24}")||!seen.add(id)||!KINDS.contains(kind)){fail("题目身份不完整。");return;}
             LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(10),dp(10),dp(10),dp(14));
             card.addView(text((n+1)+" · "+switch(kind){case "judge"->"判断题";case "single"->"单选题";case "multi"->"多选题";case "blank"->"填空题";default->"简答题";},17,R.color.accent),-1,-2);
-            String stem=q.optString("prompt");if(!stem.isBlank())card.addView(text(stem,15,R.color.ink),-1,-2);
+            String stem=q.optString("prompt");if(!stem.isBlank()){TextView stemView=text(stem,15,R.color.ink);stemView.setTextIsSelectable(true);card.addView(stemView,-1,-2);addCopyPrompt(card,stem,q.optJSONArray("choices"));}
             JSONArray images=q.optJSONArray("images");
             for(int j=0;images!=null&&j<images.length();j++){
                 JSONObject img=images.optJSONObject(j);if(img==null){imagesFailed=true;continue;}
@@ -448,27 +509,72 @@ public final class CxSubmitActivity extends Activity {
                     if(!recovery&&CxAttachmentUpload.sessionMatches(current().toString())){
                         LinearLayout rows=new LinearLayout(this);rows.setOrientation(1);card.addView(rows,-1,-2);attachmentRows.put(id,rows);
                         Button pick=new Button(this);pick.setAllCaps(false);pick.setText("添加附件（图片 / 文件）");pick.setOnClickListener(v->pickAttachment(id));card.addView(pick,-1,-2);attachmentButtons.put(id,pick);
+                        Button camera=new Button(this);camera.setAllCaps(false);camera.setText("拍照添加");camera.setOnClickListener(v->takePhoto(id));card.addView(camera,-1,-2);cameraButtons.put(id,camera);
                         renderAttachments(id);
                     }else{
-                        selectedAttachments.remove(id);card.addView(text(recovery?"上次交付待核对，为防止重复上传，恢复作答时不启用附件。":"附件需要已授权的学习通网盘会话；当前仅支持文字。",12,R.color.muted),-1,-2);
+                        discardQuestionPhotos(id);selectedAttachments.remove(id);card.addView(text(recovery?"上次交付待核对，为防止重复上传，恢复作答时不启用附件。":"附件需要已授权的学习通网盘会话；当前仅支持文字。",12,R.color.muted),-1,-2);
                     }
-                }else selectedAttachments.remove(id);
+                }else{discardQuestionPhotos(id);selectedAttachments.remove(id);}
             }
             questionsPanel.addView(card,-1,-2);
         }
         buildingFields=false;captureNext();
     }
+    private void addCopyPrompt(LinearLayout card,String stem,JSONArray choices){
+        Button copy=new Button(this);copy.setAllCaps(false);copy.setText("复制题干文字");copy.setOnClickListener(v->{
+            StringBuilder plain=new StringBuilder(stem);
+            for(int i=0;choices!=null&&i<choices.length();i++){JSONObject c=choices.optJSONObject(i);if(c!=null&&!c.optString("text").isBlank())plain.append("\n").append(c.optString("letter")).append(". ").append(c.optString("text"));}
+            ClipboardManager clip=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            if(clip!=null){clip.setPrimaryClip(ClipData.newPlainText("作业题干",plain.toString()));Toast.makeText(this,"已复制文字（不包含公式图片）",Toast.LENGTH_SHORT).show();}
+        });card.addView(copy,-1,-2);
+    }
     private int attachmentCount(){int n=0;for(List<CxAttachmentUpload.Input> files:selectedAttachments.values())n+=files.size();return n;}
     private void pickAttachment(String question){
-        if(!live()||stage!=Stage.READY||pending||recovery||!journalEditable()||!form(current())||!attachmentRows.containsKey(question))return;
+        if(!live()||stage!=Stage.READY||pending||recovery||processingPhoto||!journalEditable()||!form(current())||!attachmentRows.containsKey(question))return;
         if(attachmentCount()>=CxAttachmentPolicy.MAX_FILES){Toast.makeText(this,"每份作业最多选择 3 个附件（每个 ≤5MB）",Toast.LENGTH_SHORT).show();return;}
         pickingQuestion=question;
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/jpeg","image/png","image/webp","application/pdf","application/msword","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.ms-powerpoint","application/vnd.openxmlformats-officedocument.presentationml.presentation","application/vnd.ms-excel","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","text/plain"});
         try{startActivityForResult(intent,PICK_ATTACHMENT);}catch(Exception e){pickingQuestion="";Toast.makeText(this,"设备文件选择器不可用。",Toast.LENGTH_SHORT).show();}
     }
+    private void takePhoto(String question){
+        if(!live()||stage!=Stage.READY||pending||recovery||processingPhoto||!journalEditable()||!form(current())||!attachmentRows.containsKey(question)||pendingPhoto!=null)return;
+        if(attachmentCount()>=CxAttachmentPolicy.MAX_FILES){Toast.makeText(this,"每份作业最多选择 3 个附件",Toast.LENGTH_SHORT).show();return;}
+        try{
+            Uri uri=CxPhotoProvider.create(this);pendingPhoto=uri;pickingQuestion=question;
+            Intent camera=new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT,uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            camera.setClipData(ClipData.newRawUri("作业拍照",uri));
+            startActivityForResult(camera,PICK_PHOTO);
+        }catch(Exception e){CxPhotoProvider.delete(this,pendingPhoto);pendingPhoto=null;pickingQuestion="";Toast.makeText(this,"无法打开拍照，可选择本地文件。",Toast.LENGTH_LONG).show();}
+    }
+    private void discardQuestionPhotos(String question){
+        for(CxAttachmentUpload.Input f:selectedAttachments.getOrDefault(question,List.of()))CxPhotoProvider.delete(this,f.uri());
+    }
+    private void discardSelectedPhotos(){for(String id:new ArrayList<>(selectedAttachments.keySet()))discardQuestionPhotos(id);}
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==PICK_PHOTO){
+            Uri uri=pendingPhoto;String q=pickingQuestion;pickingQuestion="";
+            if(uri==null)return;
+            try{revokeUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);}catch(Exception ignored){}
+            if(result!=RESULT_OK||!live()||stage!=Stage.READY||pending||!attachmentRows.containsKey(q)){
+                CxPhotoProvider.delete(this,uri);pendingPhoto=null;return;
+            }
+            processingPhoto=true;refreshReady();
+            new Thread(()->{
+                long size=-1;try{size=CxPhotoProvider.normalize(this,uri);}catch(Exception ignored){}
+                long readySize=size;handler.post(()->{
+                    processingPhoto=false;pendingPhoto=null;
+                    if(!live()||stage!=Stage.READY||pending||!form(current())||!attachmentRows.containsKey(q)||attachmentCount()>=CxAttachmentPolicy.MAX_FILES||!CxAttachmentPolicy.validSize(readySize)){
+                        CxPhotoProvider.delete(this,uri);if(live())Toast.makeText(this,"照片未能完整处理，请重拍或选择本地文件。",Toast.LENGTH_LONG).show();
+                    }else{
+                        selectedAttachments.computeIfAbsent(q,k->new ArrayList<>()).add(new CxAttachmentUpload.Input(uri,"拍照作答-"+(attachmentCount()+1)+".jpg",readySize));renderAttachments(q);
+                    }
+                    refreshReady();
+                });
+            },"cx-local-photo-normalize").start();return;
+        }
         if(request!=PICK_ATTACHMENT)return;String q=pickingQuestion;pickingQuestion="";
         if(result!=RESULT_OK||data==null||!live()||stage!=Stage.READY||pending||!journalEditable()||!form(current())||!attachmentRows.containsKey(q)||attachmentCount()>=CxAttachmentPolicy.MAX_FILES)return;
         Uri uri=data.getData();String name="";long size=-1;
@@ -488,7 +594,7 @@ public final class CxSubmitActivity extends Activity {
         for(CxAttachmentUpload.Input file:new ArrayList<>(selectedAttachments.getOrDefault(id,List.of()))){
             LinearLayout row=new LinearLayout(this);row.setOrientation(1);row.addView(text(file.name()+" · "+CxAttachmentPolicy.sizeText(file.size()),13,R.color.ink),-1,-2);
             Button remove=new Button(this);remove.setAllCaps(false);remove.setText("移除此附件");remove.setOnClickListener(v->{
-                if(stage!=Stage.READY||pending)return;List<CxAttachmentUpload.Input> items=selectedAttachments.get(id);if(items!=null){items.remove(file);if(items.isEmpty())selectedAttachments.remove(id);}renderAttachments(id);refreshReady();
+                if(stage!=Stage.READY||pending)return;List<CxAttachmentUpload.Input> items=selectedAttachments.get(id);if(items!=null){items.remove(file);CxPhotoProvider.delete(this,file.uri());if(items.isEmpty())selectedAttachments.remove(id);}renderAttachments(id);refreshReady();
             });row.addView(remove,-1,-2);rows.addView(row,-1,-2);
         }
         if(!selectedAttachments.getOrDefault(id,List.of()).isEmpty())rows.addView(text("附件仅在本次确认后上传至学习通网盘，关闭页面需重新选择。",12,R.color.muted),-1,-2);
@@ -569,6 +675,7 @@ public final class CxSubmitActivity extends Activity {
     }
     private void refreshReady(){
         if(!live()||stage!=Stage.READY||statusOnly)return;
+        if(processingPhoto){status.setText("正在处理本机照片…");proceed.setEnabled(false);return;}
         if(rendering){status.setText("正在显示题目公式图…");proceed.setEnabled(false);return;}
         if(!allImagesReady){status.setText("部分公式图未完整显示，暂不能提交");proceed.setEnabled(false);return;}
         if(!listNotSubmitted||!openNow()||!journalEditable()){status.setText("官方作答状态或截止时间未核验，仅供查看");proceed.setEnabled(false);return;}
@@ -609,22 +716,22 @@ public final class CxSubmitActivity extends Activity {
                     if(!CxNativeDrafts.current(this,draftScope)){fail("账号已变化，请重新打开作业。");return;}
                     buildingFields=true;
                     for(AnswerField f:fields){if(f.text()!=null)f.text().setText("");if(f.choices()!=null)f.choices().clearCheck();for(CompoundButton b:f.options().values())b.setChecked(false);for(EditText e:f.blanks())e.setText("");}
-                    writing="";keptDrafts.clear();selectedAttachments.clear();for(String id:attachmentRows.keySet())renderAttachments(id);buildingFields=false;draftDirty=true;flushDraft();refreshReady();
+                    writing="";keptDrafts.clear();discardSelectedPhotos();selectedAttachments.clear();for(String id:attachmentRows.keySet())renderAttachments(id);buildingFields=false;draftDirty=true;flushDraft();refreshReady();
                 }).show();
     }
     private void retryForm(){
-        if(!live()||stage!=Stage.READY||busy||!form(current())||pending)return;
+        if(!live()||stage!=Stage.READY||busy||!form(current())||pending||processingPhoto)return;
         flushDraft();keptDrafts.clear();Map<String,String> currentAnswers=collect(false);if(currentAnswers!=null)keptDrafts.putAll(currentAnswers);rendering=false;formulaQueue.clear();
         proceed.setEnabled(false);retry.setVisibility(View.GONE);status.setText("正在重新读取官方公式图…");stage=Stage.FORM;generation++;captureRound++;resetFormWait();web.reload();
 
     }
     private void confirmNative(){
-        if(!live()||stage!=Stage.READY||!listNotSubmitted||!allImagesReady||collect(true)==null||!openNow()||!form(current())||!journalEditable())return;
+        if(!live()||stage!=Stage.READY||processingPhoto||!listNotSubmitted||!allImagesReady||collect(true)==null||!openNow()||!form(current())||!journalEditable())return;
         new AlertDialog.Builder(this).setTitle("正式提交到学习通").setMessage((recovery?"上一回状态待确认；已重新核对了官方作业列表和全部空白答题框。确认本次重新作答并提交？\n\n":"")+(deadline==0?"\u5b98\u65b9\u672a\u663e\u793a\u622a\u6b62\u65f6\u95f4\uff0c\u5f53\u524d\u7b54\u9898\u9875\u53ef\u63d0\u4ea4\u3002\n\n":"")+"确认提交全部 "+fields.size()+" 道题的答案？"+(attachmentCount()>0?"\n将先把 "+attachmentCount()+" 个您选择的附件上传至学习通网盘，再写入原作业。":"")+"\n学习通可能在输入过程中自动保存，确认后会开始写入。")
             .setNegativeButton("取消",null).setPositiveButton("确认交付",(d,n)->beginSubmission()).show();
     }
     private void beginSubmission(){
-        if(!live()||stage!=Stage.READY||!listNotSubmitted||!allImagesReady||!openNow()||!form(current())||!journalEditable())return;
+        if(!live()||stage!=Stage.READY||processingPhoto||!listNotSubmitted||!allImagesReady||!openNow()||!form(current())||!journalEditable())return;
         LinkedHashMap<String,String> supplied=collect(true);if(supplied==null||supplied.isEmpty())return;
         if(!CxNativeDrafts.current(this,draftScope)){fail("账号已变化，请重新打开作业。");return;}
         draftDirty=true;if(!flushDraft()){fail("本机草稿没有保存成功，暂不提交。");return;}approvedAnswers=Map.copyOf(supplied);
@@ -632,7 +739,7 @@ public final class CxSubmitActivity extends Activity {
         // on a failed response merely because final delivery was not observed.
         if(!recovery&&!SubmissionJournal.put(this,key,"PENDING")){fail("无法保存防重复提交记录，未写入学习通。");return;}
         pending=true;setResult(RESULT_CANCELED,new Intent().putExtra("pending",true));
-        proceed.setEnabled(false);for(AnswerField f:fields){if(f.text()!=null)f.text().setEnabled(false);if(f.choices()!=null)for(int k=0;k<f.choices().getChildCount();k++)f.choices().getChildAt(k).setEnabled(false);for(CompoundButton b:f.options().values())b.setEnabled(false);for(EditText e:f.blanks())e.setEnabled(false);}for(Button b:attachmentButtons.values())b.setEnabled(false);
+        proceed.setEnabled(false);for(AnswerField f:fields){if(f.text()!=null)f.text().setEnabled(false);if(f.choices()!=null)for(int k=0;k<f.choices().getChildCount();k++)f.choices().getChildAt(k).setEnabled(false);for(CompoundButton b:f.options().values())b.setEnabled(false);for(EditText e:f.blanks())e.setEnabled(false);}for(Button b:attachmentButtons.values())b.setEnabled(false);for(Button b:cameraButtons.values())b.setEnabled(false);
         nonce=UUID.randomUUID().toString();approvedUploadJson="{}";
         if(attachmentCount()>0){
             if(recovery){fail("上次交付待核对，为防止重复上传，暂不提交附件。");return;}
@@ -730,5 +837,5 @@ public final class CxSubmitActivity extends Activity {
     }
     @Override protected void onPause(){flushDraft();super.onPause();}
     @Override public void onBackPressed(){flushDraft();if(pending&&stage!=Stage.STOPPED)fail("交付状态待确认，返回后请核对，勿重复提交。");else finish();}
-    @Override protected void onDestroy(){uploadCanceled=true;if(uploadThread!=null)uploadThread.interrupt();flushDraft();if(formClaimed){synchronized(ACTIVE_FORMS){ACTIVE_FORMS.remove(key);}formClaimed=false;}stage=Stage.STOPPED;handler.removeCallbacksAndMessages(null);if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){uploadCanceled=true;if(uploadThread!=null)uploadThread.interrupt();CxPhotoProvider.delete(this,pendingPhoto);discardSelectedPhotos();flushDraft();if(formClaimed){synchronized(ACTIVE_FORMS){ACTIVE_FORMS.remove(key);}formClaimed=false;}stage=Stage.STOPPED;handler.removeCallbacksAndMessages(null);if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
 }

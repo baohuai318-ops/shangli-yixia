@@ -31,7 +31,7 @@ import java.util.concurrent.Future;
 /** Quiet, read-only refresh of up to three already-authorized Chaoxing courses. */
 public final class CxWorkRefreshService extends Service {
     private static final int MAX_COURSES=3;
-    private static final long TIMEOUT_MS=19000,POLL_MS=200,DIRECT_BUDGET_MS=3500;
+    private static final long TIMEOUT_MS=21000,POLL_MS=200,DIRECT_BUDGET_MS=5500,DIRECT_GRACE_MS=400;
     private static final String COURSE_PATH="/mooc2-ans/mycourse/stu";
     private static final String LEGACY_HOST="mooc1-1.chaoxing.com", LEGACY_PATH="/mooc-ans/visit/stucoursemiddle";
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -48,6 +48,8 @@ public final class CxWorkRefreshService extends Service {
         String frameHost="",framePath="",canonicalUrl="";
         WebView web;
         Future<?> nativeCall;
+        volatile CxSessionGuard.Snapshot sourceAccount;
+        volatile CxDirectWorkList.ListResult verifiedBase;
         int generation,repeated;
         boolean done,openRequested,nativeResult,directAttempted,routeCached;
         final CxDirectWorkFetch.Trace nativeTrace=new CxDirectWorkFetch.Trace();
@@ -168,15 +170,19 @@ public final class CxWorkRefreshService extends Service {
             CxDirectWorkList.ListResult result=null;
             try{
                 if(CxNativeDrafts.current(this,accountScope)){
-                    // Cookies remain exclusively in the isolated Chaoxing process. Read
-                    // them for each exact checked HTTPS URL, never forward another origin's
-                    // cookies, log them, or store them in the app cache.
-                    String baseline=jar.getCookie(job.url);
-                    if(baseline!=null&&!baseline.isBlank()){
-                        result=CxDirectWorkFetch.fetch(job.url,deadline,ua->
-                                CxNativeDrafts.current(this,accountScope)&&java.util.Objects.equals(baseline,jar.getCookie(job.url))?jar.getCookie(ua):null,userAgent,job.nativeTrace);
-                        if(!java.util.Objects.equals(baseline,jar.getCookie(job.url))||
-                                !CxNativeDrafts.current(this,accountScope)){result=null;job.nativeTrace.note("session","changed");}
+                    // Reference UID/_uid is stable across volatile session-cookie
+                    // changes. The local scope and exact course/class/cpi remain
+                    // mandatory. Credentials only from each exact official URL.
+                    CxSessionGuard.Snapshot snapshot=CxSessionGuard.capture(jar.getCookie(job.url));
+                    job.sourceAccount=snapshot;
+                    if(snapshot!=null){
+                        result=CxDirectWorkFetch.fetch(job.url,deadline,ua->{
+                            String sourceCookie=jar.getCookie(job.url);
+                            if(!CxNativeDrafts.current(this,accountScope)||!CxSessionGuard.sameAccount(snapshot,sourceCookie))return null;
+                            String destination=ua.equals(job.url)?sourceCookie:jar.getCookie(ua);
+                            return CxSessionGuard.destinationAllowed(snapshot,destination)?destination:null;
+                        },userAgent,job.nativeTrace,base->job.verifiedBase=base);
+                        if(!sessionCurrent(job,jar)){result=null;job.verifiedBase=null;job.nativeTrace.note("session","changed");}
                     }else job.nativeTrace.note("session","no-source-cookie");
                 }else job.nativeTrace.note("session","changed");
             }catch(Exception ignored){job.nativeTrace.note("service","read-failed");}
@@ -184,28 +190,46 @@ public final class CxWorkRefreshService extends Service {
             handler.post(()->{
                 if(!active||job.done||generation!=job.generation)return;
                 if(!CxNativeDrafts.current(this,accountScope)){fail(job,"学习通账号已切换。");return;}
-                if(completed==null){fallBackDirect(job,generation);return;}
-                try{
-                    JSONArray rows=new JSONArray();
-                    for(CxDirectWorkList.Row row:completed.rows())rows.put(new JSONObject().put("id",row.id())
-                        .put("title",row.title()).put("status",row.status()).put("date",row.date()));
-                    job.nativeResult=true;job.directMs=android.os.SystemClock.elapsedRealtime()-job.startedMs;
-                    finishJob(job,"COMPLETE",rows,completed.explicitEmpty(),"");
-                }catch(Exception invalid){fallBackDirect(job,generation);}
+                CxDirectWorkList.ListResult available=completed!=null?completed:job.verifiedBase;
+                if(available==null){fallBackDirect(job,generation);return;}
+                if(!acceptNative(job,available))fallBackDirect(job,generation);
             });
         });
-        handler.postDelayed(()->fallBackDirect(job,generation),DIRECT_BUDGET_MS);
+        handler.postDelayed(()->fallBackDirect(job,generation),DIRECT_BUDGET_MS+DIRECT_GRACE_MS);
+    }
+
+    private boolean sessionCurrent(Job job,CookieManager jar){
+        try{return !job.nativeScope.isBlank()&&CxNativeDrafts.current(this,job.nativeScope)&&CxSessionGuard.sameAccount(job.sourceAccount,jar.getCookie(job.url));}
+        catch(RuntimeException unavailable){return false;}
+    }
+    private boolean acceptNative(Job job,CxDirectWorkList.ListResult result){
+        if(result==null||job.sourceAccount==null)return false;
+        try{
+            JSONArray rows=new JSONArray();
+            for(CxDirectWorkList.Row row:result.rows())rows.put(new JSONObject().put("id",row.id())
+                    .put("title",row.title()).put("status",row.status()).put("date",row.date()).put("deadlineEstimated",row.deadlineEstimated()));
+            job.nativeResult=true;job.directMs=android.os.SystemClock.elapsedRealtime()-job.startedMs;
+            finishJob(job,result.partial()?"PARTIAL":"COMPLETE",rows,!result.partial()&&result.explicitEmpty(),result.partial()?"仅确认了部分当前课程作业，保留其他缓存。":"");
+            return true;
+        }catch(Exception invalid){return false;}
     }
 
     private void fallBackDirect(Job job,int token){
         if(!active||job.done||job.generation!=token)return;
+        if(!CxNativeDrafts.current(this,job.nativeScope)){job.verifiedBase=null;fail(job,"学习通账号已切换。");return;}
+        // The direct list can have been verified before an optional global GET
+        // stalls. Commit that exact list now, not a slower redundant WebView.
+        CxDirectWorkList.ListResult checkpoint=job.verifiedBase;
+        if(checkpoint!=null){
+            job.nativeTrace.note("checkpoint","accepted");
+            if(acceptNative(job,checkpoint))return;
+        }
+        if(job.sourceAccount!=null&&!sessionCurrent(job,CookieManager.getInstance())){job.verifiedBase=null;fail(job,"学习通登录会话已改变。");return;}
         job.generation++;
         job.directMs=android.os.SystemClock.elapsedRealtime()-job.startedMs;
         cancelDirect(job);
-        if(!CxNativeDrafts.current(this,job.nativeScope)){fail(job,"学习通账号已切换。");return;}
         startJob(job);
     }
-
     private void cancelDirect(Job job){Future<?> future=job.nativeCall;job.nativeCall=null;if(future!=null&&!future.isDone())future.cancel(true);}
     private void startJob(Job job){
         if(!active||job.done)return;
@@ -366,7 +390,7 @@ public final class CxWorkRefreshService extends Service {
         if(rows!=null&&rows.length()>0)finishJob(job,"PARTIAL",rows,false,reason);else finishJob(job,"FAILED",null,false,reason);}
     private void finishJob(Job job,String outcome,JSONArray rows,boolean explicitEmpty,String failure){
         if(job.done)return;
-        if(!job.nativeScope.isBlank()&&!CxNativeDrafts.current(this,job.nativeScope)){
+        if(!job.nativeScope.isBlank()&&!(job.sourceAccount==null?CxNativeDrafts.current(this,job.nativeScope):sessionCurrent(job,CookieManager.getInstance()))){
             outcome="FAILED";rows=null;explicitEmpty=false;failure="学习通账号已切换。";job.nativeResult=false;
         }
         job.done=true;job.generation++;
@@ -389,7 +413,7 @@ public final class CxWorkRefreshService extends Service {
         receiver.send("COMPLETE".equals(outcome)?1:"PARTIAL".equals(outcome)?2:0,data);
     }
     private static void sendDone(ResultReceiver callback,String batch,String failure){Bundle data=new Bundle();data.putString("event","batchComplete");data.putString("batchId",batch);data.putString("failure",failure);callback.send(3,data);}
-    private void close(Job job){cancelDirect(job);WebView w=job.web;job.web=null;if(w!=null){w.stopLoading();w.destroy();}}
+    private void close(Job job){cancelDirect(job);job.verifiedBase=null;job.sourceAccount=null;WebView w=job.web;job.web=null;if(w!=null){w.stopLoading();w.destroy();}}
     private void maybeEnd(){if(!active||startingBatch||finishingBatch)return;for(Job j:jobs)if(!j.done)return;endBatch("");}
     private void endPending(String reason){if(!active)return;finishingBatch=true;for(Job j:jobs)if(!j.done)fail(j,reason);endBatch(reason);}
     private void endBatch(String reason){if(!active)return;active=false;handler.removeCallbacksAndMessages(null);ResultReceiver callback=receiver;receiver=null;

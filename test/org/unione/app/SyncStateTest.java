@@ -54,6 +54,15 @@ public class SyncStateTest {
         check(state.get(Source.USST).items().stream().filter(x->x.id().equals(taskB.id())).findFirst().orElseThrow().submission()==Submission.SUBMITTED,"single update status");
         state.updateWork(Source.USST,new Result(Outcome.COMPLETE,List.of(changedA),false,""),SECOND);
         check(state.get(Source.USST).items().contains(noticeB)&&state.get(Source.USST).items().contains(changedA),"work-only complete preserves notices");
+        Item exact=new Item("c/work/10","课程","任务",SECOND,"未交",Submission.NOT_SUBMITTED,"https://mooc1.chaoxing.com/mooc2-ans/mycourse/stu",false,"2026-2027-1","",false,false);
+        Item noDate=new Item(exact.id(),exact.course(),exact.title(),null,"待批阅",Submission.SUBMITTED,exact.officialUrl(),false,exact.term(),"",false,false);
+        Item retained=SyncState.preserveDeadline(List.of(exact),List.of(noDate)).get(0);check(retained.deadline().equals(SECOND)&&retained.deadlineRetained()&&retained.submission()==Submission.SUBMITTED,"missing date retains prior same task with stale flag and current status");
+        Item near=new Item(exact.id(),exact.course(),exact.title(),SECOND.plusSeconds(60),"未交",Submission.NOT_SUBMITTED,exact.officialUrl(),false,exact.term(),"",true,false);
+        Item verified=SyncState.preserveDeadline(List.of(exact),List.of(near)).get(0);check(verified.deadline().equals(SECOND)&&!verified.deadlineEstimated(),"rounded date agrees with prior exact deadline");
+        Item changed=new Item(exact.id(),exact.course(),exact.title(),SECOND.plusSeconds(600),"未交",Submission.NOT_SUBMITTED,exact.officialUrl(),false,exact.term(),"",true,false);
+        check(SyncState.preserveDeadline(List.of(exact),List.of(changed)).get(0).deadlineEstimated(),"changed estimated dates remain labeled");
+        Item other=new Item(exact.id(),exact.course(),exact.title(),null,"未交",Submission.NOT_SUBMITTED,exact.officialUrl(),false,"2025-2026-1","",false,false);
+        check(SyncState.preserveDeadline(List.of(exact),List.of(other)).get(0).deadline()==null,"no cross-term deadline reuse");
         System.out.println("SyncState: all scenarios passed");
     }
 

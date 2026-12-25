@@ -135,7 +135,7 @@ final class LocalData {
                 row.put("id", item.id());
                 row.put("course", item.course());
                 row.put("title", item.title());
-                row.put("deadline", item.deadline());
+                row.put("deadline", item.deadline());row.put("deadlineEstimated",item.deadlineEstimated());row.put("deadlineRetained",item.deadlineRetained());
                 row.put("status", item.originalStatus());
                 row.put("url", item.officialUrl());row.put("detailUrl",item.detailUrl());
                 row.put("notice", item.notice());
@@ -169,7 +169,7 @@ final class LocalData {
                 // An unrecognized platform date is displayed as unknown.
             }
             rows.add(new Item(row.getString("id"), row.getString("course"), row.getString("title"),
-                    deadline, status, submission, row.optString("url"), row.optBoolean("notice"), row.optString("term"),row.optString("detailUrl")));
+                    deadline, status, submission, row.optString("url"), row.optBoolean("notice"), row.optString("term"),row.optString("detailUrl"),row.optBoolean("deadlineEstimated"),row.optBoolean("deadlineRetained")));
         }
         return rows;
     }

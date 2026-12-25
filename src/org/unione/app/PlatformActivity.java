@@ -273,7 +273,35 @@ public class PlatformActivity extends Activity {
         CookieManager.getInstance().flush();
         pages.add(usst ? new Page("schoolCourses", USST + "/user/courses", "", "", "")
                 : new Page("cxHome", CX, "", "", ""));
-        next();
+        if(!startDirectSchoolRoster()&&!startDirectCxRoster())next();
+    }
+
+    /** Provider's own roster JSON is the preferred Chaoxing initial read. Older
+     * page enumeration remains fallback on non-success/incomplete response. */
+    private boolean startDirectSchoolRoster(){
+        if(!usst||pages.peek()==null||!"schoolCourses".equals(pages.peek().kind()))return false;
+        final CookieManager jar=CookieManager.getInstance();final String route=USST+"/api/my-courses",baseline;try{baseline=jar.getCookie(route);}catch(RuntimeException unavailable){return false;}
+        if(baseline==null||baseline.isBlank())return false;final Page fallback=pages.peek();int token=++generation;reading=null;boolean[] ended={false};JSONObject[] result={null};
+        status.setText("正在直连读取一网畅学课程…");
+        Runnable finish=()->{if(ended[0]||!syncing||isFinishing()||generation!=token)return;ended[0]=true;for(var f:nativeCalls)f.cancel(true);nativeCalls.clear();
+            boolean same;try{same=baseline.equals(jar.getCookie(route));}catch(RuntimeException unavailable){same=false;}if(!same){abortChangedSession("校园登录会话已改变");return;}
+            if(result[0]!=null&&!result[0].optBoolean("partial",true)&&result[0].optJSONArray("rows")!=null&&result[0].optJSONArray("rows").length()>0)try{pages.removeFirst();consume(fallback,result[0]);finishedPages++;android.util.Log.i("UniOnePerf","school-roster native complete");next();return;}catch(JSONException|RuntimeException invalid){pages.clear();while(workRoster.length()>0)workRoster.remove(workRoster.length()-1);pages.add(fallback);}
+            android.util.Log.i("UniOnePerf","school-roster web fallback");next();};
+        nativeCalls.add(SchoolDirectHomework.run(()->{JSONObject value=null;try{value=SchoolDirectRoster.read(term);}catch(Exception ignored){}JSONObject capture=value;handler.post(()->{if(ended[0]||generation!=token)return;result[0]=capture;finish.run();});}));handler.postDelayed(finish,4000);return true;
+    }
+    private boolean startDirectCxRoster(){
+        if(usst||pages.peek()==null||!"cxHome".equals(pages.peek().kind()))return false;
+        CookieManager jar=CookieManager.getInstance();String session,scope;try{session=jar.getCookie(CxDirectRoster.URL);scope=CxNativeDrafts.scope(this);}catch(RuntimeException unavailable){return false;}
+        if(session==null||session.isBlank()||scope.isBlank())return false;
+        final JSONArray prior;try{String saved=getIntent().getStringExtra("priorCxRoster");prior=new JSONArray(saved==null?"[]":saved);}catch(JSONException malformed){return false;}
+        final Page fallback=pages.peek();int token=++generation;long deadline=System.nanoTime()+6_000_000_000L;boolean[] ended={false};CxDirectRoster.Result[] result={null};reading=null;
+        status.setText("正在直连读取学习通课程…");
+        Runnable finish=()->{if(ended[0]||!syncing||isFinishing()||generation!=token)return;ended[0]=true;for(var f:nativeCalls)f.cancel(true);nativeCalls.clear();
+            if(!cxUnchanged(scope,jar,CxDirectRoster.URL,session)){abortChangedSession("学习通会话已改变");return;}
+            if(result[0]!=null&&!result[0].partial())try{pages.removeFirst();cxListStarted=true;consume(new Page("cxCourses",CxDirectRoster.URL,"","",""),new JSONObject().put("rows",result[0].rows()).put("partial",false));finishedPages++;android.util.Log.i("UniOnePerf","cx-roster native complete");next();return;}catch(JSONException|RuntimeException invalid){cxListStarted=false;cxCandidates.clear();pages.clear();pages.add(fallback);}
+            android.util.Log.i("UniOnePerf","cx-roster web fallback");next();};
+        nativeCalls.add(SchoolDirectHomework.run(()->{CxDirectRoster.Result value=null;try{value=CxDirectRoster.fetch(deadline,url->cxCookie(scope,jar,CxDirectRoster.URL,session,url),prior);}catch(Exception ignored){}CxDirectRoster.Result capture=value;handler.post(()->{if(ended[0]||generation!=token)return;result[0]=capture;finish.run();});}));
+        handler.postDelayed(finish,6100);return true;
     }
 
     private void next() {
@@ -347,15 +375,15 @@ public class PlatformActivity extends Activity {
         directTried.add(p.url());final String scope;try{scope=CxNativeDrafts.scope(this);}catch(RuntimeException unavailable){return false;}if(scope.isBlank())return false;
         CookieManager jar=CookieManager.getInstance();final String baseline;try{baseline=jar.getCookie(p.url());}catch(RuntimeException unavailable){return false;}if(baseline==null||baseline.isBlank())return false;
         final String ua=web.getSettings().getUserAgentString();pages.poll();reading=null;int token=++generation;++pageTimeout;
-        status.setText("正在读取 · "+p.course());long start=android.os.SystemClock.elapsedRealtime();long deadline=System.nanoTime()+3_500_000_000L;
+        status.setText("正在读取 · "+p.course());long start=android.os.SystemClock.elapsedRealtime();long deadline=System.nanoTime()+6_000_000_000L;
         boolean[] ended={false};CxDirectWorkList.ListResult[] result={null};
         Runnable finish=()->{
             if(ended[0]||!syncing||isFinishing()||generation!=token)return;ended[0]=true;
             for(var future:nativeCalls)future.cancel(true);nativeCalls.clear();
             if(!cxUnchanged(scope,jar,p.url(),baseline)){abortChangedSession("学习通会话已改变");return;}
             boolean accepted=false;
-            if(result[0]!=null)try{
-                JSONArray rows=new JSONArray();for(CxDirectWorkList.Row row:result[0].rows())rows.put(new JSONObject().put("id",row.id()).put("title",row.title()).put("status",row.status()).put("date",row.date()));
+            if(result[0]!=null&&!result[0].partial())try{
+                JSONArray rows=new JSONArray();for(CxDirectWorkList.Row row:result[0].rows())rows.put(new JSONObject().put("id",row.id()).put("title",row.title()).put("status",row.status()).put("date",row.date()).put("deadlineEstimated",row.deadlineEstimated()));
                 consume(new Page("cxWork",p.url(),p.id(),p.course(),p.url()),new JSONObject().put("rows",rows).put("partial",false));
                 workRoster.put(new JSONObject().put("id",p.id()).put("course",p.course()).put("url",p.url()));finishedPages++;accepted=true;
             }catch(JSONException|IllegalArgumentException ignored){}
@@ -363,12 +391,13 @@ public class PlatformActivity extends Activity {
             android.util.Log.i("UniOnePerf","cx-initial native elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms fallback="+(!accepted));next();
         };
         nativeCalls.add(SchoolDirectHomework.run(()->{
-            CxDirectWorkList.ListResult observed=null;try{observed=CxDirectWorkFetch.fetch(p.url(),deadline,url->cxUnchanged(scope,jar,p.url(),baseline)?jar.getCookie(url):null,ua);}catch(Exception ignored){}
+            CxDirectWorkList.ListResult observed=null;try{observed=CxDirectWorkFetch.fetch(p.url(),deadline,url->cxCookie(scope,jar,p.url(),baseline,url),ua);}catch(Exception ignored){}
             CxDirectWorkList.ListResult capture=observed;handler.post(()->{if(ended[0]||generation!=token)return;result[0]=capture;finish.run();});
-        }));handler.postDelayed(finish,3500);return true;
+        }));handler.postDelayed(finish,6100);return true;
     }
 
-    private boolean cxUnchanged(String scope,CookieManager jar,String origin,String cookie){try{return CxNativeDrafts.current(this,scope)&&Objects.equals(cookie,jar.getCookie(origin));}catch(RuntimeException unavailable){return false;}}
+    private String cxCookie(String scope,CookieManager jar,String origin,String baseline,String dest){try{if(!cxUnchanged(scope,jar,origin,baseline))return null;String cookie=jar.getCookie(dest);return CxSessionGuard.destinationAllowed(CxSessionGuard.capture(baseline),cookie)?cookie:null;}catch(RuntimeException unavailable){return null;}}
+    private boolean cxUnchanged(String scope,CookieManager jar,String origin,String cookie){try{return CxNativeDrafts.current(this,scope)&&CxSessionGuard.sameAccount(cookie,jar.getCookie(origin));}catch(RuntimeException unavailable){return false;}}
     private void abortChangedSession(String reason){
         sessionExpired=true;pages.clear();while(items.length()>0)items.remove(items.length()-1);while(workRoster.length()>0)workRoster.remove(workRoster.length()-1);missing.add(reason);saveResult();
     }

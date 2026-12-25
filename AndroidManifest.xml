@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.unione.app" android:versionCode="18" android:versionName="0.6.12-beta1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.unione.app" android:versionCode="21" android:versionName="0.7.0-beta3">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -21,6 +21,8 @@
         <activity android:name=".ClassroomLibraryActivity" android:process=":school" android:exported="false"/>
         <activity android:name=".RankActivity" android:process=":school" android:exported="false"/>
         <activity android:name=".CampusAnnouncementActivity" android:exported="false"/>
+        <activity android:name=".CoursePortalActivity$School" android:process=":school" android:exported="false"/>
+        <activity android:name=".CoursePortalActivity$Chaoxing" android:process=":chaoxing" android:exported="false"/>
         <activity android:name=".AttendanceActivity" android:process=":school" android:exported="false"/>
         <activity android:name=".TaskStatusActivity" android:process=":school" android:exported="false"/>
         <activity android:name=".CxSubmitActivity" android:process=":chaoxing" android:exported="false"/>
@@ -44,6 +46,7 @@
         <service android:name=".CardRefreshService" android:process=":school" android:exported="false"/>
         <service android:name=".CardSpendingService" android:process=":school" android:exported="false"/>
         <service android:name=".DormRefreshService" android:process=":school" android:exported="false"/>
+        <provider android:name=".CxPhotoProvider" android:authorities="org.unione.app.cxphotos" android:exported="false" android:grantUriPermissions="true"/>
         <provider android:name=".UpdateProvider" android:authorities="org.unione.app.updates" android:exported="false" android:grantUriPermissions="true"/>
         <receiver android:name=".Reminders" android:exported="false"/>
     </application>

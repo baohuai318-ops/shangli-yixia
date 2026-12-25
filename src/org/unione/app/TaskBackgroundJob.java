@@ -176,17 +176,17 @@ public abstract class TaskBackgroundJob extends JobService {
         final Source platform=source;final CookieManager jar=CookieManager.getInstance();final String scope=platform==Source.CHAOXING?CxNativeDrafts.scope(this):"";
         final String session;try{session=platform==Source.USST?SchoolDirectHomework.cookie(job.url):jar.getCookie(job.url);}catch(RuntimeException e){startWeb(job);return;}
         if(session==null||session.isBlank()||platform==Source.CHAOXING&&(scope.isBlank()||CxDirectWorkList.courseIdentity(job.url)==null)){startWeb(job);return;}
-        final int token=++job.generation;final long limitMs=platform==Source.USST?5000:3500;final long deadline=System.nanoTime()+limitMs*1_000_000L;
+        final int token=++job.generation;final long limitMs=platform==Source.USST?5000:6000;final long deadline=System.nanoTime()+limitMs*1_000_000L;
         String defaultAgent=WebSettings.getDefaultUserAgent(this);java.util.regex.Matcher chrome=java.util.regex.Pattern.compile("Chrome/[0-9.]+").matcher(defaultAgent);
         final String ua=chrome.find()?"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "+chrome.group()+" Safari/537.36":defaultAgent;
-        java.util.function.BooleanSupplier unchanged=()->{try{return platform==Source.USST?SchoolDirectHomework.sameSession(job.url,session):CxNativeDrafts.current(this,scope)&&Objects.equals(session,jar.getCookie(job.url));}catch(RuntimeException unavailable){return false;}};
+        java.util.function.BooleanSupplier unchanged=()->{try{return platform==Source.USST?SchoolDirectHomework.sameSession(job.url,session):CxNativeDrafts.current(this,scope)&&CxSessionGuard.sameAccount(session,jar.getCookie(job.url));}catch(RuntimeException unavailable){return false;}};
         Runnable fallback=()->{if(active==null||job.done||job.generation!=token)return;job.generation++;if(job.nativeCall!=null)job.nativeCall.cancel(true);job.nativeCall=null;if(current()&&unchanged.getAsBoolean())startWeb(job);else complete(job,false);};
         job.nativeCall=SchoolDirectHomework.run(()->{
             JSONObject observed=null;boolean verified=false;
             try{
                 if(unchanged.getAsBoolean()){
                     if(platform==Source.USST){SchoolDirectHomework.Result r=SchoolDirectHomework.readAll(job.url,session);if(!r.partial()){observed=new JSONObject().put("rows",r.rows()).put("explicitEmpty",r.explicitEmpty());verified=true;}}
-                    else{CxDirectWorkList.ListResult r=CxDirectWorkFetch.fetch(job.url,deadline,url->unchanged.getAsBoolean()?jar.getCookie(url):null,ua);if(r!=null){JSONArray rows=new JSONArray();for(CxDirectWorkList.Row row:r.rows())rows.put(new JSONObject().put("id",row.id()).put("title",row.title()).put("status",row.status()).put("date",row.date()));observed=new JSONObject().put("rows",rows).put("explicitEmpty",r.explicitEmpty());verified=true;}}
+                    else{CxDirectWorkList.ListResult r=CxDirectWorkFetch.fetch(job.url,deadline,url->{if(!unchanged.getAsBoolean())return null;String cookie=jar.getCookie(url);return CxSessionGuard.destinationAllowed(CxSessionGuard.capture(session),cookie)?cookie:null;},ua);if(r!=null&&!r.partial()){JSONArray rows=new JSONArray();for(CxDirectWorkList.Row row:r.rows())rows.put(new JSONObject().put("id",row.id()).put("title",row.title()).put("status",row.status()).put("date",row.date()).put("deadlineEstimated",row.deadlineEstimated()));observed=new JSONObject().put("rows",rows).put("explicitEmpty",r.explicitEmpty());verified=true;}}
                 }
             }catch(Exception ignored){}
             JSONObject out=observed;boolean ok=verified;handler.post(()->{if(active==null||job.done||job.generation!=token)return;if(!current()||!unchanged.getAsBoolean()){complete(job,false);return;}if(!ok||out==null){fallback.run();return;}job.last=out;complete(job,true);});

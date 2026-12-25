@@ -130,7 +130,7 @@ final class RegistrarDirect {
         JSONArray items=all(raw,PAGE);Map<String,JSONObject> rows=new LinkedHashMap<>();Set<String> conflicts=new HashSet<>();boolean partial=false;
         for(int i=0;i<items.length();i++){
             try{
-                JSONObject v=items.getJSONObject(i);String name=need(v,"kcmc"),code=first(v,"kch","kch_id");
+                JSONObject v=items.getJSONObject(i);if("未放开不可查".equals(first(v,"kssj","kssj_str")))continue;String name=need(v,"kcmc"),code=first(v,"kch","kch_id");
                 String time=first(v,"kssj","kssj_str").replace('：',':').replace('　',' '),room=first(v,"cdmc","jsmc");
                 String t=examTerm(v,requested,time);String building=value(v,"jzwmc");if(!building.isBlank()&&!room.contains(building))room=building+(room.isBlank()?"":" ")+room;
                 if(time.isBlank())time="待定";else if(ExamTime.read(time)==null&&!time.matches("(?:待定|未安排|暂无安排|暂未安排|待安排|时间待定|未确定|未知)"))throw new IOException("unknown exam time");
@@ -139,23 +139,19 @@ final class RegistrarDirect {
                 if(conflicts.contains(key)){partial=true;continue;}JSONObject prior=rows.putIfAbsent(key,candidate);if(prior!=null&&!prior.toString().equals(candidate.toString())){rows.remove(key);conflicts.add(key);partial=true;}
             }catch(Exception invalid){partial=true;}
         }
-        if(rows.isEmpty())throw new IOException("no verified exam rows");return new JSONObject().put("kind","exams").put("rows",new JSONArray(rows.values())).put("complete",!partial).put("term",requested.key());
+        if(rows.isEmpty()&&partial)throw new IOException("no verified exam rows");return new JSONObject().put("kind","exams").put("rows",new JSONArray(rows.values())).put("complete",!partial).put("empty",rows.isEmpty()).put("term",requested.key());
     }
     static JSONObject parse(String kind,AcademicTerm requested,String raw)throws Exception{
         if("exams".equals(kind))return parseExams(requested,raw);
         JSONArray items=all(raw,PAGE);Map<String,JSONObject> rows=new LinkedHashMap<>();
         for(int i=0;i<items.length();i++){
-            JSONObject v=items.optJSONObject(i);if(v==null)throw new IOException("missing row");String name=need(v,"kcmc"),code=first(v,"kch","kch_id");if(code.isBlank()&&!kind.equals("exams"))throw new IOException("missing field");
+            JSONObject v=items.optJSONObject(i);if(v==null)throw new IOException("missing row");
+
+            String name=need(v,"kcmc"),code=first(v,"kch","kch_id");if(code.isBlank()&&!kind.equals("exams"))throw new IOException("missing field");
             if(kind.equals("grades")){
                 String t=term(v,"xnmmc","xqmmc"),grade=need(v,"bfzcj","cj"),gpa=value(v,"jd");
                 if(!gpa.isEmpty()&&(!gpa.matches("[0-9](?:\\.[0-9]{1,4})?")||Double.parseDouble(gpa)>5))throw new IOException("invalid grade point");
                 JSONObject r=row(name,code,t).put("grade",grade).put("credit",credits(v)).put("gpa",gpa);add(rows,code+"/"+t,r);
-            }else if(kind.equals("exams")){
-                String time=first(v,"kssj","kssj_str").replace('：',':').replace('　',' '),room=first(v,"cdmc","jsmc");
-                String t=examTerm(v,requested,time);String building=value(v,"jzwmc");if(!building.isBlank()&&!room.contains(building))room=building+(room.isBlank()?"":" ")+room;
-                if(time.isBlank())time="待定";else if(ExamTime.read(time)==null&&!time.matches("(?:待定|未安排|暂无安排|暂未安排|待安排|时间待定|未确定|未知)"))throw new IOException("unknown exam time");
-                String seat=first(v,"zwh","zw");if(!seat.isBlank())room+=(room.isBlank()?"":" · ")+"座位 "+seat;
-                JSONObject r=row(name,code,t).put("time",time).put("room",room);add(rows,(code.isBlank()?name:code)+"/"+t+"/"+time,r);
             }else if(kind.equals("schedule")){
                 String t=requested.key(),cls=first(v,"jxbmc","jxb","jxb_id");AcademicTerm actual=AcademicTerm.identify(cls);if(actual!=null&&!actual.equals(requested))throw new IOException("wrong timetable semester");
                 if(v.has("xnmmc")||v.has("xqmmc")){if(!term(v,"xnmmc","xqmmc").equals(t))throw new IOException("wrong timetable semester");}
@@ -172,7 +168,7 @@ final class RegistrarDirect {
                 }
             }else throw new IOException("unknown kind");
         }
-        if(rows.isEmpty())throw new IOException("empty data");return new JSONObject().put("kind",kind).put("rows",new JSONArray(rows.values())).put("complete",true).put("term",requested.key());
+        if(rows.isEmpty())throw new IOException("empty data");return new JSONObject().put("kind",kind).put("rows",new JSONArray(rows.values())).put("complete",true).put("empty",rows.isEmpty()).put("term",requested.key());
     }
     static Ranking parseRank(String raw)throws Exception{
         JSONArray rows=all(raw,100);Ranking best=null;LocalDateTime latest=null;

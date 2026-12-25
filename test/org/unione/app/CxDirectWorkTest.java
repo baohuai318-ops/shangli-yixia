@@ -60,7 +60,33 @@ public final class CxDirectWorkTest {
         ok(parse("<ul class='work-list'></ul>")==null,"implicitly empty list not accepted");
         ok(parse("<ul class='work-list'></ul><p>暂无作业</p>")==null,"unrelated empty text");
         ok(parse("<ul class='work-list'><p>暂无作业</p></ul>").explicitEmpty(),"explicit empty message in list");
-        String middle=CxDirectWorkList.candidates(COURSE).get(0).url(),student=CxDirectWorkList.studentCourse(COURSE);
+        java.time.Instant server=java.time.Instant.parse("2026-12-25T17:58:00Z");
+        String countdown=HTML.replace("截止时间：</span>2027/01/02 12:34","剩余</span>35小时53分钟");
+        ok(parse(countdown).rows().get(0).date().isEmpty(),"relative without verified server response is unknown");
+        var relative=CxDirectWorkList.parse(COURSE,LIST,countdown,server).rows().get(0);
+        ok(relative.deadlineEstimated()&&relative.date().equals("2026-12-27 13:51"),"official server date plus relative minute marks estimate");
+        String epoch=String.valueOf(java.time.Instant.parse("2026-12-27T06:00:00Z").toEpochMilli());
+        var attr=CxDirectWorkList.parse(COURSE,LIST,countdown.replace("class='time'","class='time' data-endtime='"+epoch+"'"),server).rows().get(0);
+        ok(!attr.deadlineEstimated()&&attr.date().equals("2026-12-27 14:00"),"authoritative row end-time preferred over relative");
+        ok(parse(HTML.replace("截止时间：</span>2027/01/02 12:34","作答时间：</span>2026-12-25 9:00 至 2027年1月2日 13:05")).rows().get(0).date().equals("2027-01-02 13:05"),"full range ends in Chinese date");
+        ok(parse(HTML.replace("截止时间：</span>2027/01/02 12:34","截止时间：</span>1月2日 12:34")).rows().get(0).date().isEmpty(),"yearless dates remain unknown");
+        ok(parse(HTML.replace("截止时间：</span>2027/01/02 12:34","截止时间：</span>2027-02-30 12:34")).rows().get(0).date().isEmpty(),"invalid date remains unknown");
+        String global="<li data='https://mooc1-api.chaoxing.com/mooc-ans/android/mtaskmsgspecial?taskrefId=10&amp;courseId=123&amp;clazzId=456&amp;type=work'><div role='option'><p aria-hidden='true'>作业 &amp; 练习</p><span aria-hidden='true'>剩余57小时54分钟</span></div></li>";
+        var base=parse(countdown);
+        var enriched=CxDirectWorkList.enrichGlobal(COURSE,base,global,server).rows().get(0);
+        ok(enriched.deadlineEstimated()&&enriched.date().equals("2026-12-28 11:52")&&enriched.status().equals("未交"),"exact global work match enriches deadline only");
+        ok(CxDirectWorkList.enrichGlobal(COURSE,base,global.replace("clazzId=456","clazzId=999"),server).rows().equals(base.rows()),"wrong global class excluded");
+        ok(CxDirectWorkList.enrichGlobal(COURSE,base,global.replace("courseId=123","courseId=999"),server).rows().equals(base.rows()),"wrong global course excluded");
+        ok(CxDirectWorkList.enrichGlobal(COURSE,base,global.replace("taskrefId=10","taskrefId=999"),server).rows().equals(base.rows()),"new/global unknown assignment not imported");
+        ok(CxDirectWorkList.enrichGlobal(COURSE,parse(HTML),global,server).rows().equals(parse(HTML).rows()),"global estimate can't overwrite existing exact deadline");
+        String globalWithStatus=global.replace("<span aria-hidden='true'>剩余57小时54分钟</span>","<span aria-hidden='true'>待批阅</span><span aria-label='作业名称作业 &amp; 练习作业状态待批阅课程数学'></span><span aria-hidden='true'>剩余57小时54分钟</span>");
+        var partial=CxDirectWorkList.globalPartial(COURSE,globalWithStatus,server);
+        ok(partial!=null&&partial.partial()&&!partial.explicitEmpty()&&partial.rows().get(0).status().equals("待批阅"),"verified global current work partial, no fake complete");
+        ok(CxDirectWorkList.globalPartial(COURSE,globalWithStatus.replace("&amp;clazzId=456",""),server)==null,"new global work requires exact class/cpi");
+        ok(CxDirectWorkList.globalPartial(COURSE,global,server)==null,"global missing explicit status cannot import");        String header="Fri, 25 Dec 2026 17:58:00 GMT";
+        ok(server.equals(CxDirectWorkFetch.verifiedServerDate(header,"0",server.toEpochMilli()-1000,server.toEpochMilli()+1000)),"fresh HTTP Date accepted");
+        ok(CxDirectWorkFetch.verifiedServerDate(header,"120",server.toEpochMilli()-1000,server.toEpochMilli()+1000)==null,"stale cached HTTP response rejected");
+        ok(CxDirectWorkFetch.verifiedServerDate(header,null,server.toEpochMilli()+300000,server.toEpochMilli()+301000)==null,"stale HTTP Date rejected");        String middle=CxDirectWorkList.candidates(COURSE).get(0).url(),student=CxDirectWorkList.studentCourse(COURSE);
         ok(CxDirectWorkList.candidates(COURSE).size()==4,"four fixed candidate routes");
         for(CxDirectWorkList.Candidate c:CxDirectWorkList.candidates(COURSE))
             ok(CxDirectWorkList.courseIdentity(COURSE).equals(CxDirectWorkList.courseIdentity(c.url())),"candidate exact same identity");
@@ -100,7 +126,7 @@ public final class CxDirectWorkTest {
         ok(CxDirectWorkFetch.fetch(COURSE,deadline(),u->u.equals(LIST)?"":"source3","ua",noListCookie)==null&&!calls.contains(LIST),"missing destination cookie stops before list");
         calls.clear();
         CxDirectWorkFetch.Transport unsafe=(url,cookie,ag,referer,d)->{calls.add(url);return new CxDirectWorkFetch.Response(302,"https://example.invalid/login",null);};
-        ok(CxDirectWorkFetch.fetch(COURSE,deadline(),u->"source4","ua",unsafe)==null&&calls.size()<=4&&calls.stream().noneMatch(x->x.contains("example.invalid")),"reject redirect and never forward cookie");
+        ok(CxDirectWorkFetch.fetch(COURSE,deadline(),u->"source4","ua",unsafe)==null&&calls.size()<=5&&calls.stream().noneMatch(x->x.contains("example.invalid")),"reject redirect and never forward cookie");
         calls.clear();
         CxDirectWorkFetch.Transport alternate=(url,cookie,ag,referer,d)->{calls.add(url);return new CxDirectWorkFetch.Response(200,null,url.equals(middle)?"no nonce":url.equals(student)?FORM:HTML);};
         ok(CxDirectWorkFetch.fetch(COURSE,deadline(),u->"source5","ua",alternate)!=null&&calls.equals(List.of(middle,student,LIST)),"studentcourse alternate when middle unavailable");
@@ -108,8 +134,40 @@ public final class CxDirectWorkTest {
         CxDirectWorkFetch.Transport cross=(url,cookie,ag,referer,d)->{calls.add(url);ok(cookie.equals("own:"+url),"cross-host redirect rechecks exact own cookie");return url.equals(middle)?new CxDirectWorkFetch.Response(302,student,null):new CxDirectWorkFetch.Response(200,null,url.equals(student)?FRAME:HTML);};
         ok(CxDirectWorkFetch.fetch(COURSE,deadline(),u->"own:"+u,"ua",cross)!=null&&calls.equals(List.of(middle,student,LIST)),"bounded exact official redirect");
         calls.clear();
+        CxDirectWorkFetch.Transport supplement=(url,cookie,ag,referer,d)->{calls.add(url);return new CxDirectWorkFetch.Response(200,null,url.equals(CxDirectWorkList.GLOBAL_WORK)?globalWithStatus:url.equals(LIST)?countdown:FORM,url.equals(CxDirectWorkList.GLOBAL_WORK)?server:null);};
+        var supplemented=CxDirectWorkFetch.fetch(COURSE,deadline(),u->"supplement-session","ua",supplement);
+        ok(supplemented!=null&&!supplemented.partial()&&supplemented.rows().get(0).date().equals("2026-12-28 11:52")&&calls.contains(CxDirectWorkList.GLOBAL_WORK),"bound global deadline fallback keeps complete course rows");
+        calls.clear();
+        CxDirectWorkFetch.Transport recover=(url,cookie,ag,referer,d)->{calls.add(url);return new CxDirectWorkFetch.Response(200,null,url.equals(CxDirectWorkList.GLOBAL_WORK)?globalWithStatus:"no available list",url.equals(CxDirectWorkList.GLOBAL_WORK)?server:null);};
+        var recovered=CxDirectWorkFetch.fetch(COURSE,deadline(),u->"partial-session","ua",recover);
+        ok(recovered!=null&&recovered.partial()&&!recovered.explicitEmpty()&&recovered.rows().size()==1&&calls.contains(CxDirectWorkList.GLOBAL_WORK),"global recovery only partial on unavailable direct list");        calls.clear();
         ok(CxDirectWorkFetch.fetch(COURSE,deadline(),u->"cookie\r\nInjected: no","ua",unsafe)==null&&calls.isEmpty(),"cookie header injection rejected");
         try{CxDirectWorkFetch.fetch(COURSE,System.nanoTime()-1,u->"source7","ua",unsafe);throw new AssertionError("expired deadline");}
-        catch(java.io.InterruptedIOException expected){ok(calls.isEmpty(),"expired deadline no network");}        System.out.println(count+" native Chaoxing read-only route/parser/transport assertions passed.");
+        catch(java.io.InterruptedIOException expected){ok(calls.isEmpty(),"expired deadline no network");}        calls.clear();
+        int[] studentReads={0};
+        CxDirectWorkFetch.Transport slowRoutes=(url,cookie,ag,referer,d)->{
+            calls.add(url);
+            if(url.equals(middle))return new CxDirectWorkFetch.Response(302,student,null);
+            if(url.equals(student)){studentReads[0]++;return new CxDirectWorkFetch.Response(200,null,"no list");}
+            if(url.equals(COURSE))return new CxDirectWorkFetch.Response(200,null,FORM);
+            if(url.equals(LIST))return new CxDirectWorkFetch.Response(200,null,countdown);
+            return new CxDirectWorkFetch.Response(200,null,globalWithStatus,server);
+        };
+        var reserved=CxDirectWorkFetch.fetch(COURSE,deadline(),u->"reserved-slot-session","ua",slowRoutes);
+        ok(reserved!=null&&!reserved.partial()&&!reserved.rows().get(0).date().isEmpty()&&calls.size()==6&&calls.get(5).equals(CxDirectWorkList.GLOBAL_WORK),"global optional GET gets reserved slot after five official course/list GETs");
+        var checkpoint=new java.util.concurrent.atomic.AtomicReference<CxDirectWorkList.ListResult>();
+        CxDirectWorkFetch.Trace timeoutTrace=new CxDirectWorkFetch.Trace();
+        CxDirectWorkFetch.Transport stalled=(url,cookie,ag,referer,d)->{
+            if(url.equals(CxDirectWorkList.GLOBAL_WORK)){
+                if(checkpoint.get()==null)throw new AssertionError("verified base must precede optional request");
+                try{Thread.sleep(3500);}catch(InterruptedException stop){throw new java.io.InterruptedIOException("cancelled");}
+                return new CxDirectWorkFetch.Response(200,null,globalWithStatus,server);
+            }
+            return new CxDirectWorkFetch.Response(200,null,url.equals(LIST)?countdown:FORM);
+        };
+        long start=System.nanoTime();
+        var timedBase=CxDirectWorkFetch.fetch(COURSE,System.nanoTime()+2_500_000_000L,u->"stall-session","ua",timeoutTrace,stalled,checkpoint::set);
+        ok(timedBase!=null&&!timedBase.partial()&&timedBase.rows().size()==1&&checkpoint.get()!=null,"optional global timeout retains verified complete base");
+        ok((System.nanoTime()-start)<3_000_000_000L,"optional network task genuinely time bounded");        System.out.println(count+" native Chaoxing read-only route/parser/transport assertions passed.");
     }
 }
