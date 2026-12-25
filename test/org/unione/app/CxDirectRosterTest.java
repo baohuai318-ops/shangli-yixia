@@ -47,8 +47,30 @@ public final class CxDirectRosterTest {
         var historical=CxDirectRoster.parse(body(old),null);
         ok(CxDirectRoster.applyAliases(historical,item,now,List.of(claimed),current,new CxDirectRoster.Trace())==historical,"explicit past course rejected");
     }
+    static void duplicateEvidence()throws Exception{
+        var now=java.time.Instant.parse("2026-12-26T03:00:00Z");var current=new AcademicTerm(2026,1);
+        String title="Current English",deadline="\u5269\u4f59 375\u5c0f\u65f6 21\u5206\u949f";
+        var base=CxDirectRoster.parse(body(channel("11","22","33",title),channel("44","55","66",title)),null);
+        var own=CxSessionGuard.capture("UID=999; fid=1");
+        String first=todo("33","11","Unknown...",deadline).replace("type=work","type=work&amp;userId=999");
+        String second=todo("66","44",title,deadline).replace("type=work","type=work&amp;userId=999");
+        var trace=new CxDirectRoster.Trace();
+        var result=CxDirectRoster.applyAliases(base,first,now,List.of(title),current,trace,own);
+        ok(result.rows().getJSONObject(0).getBoolean("verifiedActiveCurrent")&&current.key().equals(result.rows().getJSONObject(0).optString("termEvidence")),"unique own active current disambiguation even without global label");
+        ok(!result.rows().getJSONObject(1).optBoolean("verifiedActiveCurrent")&&trace.summary().contains("activeDisambiguated=1"),"other duplicate not guessed");
+        ok(CxDirectRoster.applyAliases(base,first+second,now,List.of(title),current,new CxDirectRoster.Trace(),own)==base,"two active duplicate IDs remain ambiguous");
+        ok(CxDirectRoster.applyAliases(base,first,now,List.of(title),current,new CxDirectRoster.Trace(),CxSessionGuard.capture("UID=998"))==base,"different user rejected");
+        ok(CxDirectRoster.applyAliases(base,first,now,List.of(title),current,new CxDirectRoster.Trace(),null)==base,"no UID verified rejected");
+        var old=channel("11","22","33",title);old.put("semesterName","2025-2026-1");
+        var historical=CxDirectRoster.parse(body(old,channel("44","55","66",title)),null);trace=new CxDirectRoster.Trace();
+        ok(CxDirectRoster.applyAliases(historical,first,now,List.of(title),current,trace,own)==historical&&trace.summary().contains("activeExplicitOther=1"),"explicit other term not overridden");
+        var existing=channel("44","55","66",title);existing.put("semesterName",current.key());
+        var explicit=CxDirectRoster.parse(body(channel("11","22","33",title),existing),null);
+        ok(CxDirectRoster.applyAliases(explicit,first,now,List.of(title),current,new CxDirectRoster.Trace(),own)==explicit,"existing explicit current competitor not duplicated");
+        ok(CxDirectRoster.applyAliases(base,first.replace(deadline,"\u5269\u4f59 2000\u5c0f\u65f6 21\u5206\u949f"),now,List.of(title),current,new CxDirectRoster.Trace(),own)==base,"future deadline from different semester rejected");
+    }
     public static void main(String[] args)throws Exception{
-        aliases();
+        aliases();duplicateEvidence();
         String raw=body(channel("11","22","33","概率论"),channel(44,55,66,"常微分方程"),channel("77","88","99","C程序设计"),channel("111","222","333","交互综合英语"));
         var result=CxDirectRoster.parse(raw,null);JSONArray rows=result.rows();
         ok(!result.partial()&&rows.length()==4,"four explicit channels");

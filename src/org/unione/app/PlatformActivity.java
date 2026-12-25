@@ -348,9 +348,9 @@ public class PlatformActivity extends Activity {
         status.setText("正在直连读取学习通通知…");long start=android.os.SystemClock.elapsedRealtime();
         Runnable finish=()->{if(ended[0]||!syncing||isFinishing()||generation!=token)return;ended[0]=true;for(var f:nativeCalls)f.cancel(true);nativeCalls.clear();
             if(!cxUnchanged(scope,jar,origin,session)){abortChangedSession("学习通会话已改变");return;}
-            boolean complete=result[0]!=null&&!result[0].partial();try{if(result[0]!=null)for(int i=0;i<roster.length();i++){JSONObject course=roster.getJSONObject(i);JSONArray rows=new JSONArray();for(int j=0;j<result[0].rows().length();j++){JSONObject row=result[0].rows().getJSONObject(j);if(course.optString("id").equals(row.optString("courseId")))rows.put(row);}
+            boolean complete=result[0]!=null&&!result[0].partial();try{if(complete)for(int i=0;i<roster.length();i++){JSONObject course=roster.getJSONObject(i);JSONArray rows=new JSONArray();for(int j=0;j<result[0].rows().length();j++){JSONObject row=result[0].rows().getJSONObject(j);if(course.optString("id").equals(row.optString("courseId")))rows.put(row);}
                 consume(new Page("cxNotices",CxDirectNotices.URL,course.optString("id"),course.optString("course"),course.optString("url")),new JSONObject().put("rows",rows).put("partial",result[0].partial()));}}catch(Exception bad){complete=false;}
-            if(!complete)missing.add("学习通通知未更新");finishedPages++;android.util.Log.i("UniOnePerf","cx-notices native elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms complete="+complete);next();};
+            if(!complete){for(int i=roster.length()-1;i>=0;i--){JSONObject course=roster.optJSONObject(i);if(course!=null)pages.addFirst(new Page("cxNoticeCourse",course.optString("url"),course.optString("id"),course.optString("course"),course.optString("url")));}}finishedPages++;android.util.Log.i("UniOnePerf","cx-notices native elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms complete="+complete);next();};
         nativeCalls.add(SchoolDirectHomework.run(()->{CxDirectNotices.Result value=null;try{value=CxDirectNotices.read(roster,url->cxCookie(scope,jar,origin,session,url));}catch(Exception ignored){}CxDirectNotices.Result observed=value;handler.post(()->{if(!ended[0]&&generation==token){result[0]=observed;finish.run();}});}));handler.postDelayed(finish,5500);return true;
     }
     private boolean startDirectSchoolNotices(){
@@ -399,7 +399,7 @@ public class PlatformActivity extends Activity {
     /** First-time Chaoxing task reads follow the same exact, bounded GET path
      * after the official roster/term match, and fall back to the established UI. */
     private boolean startCxNativeFrame(){
-        Page p=pages.peek();if(p==null||usst||!"cxWorkFrame".equals(p.kind())||directTried.contains(p.url())||!CxWorkRefreshService.validCourse(Uri.parse(p.url()))||CxDirectWorkList.courseIdentity(p.url())==null)return false;
+        Page p=pages.peek();if(p==null||usst||!"cxWorkFrame".equals(p.kind())||directTried.contains(p.url())||!CxWorkRefreshService.validAuthorizedOrigin(Uri.parse(p.url()))||CxDirectWorkList.courseIdentity(p.url())==null)return false;
         directTried.add(p.url());final String scope;try{scope=CxNativeDrafts.scope(this);}catch(RuntimeException unavailable){return false;}if(scope.isBlank())return false;
         CookieManager jar=CookieManager.getInstance();final String baseline;try{baseline=jar.getCookie(p.url());}catch(RuntimeException unavailable){return false;}if(baseline==null||baseline.isBlank())return false;
         final String ua=web.getSettings().getUserAgentString();pages.poll();reading=null;int token=++generation;++pageTimeout;
@@ -472,7 +472,7 @@ public class PlatformActivity extends Activity {
                 else poll(page, visit, attempt + 1);
                 return;
             }
-            web.evaluateJavascript(Operations.apply(PageScripts.forPage(page.kind()),getIntent().getStringExtra("rules")==null?"{}":getIntent().getStringExtra("rules")), value -> {
+            web.evaluateJavascript(Operations.apply(PageScripts.forPage("cxNoticeCourse".equals(page.kind())?"cxCourse":page.kind()),getIntent().getStringExtra("rules")==null?"{}":getIntent().getStringExtra("rules")), value -> {
                 if (!syncing || awaitingSchoolAuth || page != reading || visit != generation) return;
                 if (value == null || "null".equals(value)) {
                     if (attempt >= POLLS) failPage();
@@ -497,7 +497,7 @@ public class PlatformActivity extends Activity {
             case "schoolWork", "schoolNotices", "cxCourses", "cxWork", "cxNotices" ->
                     path.equals(Uri.parse(page.url()).getPath());
             case "cxHome" -> "i.chaoxing.com".equals(current.getHost()) && path.equals("/base");
-            case "cxCourse", "cxWorkFrame" -> {Uri expected=Uri.parse(page.url());String currentUrl=current.toString();var identity=CxDirectWorkList.courseIdentity(page.url());yield CxWorkRefreshService.validCourse(current)&&Objects.equals(expected.getHost(),current.getHost())&&(page.url().equals(currentUrl)||CxWorkRefreshService.legacyRedirectMatches(page.url(),currentUrl)||identity!=null&&identity.equals(CxDirectWorkList.courseIdentity(currentUrl)));}
+            case "cxCourse", "cxNoticeCourse", "cxWorkFrame" -> {Uri expected=Uri.parse(page.url());String currentUrl=current.toString();var identity=CxDirectWorkList.courseIdentity(page.url());yield CxWorkRefreshService.validCourse(current)&&Objects.equals(expected.getHost(),current.getHost())&&(page.url().equals(currentUrl)||CxWorkRefreshService.legacyRedirectMatches(page.url(),currentUrl)||identity!=null&&identity.equals(CxDirectWorkList.courseIdentity(currentUrl)));}
             default -> false;
         };
     }
@@ -514,6 +514,9 @@ public class PlatformActivity extends Activity {
         }
         switch (page.kind()) {
             case "cxHome" -> {cxListStarted=true;pages.addFirst(new Page("cxCourses", result.getString("url"), "", "", ""));}
+            case "cxNoticeCourse" -> {
+                String noticeUrl=result.optString("url");if(noticeUrl.isEmpty())missing.add(page.course()+"（通知）");else pages.addFirst(new Page("cxNotices",noticeUrl,page.id(),page.course(),web.getUrl()));
+            }
             case "cxCourse" -> {
                 pages.addFirst(new Page("cxWorkFrame", web.getUrl(), page.id(), page.course(), web.getUrl()));
                 String noticeUrl = result.optString("url");

@@ -24,13 +24,13 @@ final class CxDirectRoster {
     static final class Trace{
         private volatile int status;
         private volatile String content="none",shape="not-started",leading="none";
-        private volatile CxDirectWorkList.AliasDiagnostics aliasDiag;private volatile String aliasState="not-started";private volatile int aliasApplied,aliasProof;
+        private volatile CxDirectWorkList.AliasDiagnostics aliasDiag;private volatile String aliasState="not-started";private volatile int aliasApplied,aliasProof,activeWhitelist,activeExplicitCurrent,activeExplicitOther,activeAmbiguous,activeUnique,activeDisambiguated;
         private volatile boolean loginMarker;private volatile int recognizedRows;
         private volatile int malformedChannels,missingCpi,missingClass,missingCourseData,invalidRows,conflicts;
         String summary(){return "http="+status+" type="+content+" shape="+shape+" malformedChannels="+malformedChannels+
                 " leading="+leading+" loginMarker="+loginMarker+" recognizedRows="+recognizedRows+
                 " missingCpi="+missingCpi+" missingClass="+missingClass+" missingCourseData="+missingCourseData+
-                " invalidRows="+invalidRows+" conflicts="+conflicts+" aliasState="+aliasState+" aliasProof="+aliasProof+" aliasApplied="+aliasApplied+" aliasDiag="+aliasDiag;}
+                " invalidRows="+invalidRows+" conflicts="+conflicts+" aliasState="+aliasState+" aliasProof="+aliasProof+" aliasApplied="+aliasApplied+" aliasDiag="+aliasDiag+" activeWhitelist="+activeWhitelist+" activeExplicitCurrent="+activeExplicitCurrent+" activeExplicitOther="+activeExplicitOther+" activeAmbiguous="+activeAmbiguous+" activeUnique="+activeUnique+" activeDisambiguated="+activeDisambiguated;}
     }
     interface Transport { Response get(String url,String cookie,long deadline)throws IOException; }
     static Result fetch(long deadline,Function<String,String> cookies,JSONArray previous)throws Exception{
@@ -62,11 +62,11 @@ final class CxDirectRoster {
         if(base==null||base.partial()||currentNames==null||current==null||base.rows().length()==0)return base;
         String initial=validCookie(cookies.apply(URL));if(initial==null)return base;
         Set<String> wanted=CourseTermMatcher.names(currentNames);
-        Set<String> present=new HashSet<>();
+        Set<String> present=new HashSet<>();boolean duplicate=false;
         for(int i=0;i<base.rows().length();i++){
-            JSONObject r=base.rows().optJSONObject(i);if(r!=null)present.add(CourseTermMatcher.name(r.optString("title")));
+            JSONObject r=base.rows().optJSONObject(i);if(r!=null){String name=CourseTermMatcher.name(r.optString("title"));if(!present.add(name)&&wanted.contains(name))duplicate=true;}
         }
-        if(present.containsAll(wanted))return base;
+        if(present.containsAll(wanted)&&!duplicate)return base;
         try{
             CxDirectWorkFetch.Response reply=CxDirectWorkFetch.readGlobalForRoster(deadline,cookies,new CxDirectWorkFetch.Trace());
             if(reply==null||reply.html()==null||reply.serverDate()==null){trace.aliasState="unavailable";return base;}
@@ -88,11 +88,12 @@ final class CxDirectRoster {
             if(!n.isBlank())whitelist.putIfAbsent(n,name);
         }
         List<String> sources=new ArrayList<>();Map<String,String> allSources=new LinkedHashMap<>();
-        Map<String,Set<String>> byName=new HashMap<>();
+        Map<String,Set<String>> byName=new HashMap<>(),allByName=new HashMap<>();Map<String,AcademicTerm> explicitTerms=new HashMap<>();
         for(int i=0;i<base.rows().length();i++){
             JSONObject row=base.rows().optJSONObject(i);if(row==null)return base;
             String title=row.optString("title"),url=row.optString("url");
             allSources.put(url,title);AcademicTerm explicit=AcademicTerm.identify(row.optString("termEvidence",title));
+            explicitTerms.put(url,explicit);allByName.computeIfAbsent(CourseTermMatcher.name(title),k->new LinkedHashSet<>()).add(url);
             if(explicit!=null&&!explicit.equals(current))continue;
             sources.add(url);byName.computeIfAbsent(CourseTermMatcher.name(title),k->new LinkedHashSet<>()).add(url);
         }
@@ -115,17 +116,44 @@ final class CxDirectRoster {
             claims.computeIfAbsent(n,k->new LinkedHashSet<>()).add(url);
             proposed.put(url,n);
         }
+        Set<CxDirectWorkList.Identity> active=CxDirectWorkList.activeOwnGlobalIdentities(allSources.keySet(),html,serverDate,current,session);
+        Set<String> resolvedCurrent=new HashSet<>();
+        for(String url:allSources.keySet()){
+            String title=CourseTermMatcher.name(allSources.get(url));
+            if(!whitelist.containsKey(title)||!active.contains(CxDirectWorkList.courseIdentity(url)))continue;
+            trace.activeWhitelist++;
+            AcademicTerm explicit=explicitTerms.get(url);
+            if(explicit!=null){
+                if(explicit.equals(current))trace.activeExplicitCurrent++;else trace.activeExplicitOther++;
+                continue;
+            }
+            Set<String> group=byName.getOrDefault(title,Set.of());
+            if(group.size()<2){trace.activeUnique++;continue;}
+            trace.activeAmbiguous++;
+            // No competing explicit-current row. No two active duplicate
+            // identities, including an explicit historical row; never override
+            // affirmative historical term metadata.
+            boolean currentCompetitor=false;int activeCount=0;
+            for(String other:allByName.getOrDefault(title,Set.of())){
+                if(!other.equals(url)&&current.equals(explicitTerms.get(other)))currentCompetitor=true;
+                if(active.contains(CxDirectWorkList.courseIdentity(other)))activeCount++;
+            }
+            if(!currentCompetitor&&activeCount==1)resolvedCurrent.add(url);
+        }
         JSONArray out=new JSONArray();
         for(int i=0;i<base.rows().length();i++){
             JSONObject row=base.rows().getJSONObject(i);String url=row.optString("url"),n=proposed.get(url);
             String existing=CourseTermMatcher.name(row.optString("title"));
-            if(n!=null&&!n.equals(existing)&&!whitelist.containsKey(existing)
+            if(resolvedCurrent.contains(url)){
+                JSONObject corrected=new JSONObject(row.toString());corrected.put("termEvidence",current.key()).put("verifiedActiveCurrent",true);
+                out.put(corrected);trace.activeDisambiguated++;
+            }else if(n!=null&&!n.equals(existing)&&!whitelist.containsKey(existing)
                 &&claims.getOrDefault(n,Set.of()).size()==1&&byName.getOrDefault(n,Set.of()).isEmpty()){
                 JSONObject corrected=new JSONObject(row.toString());corrected.put("title",whitelist.get(n));
                 out.put(corrected);trace.aliasApplied++;
             }else out.put(row);
         }
-        return trace.aliasApplied==0?base:new Result(out,false);
+        return trace.aliasApplied==0&&trace.activeDisambiguated==0?base:new Result(out,false);
     }
     private static String validCookie(String cookie){return cookie==null||cookie.isBlank()||cookie.length()>16384||cookie.contains("\r")||cookie.contains("\n")?null:cookie;}
     private static int remaining(long deadline)throws InterruptedIOException{

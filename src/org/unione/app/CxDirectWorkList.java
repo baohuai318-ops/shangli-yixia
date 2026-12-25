@@ -385,6 +385,39 @@ final class CxDirectWorkList {
         }
         return result;
     }
+    /** Exact current-account assignment identities, including rows with no
+     * course label. Only a future deadline within the verified current term
+     * can disambiguate an enrolled duplicate title. */
+    static Set<Identity> activeOwnGlobalIdentities(Collection<String> sources,String html,java.time.Instant serverDate,
+            AcademicTerm current,CxSessionGuard.Snapshot session){
+        Set<Identity> out=new LinkedHashSet<>();
+        if(html==null||html.length()>MAX_HTML||serverDate==null||current==null||session==null)return out;
+        Element root=tree(html);if(root==null)return out;
+        for(Element li:root.find(e->"li".equals(e.name)&&!e.visuallyHidden()&&e.closed&&!e.ambiguous)){
+            var due=deadline(li,serverDate,null);if(due.date().isBlank())continue;
+            try{
+                var time=java.time.LocalDateTime.parse(due.date(),java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm"));
+                if(!time.atZone(CxDirectWorkDeadline.SHANGHAI).toInstant().isAfter(serverDate)||!current.equals(AcademicTerm.at(time.toLocalDate())))continue;
+            }catch(RuntimeException invalid){continue;}
+            String raw=li.a.get("data");
+            if(raw==null||raw.isBlank()){
+                List<Element> links=li.find(e->"a".equals(e.name)&&!e.visuallyHidden()&&e.a.containsKey("href"));
+                if(links.size()!=1)continue;raw=links.get(0).a.get("href");
+            }
+            Set<Identity> matches=new HashSet<>();
+            for(String source:sources){
+                Identity identity=courseIdentity(source);GlobalIdentity g=globalIdentity(source,raw);
+                if(identity==null||g==null||!g.mobileReference||!g.strong)continue;
+                try{
+                    Map<String,String> q=query(URI.create(GLOBAL_WORK).resolve(raw));
+                    if(q==null||!identity.clazz.equals(clazz(q))||!CxSessionGuard.matchesUid(session,q.get("userid")))continue;
+                }catch(RuntimeException invalid){continue;}
+                matches.add(identity);
+            }
+            if(matches.size()==1)out.add(matches.iterator().next());
+        }
+        return out;
+    }
     record AliasDiagnostics(int futureRows,int mobileIdentityRows,int matchedRosterRows,
                             int labelRows,int exactWhitelistRows,int unmatchedWhitelistRows,
                             int noRosterIdentityRows,int duplicateRosterIdentityRows,int ownUserRows,int unmatchedOwnUserRows,int rosterCpiMatchesUid,int rosterTitleWhitelistRows){}

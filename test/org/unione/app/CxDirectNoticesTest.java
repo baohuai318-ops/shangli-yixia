@@ -17,6 +17,10 @@ final class CxDirectNoticesTest {
         try{CxDirectNotices.parse(roster,"{\"result\":1}");throw new AssertionError();}catch(JSONException expected){}
         try{CxDirectNotices.roster(new JSONArray("["+row.replace("mooc2-ans.chaoxing.com","example.org")+"]"));throw new AssertionError();}catch(java.io.IOException expected){}
         try{CxDirectNotices.roster(new JSONArray("["+row+","+row+"]"));throw new AssertionError();}catch(java.io.IOException expected){}
-        System.out.println("CxDirectNotices: 12 checks passed");
+        var trace=new CxDirectNotices.Trace();check(CxDirectNotices.parse(roster,"\ufeff {\"result\":1,\"notices\":{\"list\":[]}}",trace).explicitEmpty());check(trace.leading.equals("json-object")&&trace.shape.equals("list-complete"));
+        try{CxDirectNotices.parse(roster,"{\"result\":1,\"notices\":{\"list\":[]}}<html>");throw new AssertionError();}catch(java.io.IOException expected){}
+        try{CxDirectNotices.parse(roster,"<html>login</html>");throw new AssertionError();}catch(java.io.IOException expected){}
+        check(CxSessionGuard.sameAccount("UID=123; fid=8; route=a","UID=123; fid=8; route=b"));check(!CxSessionGuard.sameAccount("UID=123; fid=8","UID=123; fid=9"));
+        System.out.println("CxDirectNotices: 18 checks passed");
     }
 }

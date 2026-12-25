@@ -16,7 +16,7 @@ final class CampusOwnerGate {
         if(!f.getBaseFile().exists()&&!new File(f.getBaseFile().getPath()+".bak").exists())return null;
         try{return new JSONObject(new String(f.readFully(),StandardCharsets.UTF_8));}catch(Exception failure){return new JSONObject();}
     }
-    static String state(Context c){JSONObject t=transition(c);return t==null?"":t.optString("state","pending");}
+    static String state(Context c){JSONObject t=transition(c);if(t==null)return "";String s=t.optString("state","pending");return ("changed".equals(s)||"migrated".equals(s)||"pending".equals(s))?s:"pending";}
     static boolean blocked(Context c){return !state(c).isEmpty();}
     static void suspend(Context c){
         TaskBackgroundJob.cancel(c,SyncState.Source.USST);TaskBackgroundJob.cancel(c,SyncState.Source.CHAOXING);GradeWatchJob.cancel(c);
