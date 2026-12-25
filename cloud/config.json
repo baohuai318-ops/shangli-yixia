@@ -1,18 +1,27 @@
 {
-  "revision": 9,
-  "expires": 1829755768,
-  "featureFlags": {
-    "registrar": true,
-    "USST": true,
-    "CHAOXING": true
-  },
-  "latestVersion": {
-    "code": 17,
-    "name": "0.6.11",
-    "url": "https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.6.11.apk",
-    "sha256": "d7a006514d6adec2489c40309bc78f709e1c280769d7ee199189e6b17c2e94c5"
-  },
-  "selectors": {},
-  "announcement": null,
-  "announcements": []
+    "revision":  10,
+    "expires":  1829755863,
+    "featureFlags":  {
+                         "registrar":  true,
+                         "USST":  true,
+                         "CHAOXING":  true
+                     },
+    "latestVersion":  {
+                          "code":  17,
+                          "name":  "0.6.11",
+                          "url":  "https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.6.11.apk",
+                          "sha256":  "d7a006514d6adec2489c40309bc78f709e1c280769d7ee199189e6b17c2e94c5"
+                      },
+    "selectors":  {
+
+                  },
+    "announcement":  {
+                         "id":  "notice-10",
+                         "title":  "欢迎来到「上理一下」",
+                         "content":  "你好，同学 👋\r\n\r\n很高兴与你在上理相遇！「上理一下」是专为上海理工大学同学打造的非官方校园助手，希望把繁琐的校园事务变得简单，让你的大学生活多一份从容。\r\n\r\n从这里开始\r\n\r\n- 课程日常：查看课表、作业和上课提醒，合理安排每一天。\r\n\r\n- 学业规划：查询考试、成绩、绩点及培养计划，轻松掌握毕业学分进度。\r\n\r\n- 校园生活：查询校园卡余额、宿舍电费、空教室，随时了解校园动态。\r\n登录校园账号，即可同步你的专属校园数据；\r\n也可以在「我的」中查看公告和检查更新。\r\n\r\n上理一下坚持完全为爱发电，完全免费、完全开源、无广告，不上传校园个人数据。\r\n\r\n愿你在上海理工大学的每一天，都能少一点匆忙，多一点自在。\r\n\r\n如果您有宝贵意见或想加入的功能，欢迎联系企鹅 🐧 1404293599。\r\n\r\n反馈意见有柠檬水喝！！🍋",
+                         "popup":  true
+                     },
+    "announcements":  [
+
+                      ]
 }
