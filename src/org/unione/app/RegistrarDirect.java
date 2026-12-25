@@ -1,0 +1,188 @@
+package org.unione.app;
+
+import org.json.*;
+import java.io.*;
+import java.net.*;
+import javax.net.ssl.HttpsURLConnection;
+import java.nio.charset.StandardCharsets;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.function.Function;
+import java.util.regex.*;
+
+/** Read-only query paths and field names adapted from BigSilverFish/usst-jwgl-client
+ * (GPL-3.0, 0eba3fa0d5c3edd1e2f7fc7250bdc97a18f5f79e), JwglClient.kt and
+ * JwglTimetableParser.kt. Independent Java implementation; no auth bypass, no
+ * arbitrary routes, no logging or storage of session information, no writes.
+ */
+final class RegistrarDirect {
+    static final String ORIGIN="https://jwgl.usst.edu.cn", MENU=ORIGIN+"/jwglxt/xtgl/index_initMenu.html";
+    static final String PLAN=ORIGIN+"/jwglxt/xsxy/xsxyqk_cxXsxyqkIndex.html?gnmkdm=N105515&layout=default";
+    static final String GRADES=ORIGIN+"/jwglxt/cjcx/cjcx_cxXsfxcjIndex.html?doType=query";
+    static final String EXAMS=ORIGIN+"/jwglxt/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105";
+    static final String TIMETABLE=ORIGIN+"/jwglxt/design/funcData_cxFuncDataList.html?func_widget_guid=9E9DD19148A270AFE0550113465EF1CF";
+    static final String RANK=ORIGIN+"/jwglxt/cjpmtj/cjpmtj_cxLnCjpmtjIndex.html?doType=query&gnmkdm=N309110";
+    private static final int MAX=4*1024*1024, PAGE=500;
+    record Ranking(int rank,int total,String term,String statTime){}
+    private record Query(String url,String referer,Map<String,String> fields){}
+    private RegistrarDirect(){}
+    static boolean allowed(String url){return Set.of(GRADES,EXAMS,TIMETABLE,RANK).contains(url);}
+    private static Query query(String kind,AcademicTerm term){
+        var fields=new LinkedHashMap<String,String>();
+        fields.put("xnm",(kind.equals("schedule")||kind.equals("exams"))?String.valueOf(term.year()):"");
+        fields.put("xqm",(kind.equals("schedule")||kind.equals("exams"))?(term.semester()==1?"3":"12"):"");
+        fields.put("_search","false");fields.put("nd",String.valueOf(System.currentTimeMillis()));
+        fields.put("queryModel.showCount",kind.equals("rank")?"100":String.valueOf(PAGE));fields.put("queryModel.currentPage","1");
+        fields.put("queryModel.sortName",kind.equals("exams")?"kssj":kind.equals("rank")?"czsj":"");
+        fields.put("queryModel.sortOrder",kind.equals("rank")?"desc":"asc");
+        if(!kind.equals("grades"))fields.put("time","0");
+        return switch(kind){
+            case "grades" -> new Query(GRADES,MENU,fields);
+            case "exams" -> {fields.put("ksmcdm","");fields.put("kspmc","");yield new Query(EXAMS,ORIGIN+"/jwglxt/kwgl/kscx_cxXsksxxIndex.html?gnmkdm=N358105",fields);}
+            case "schedule" -> new Query(TIMETABLE,ORIGIN+"/jwglxt/design/viewFunc_cxDesignFuncPageIndex.html?gnmkdm=N255077&layout=default",fields);
+            case "rank" -> {fields.put("tjlx","1");for(String key:List.of("tjkssj","sfzx","xjzt","zyfx_id"))fields.put(key,"");yield new Query(RANK,ORIGIN+"/jwglxt/cjpmtj/cjpmtj_cxLnCjpmtjIndex.html?gnmkdm=N309110&layout=default",fields);}
+            default -> throw new IllegalArgumentException("query not allowlisted");
+        };
+    }
+    private static String encode(String value){try{return URLEncoder.encode(value,"UTF-8");}catch(java.io.UnsupportedEncodingException impossible){throw new IllegalStateException(impossible);}}
+    private static String form(Map<String,String> f){StringJoiner j=new StringJoiner("&");for(var e:f.entrySet())j.add(encode(e.getKey())+"="+encode(e.getValue()));return j.toString();}
+    private static boolean header(String value){return value!=null&&!value.isBlank()&&value.length()<=32768&&value.indexOf('\r')<0&&value.indexOf('\n')<0;}
+    static boolean sessionSame(Function<String,String> cookies,String baseline){try{return header(baseline)&&Objects.equals(baseline,cookies.apply(MENU));}catch(RuntimeException unavailable){return false;}}
+    static JSONObject read(String kind,AcademicTerm term,Function<String,String> cookies,String baseline,String ua)throws Exception{
+        String raw=fetch(query(kind,term),cookies,baseline,ua);
+        return parse(kind,term,raw);
+    }
+    static Ranking readRanking(Function<String,String> cookies,String baseline,String ua)throws Exception{return parseRank(fetch(query("rank",AcademicTerm.now()),cookies,baseline,ua));}
+    private static String fetch(Query q,Function<String,String> cookies,String baseline,String ua)throws Exception{
+        if(!allowed(q.url())||!header(ua)||!sessionSame(cookies,baseline))throw new IOException("no current official session");
+        String scoped=cookies.apply(q.url());if(!header(scoped))throw new IOException("no scoped official session");
+        HttpsURLConnection c=(HttpsURLConnection)new URL(q.url()).openConnection();
+        try{
+            c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setRequestMethod("POST");c.setConnectTimeout(3000);c.setReadTimeout(4500);
+            c.setRequestProperty("Cookie",scoped);c.setRequestProperty("User-Agent",ua);c.setRequestProperty("Referer",q.referer());
+            c.setRequestProperty("X-Requested-With","XMLHttpRequest");c.setRequestProperty("Accept","application/json, text/javascript, */*; q=0.01");
+            c.setRequestProperty("Cache-Control","no-store");c.setRequestProperty("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");
+            byte[] bytes=form(q.fields()).getBytes(StandardCharsets.UTF_8);c.setDoOutput(true);c.setFixedLengthStreamingMode(bytes.length);
+            if(!sessionSame(cookies,baseline))throw new IOException("session changed");
+            try(OutputStream out=c.getOutputStream()){out.write(bytes);}
+            if(c.getResponseCode()!=200||c.getContentLengthLong()>MAX)throw new IOException("official query unsuccessful");
+            try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] b=new byte[8192];int n;long time=System.nanoTime()+5_000_000_000L;
+                while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted()||System.nanoTime()>time||out.size()+n>MAX)throw new IOException("official query timeout");out.write(b,0,n);}
+                if(!sessionSame(cookies,baseline)||!Objects.equals(scoped,cookies.apply(q.url())))throw new IOException("session changed");
+                String raw=out.toString(StandardCharsets.UTF_8.name());if(!raw.trim().startsWith("{")||raw.indexOf('\ufffd')>=0)throw new IOException("invalid response");return raw;
+            }
+        }finally{c.disconnect();}
+    }
+    private static String value(JSONObject o,String key){if(!o.has(key)||o.isNull(key))return "";Object val=o.opt(key);if(!(val instanceof String||val instanceof Number))return "";String s=String.valueOf(val).trim();return s.length()<=500&&!s.equalsIgnoreCase("null")?s:"";}
+    private static String first(JSONObject o,String... keys){for(String k:keys){String v=value(o,k);if(!v.isEmpty())return v;}return "";}
+    private static String need(JSONObject o,String... keys)throws IOException{String v=first(o,keys);if(v.isBlank()||v.contains("<")||v.contains(">"))throw new IOException("missing field");return v;}
+    private static int integer(String text)throws IOException{if(!text.matches("[0-9]{1,6}"))throw new IOException("invalid integer");return Integer.parseInt(text);}
+    private static String term(JSONObject item,String year,String sem)throws Exception{
+        String y=need(item,year),s=need(item,sem);if(!y.matches("20[0-9]{2}-20[0-9]{2}")||!s.matches("[12]"))throw new IOException("unknown term");
+        String key=y+"-"+s;if(AcademicTerm.identify(key)==null)throw new IOException("unknown term");return key;
+    }
+    private static String examTerm(JSONObject v,AcademicTerm requested,String time)throws Exception {
+        String y=first(v,"xnmmc","xnm"),s=first(v,"xqmmc","xqm");
+        if(!y.isEmpty()||!s.isEmpty()){
+            String year=y.matches("20[0-9]{2}")?y+"-"+(Integer.parseInt(y)+1):y;
+            String n=switch(s){case "1","3","第一学期","一"->"1";case "2","12","第二学期","二"->"2";default->"";};
+            if(!year.matches("20[0-9]{2}-20[0-9]{2}")||n.isBlank())throw new IOException("unknown term");
+            AcademicTerm found=AcademicTerm.identify(year+"-"+n);if(found==null||!found.equals(requested))throw new IOException("unknown term");return found.key();
+        }
+        // The official query explicitly asks current xnm/xqm. For rows without
+        // term fields, independently require the scheduled exam date to match.
+        Instant date=ExamTime.read(time);if(date==null||!requested.equals(AcademicTerm.at(date.atZone(AcademicTerm.SHANGHAI).toLocalDate())))throw new IOException("unknown exam term");
+        return requested.key();
+    }
+    static String failureCode(Exception problem){
+        if(problem instanceof java.net.SocketTimeoutException)return "timeout";
+        if(problem instanceof org.json.JSONException)return "json_shape";
+        if(problem instanceof java.time.DateTimeException)return "date_shape";
+        String message=problem.getMessage();if(message==null)return "io_other";
+        return switch(message){
+            case "no current official session","no scoped official session","session changed"->"session";
+            case "official query unsuccessful"->"http_status";case "official query timeout"->"timeout";
+            case "invalid response","bad response","query error"->"response_shape";case "missing/nonpositive rows"->"empty_rows";
+            case "incomplete result","unknown completeness","multiple pages","wrong page"->"pagination";
+            case "missing field","missing row","invalid credits","invalid grade point"->"row_shape";
+            case "unknown term","wrong timetable semester","unknown exam term"->"term_shape";
+            case "unknown exam time","unknown timetable slot","unknown week range","unrecognized timetable"->"schedule_shape";
+            case "ambiguous identity","ambiguous classroom association"->"ambiguous";
+            default->"io_other";
+        };
+    }
+    private static JSONArray all(String raw,int limit)throws Exception{
+        if(raw==null||raw.length()>MAX)throw new IOException("bad response");JSONObject root=new JSONObject(raw);JSONArray rows=root.optJSONArray("items");if(rows==null||rows.length()==0||rows.length()>limit)throw new IOException("missing/nonpositive rows");
+        if(root.has("error")&&!root.isNull("error")&&!Boolean.FALSE.equals(root.opt("error"))&&!"".equals(root.opt("error"))||Boolean.FALSE.equals(root.opt("success"))||Boolean.FALSE.equals(root.opt("status")))throw new IOException("query error");
+        // Destructive cache replacement is only safe when complete page metadata proves it.
+        boolean found=false;for(String k:List.of("totalCount","totalResult"))if(root.has(k)&&!root.isNull(k)){if(integer(value(root,k))!=rows.length())throw new IOException("incomplete result");found=true;}
+        if(!found)throw new IOException("unknown completeness");
+        for(String k:List.of("totalPage","totalPages"))if(root.has(k)&&!root.isNull(k)&&integer(value(root,k))>1)throw new IOException("multiple pages");
+        if(root.has("currentPage")&&!root.isNull("currentPage")&&integer(value(root,"currentPage"))!=1)throw new IOException("wrong page");return rows;
+    }
+    private static String credits(JSONObject o)throws Exception{String v=need(o,"xf");if(!v.matches("[0-9]{1,2}(?:\\.[0-9]{1,3})?"))throw new IOException("invalid credits");return v;}
+    private static JSONObject row(String name,String code,String term)throws JSONException{return new JSONObject().put("name",name).put("code",code).put("term",term);}
+    private static void add(Map<String,JSONObject> rows,String key,JSONObject row)throws Exception{JSONObject old=rows.putIfAbsent(key,row);if(old!=null&&!old.toString().equals(row.toString()))throw new IOException("ambiguous identity");}
+    private static final Pattern SLOT=Pattern.compile("^(?:星期|周)([一二三四五六日天])第?([0-9]{1,2})(?:[-—~至]([0-9]{1,2}))?节\\{([^{}]{1,100})\\}$");
+    private static JSONObject parseExams(AcademicTerm requested,String raw)throws Exception{
+        JSONArray items=all(raw,PAGE);Map<String,JSONObject> rows=new LinkedHashMap<>();Set<String> conflicts=new HashSet<>();boolean partial=false;
+        for(int i=0;i<items.length();i++){
+            try{
+                JSONObject v=items.getJSONObject(i);String name=need(v,"kcmc"),code=first(v,"kch","kch_id");
+                String time=first(v,"kssj","kssj_str").replace('：',':').replace('　',' '),room=first(v,"cdmc","jsmc");
+                String t=examTerm(v,requested,time);String building=value(v,"jzwmc");if(!building.isBlank()&&!room.contains(building))room=building+(room.isBlank()?"":" ")+room;
+                if(time.isBlank())time="待定";else if(ExamTime.read(time)==null&&!time.matches("(?:待定|未安排|暂无安排|暂未安排|待安排|时间待定|未确定|未知)"))throw new IOException("unknown exam time");
+                String seat=first(v,"zwh","zw");if(!seat.isBlank())room+=(room.isBlank()?"":" · ")+"座位 "+seat;
+                JSONObject candidate=row(name,code,t).put("time",time).put("room",room);String key=(code.isBlank()?name:code)+"/"+t+"/"+time;
+                if(conflicts.contains(key)){partial=true;continue;}JSONObject prior=rows.putIfAbsent(key,candidate);if(prior!=null&&!prior.toString().equals(candidate.toString())){rows.remove(key);conflicts.add(key);partial=true;}
+            }catch(Exception invalid){partial=true;}
+        }
+        if(rows.isEmpty())throw new IOException("no verified exam rows");return new JSONObject().put("kind","exams").put("rows",new JSONArray(rows.values())).put("complete",!partial).put("term",requested.key());
+    }
+    static JSONObject parse(String kind,AcademicTerm requested,String raw)throws Exception{
+        if("exams".equals(kind))return parseExams(requested,raw);
+        JSONArray items=all(raw,PAGE);Map<String,JSONObject> rows=new LinkedHashMap<>();
+        for(int i=0;i<items.length();i++){
+            JSONObject v=items.optJSONObject(i);if(v==null)throw new IOException("missing row");String name=need(v,"kcmc"),code=first(v,"kch","kch_id");if(code.isBlank()&&!kind.equals("exams"))throw new IOException("missing field");
+            if(kind.equals("grades")){
+                String t=term(v,"xnmmc","xqmmc"),grade=need(v,"bfzcj","cj"),gpa=value(v,"jd");
+                if(!gpa.isEmpty()&&(!gpa.matches("[0-9](?:\\.[0-9]{1,4})?")||Double.parseDouble(gpa)>5))throw new IOException("invalid grade point");
+                JSONObject r=row(name,code,t).put("grade",grade).put("credit",credits(v)).put("gpa",gpa);add(rows,code+"/"+t,r);
+            }else if(kind.equals("exams")){
+                String time=first(v,"kssj","kssj_str").replace('：',':').replace('　',' '),room=first(v,"cdmc","jsmc");
+                String t=examTerm(v,requested,time);String building=value(v,"jzwmc");if(!building.isBlank()&&!room.contains(building))room=building+(room.isBlank()?"":" ")+room;
+                if(time.isBlank())time="待定";else if(ExamTime.read(time)==null&&!time.matches("(?:待定|未安排|暂无安排|暂未安排|待安排|时间待定|未确定|未知)"))throw new IOException("unknown exam time");
+                String seat=first(v,"zwh","zw");if(!seat.isBlank())room+=(room.isBlank()?"":" · ")+"座位 "+seat;
+                JSONObject r=row(name,code,t).put("time",time).put("room",room);add(rows,(code.isBlank()?name:code)+"/"+t+"/"+time,r);
+            }else if(kind.equals("schedule")){
+                String t=requested.key(),cls=first(v,"jxbmc","jxb","jxb_id");AcademicTerm actual=AcademicTerm.identify(cls);if(actual!=null&&!actual.equals(requested))throw new IOException("wrong timetable semester");
+                if(v.has("xnmmc")||v.has("xqmmc")){if(!term(v,"xnmmc","xqmmc").equals(t))throw new IOException("wrong timetable semester");}
+                String times=value(v,"sksj"),rooms=value(v,"jxdd"),credit=credits(v);
+                if(times.isBlank()){if(!v.has("sksj")||!rooms.isBlank())throw new IOException("unrecognized timetable");JSONObject r=row(name,code,t).put("meeting","待排课").put("room","").put("credit",credit);add(rows,code+"/pending",r);continue;}
+                String[] parts=times.split("[;；\\n]",-1), places=rooms.isBlank()?new String[0]:rooms.split("[;；\\n]",-1);
+                if(places.length!=0&&places.length!=parts.length)throw new IOException("ambiguous classroom association");
+                for(int j=0;j<parts.length;j++){
+                    Matcher m=SLOT.matcher(parts[j].replaceAll("\\s+",""));if(!m.matches())throw new IOException("unknown timetable slot");
+                    int a=integer(m.group(2)),b=m.group(3)==null?a:integer(m.group(3));String weeks=m.group(4);
+                    if(a<1||b<a||b>13||!weeks.matches("[0-9周单双()（）,，、~—至\\-]+")||!weeks.matches(".*[0-9].*"))throw new IOException("unknown week range");
+                    String meeting="周"+m.group(1).replace("天","日")+" 第"+a+(b==a?"":"-"+b)+"节 "+weeks,room=places.length==0?"":places[j].trim();
+                    JSONObject r=row(name,code,t).put("meeting",meeting).put("room",room).put("credit",credit);add(rows,code+"/"+meeting+"/"+room,r);
+                }
+            }else throw new IOException("unknown kind");
+        }
+        if(rows.isEmpty())throw new IOException("empty data");return new JSONObject().put("kind",kind).put("rows",new JSONArray(rows.values())).put("complete",true).put("term",requested.key());
+    }
+    static Ranking parseRank(String raw)throws Exception{
+        JSONArray rows=all(raw,100);Ranking best=null;LocalDateTime latest=null;
+        for(int i=0;i<rows.length();i++){
+            JSONObject v=rows.optJSONObject(i);if(v==null||!"1".equals(value(v,"TJLX")))throw new IOException("not official ranking result");
+            int score=integer(need(v,"PM")),total=integer(need(v,"NJZYRS"));if(score<=0||total<score||total>100000)throw new IOException("invalid major rank");
+            String t=term(v,"XNMC","XQMC"),stamp=need(v,"CZSJ");LocalDateTime st=LocalDateTime.parse(stamp,DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss",Locale.ROOT).withResolverStyle(java.time.format.ResolverStyle.STRICT));
+            Ranking candidate=new Ranking(score,total,t,stamp);if(latest==null||st.isAfter(latest)){best=candidate;latest=st;}
+            else if(st.equals(latest)&&!candidate.equals(best))throw new IOException("ambiguous latest ranking");
+        }
+        if(best==null)throw new IOException("no official rank");return best;
+    }
+}

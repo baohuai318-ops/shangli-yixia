@@ -37,7 +37,7 @@ public final class SchoolWorkRefreshService extends Service {
 
     private static final class Job {
         final String id,name,url,path;
-        WebView web;
+        WebView web; java.util.concurrent.Future<?> nativeRead;
         int generation,page=1,total=-1;
         boolean done,partial;
         final java.util.LinkedHashMap<String,JSONObject> accumulated=new java.util.LinkedHashMap<>();final java.util.HashSet<String> duplicateTitles=new java.util.HashSet<>();
@@ -98,6 +98,24 @@ public final class SchoolWorkRefreshService extends Service {
     private static boolean expected(Job job,Uri uri){return SchoolHomeworkApi.validResponseUrl(job.url,job.page,uri.toString());}
 
     private void startJob(Job job){
+        if(!active||job.done)return;
+        String session;try{session=SchoolDirectHomework.cookie(job.url);}catch(RuntimeException e){session=null;}
+        if(session==null||session.isBlank()){startWebJob(job);return;}
+        final String auth=session;final int token=++job.generation;final long nativeStart=android.os.SystemClock.elapsedRealtime();
+        job.nativeRead=SchoolDirectHomework.run(()->{
+            try{
+                SchoolDirectHomework.Result result=SchoolDirectHomework.readAll(job.url,auth);android.util.Log.i("UniOnePerf","school-list native elapsed="+(android.os.SystemClock.elapsedRealtime()-nativeStart)+"ms");
+                handler.post(()->{
+                    if(!active||job.done||job.generation!=token)return;
+                    if(!SchoolDirectHomework.sameSession(job.url,auth)){fail(job,"登录状态已改变，请重新同步。");return;}
+                    if(result.partial())finishJob(job,result.rows().length()>0?"PARTIAL":"FAILED",result.rows().length()>0?result.rows():null,false,"部分作业数据未通过校验");
+                    else finishJob(job,"COMPLETE",result.rows(),result.explicitEmpty(),"");
+                });
+            }catch(Exception e){android.util.Log.i("UniOnePerf","school-list fallback elapsed="+(android.os.SystemClock.elapsedRealtime()-nativeStart)+"ms");handler.post(()->{if(!active||job.done||job.generation!=token)return;if(SchoolDirectHomework.sameSession(job.url,auth))startWebJob(job);else fail(job,"登录状态已改变，请重新同步。");});}
+        });
+    }
+
+    private void startWebJob(Job job){
         if(!active||job.done)return;
         try{
             WebView w=new WebView(this);job.web=w;
@@ -234,7 +252,7 @@ public final class SchoolWorkRefreshService extends Service {
         callback.send(3,data);
     }
 
-    private void close(Job job){WebView w=job.web;job.web=null;if(w!=null){w.stopLoading();w.destroy();}}
+    private void close(Job job){if(job.nativeRead!=null){job.nativeRead.cancel(true);job.nativeRead=null;}WebView w=job.web;job.web=null;if(w!=null){w.stopLoading();w.destroy();}}
     private void maybeEnd(){if(!active||startingBatch||finishingBatch)return;for(Job j:jobs)if(!j.done)return;endBatch("");}
     private void endPending(String reason){
         if(!active)return;finishingBatch=true;

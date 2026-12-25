@@ -15,10 +15,7 @@ import java.io.*;
 import java.util.UUID;
 import java.util.concurrent.*;
 
-/** Personal major ranking: school menu and the school's own certificate printing workflow.
- * It does not construct identity-bearing API requests or read session tokens/credentials.
- * Only the exact ranks parsed locally from the official personal certificate are returned.
- */
+/** Personal major ranking: own official statistical result, with the official personal certificate workflow as fallback. The statistical date, semester and weighted-score basis are shown explicitly. No ranking is inferred from grades. */
 public final class RankActivity extends Activity {
     private static final String ENTRY="https://jwgl.usst.edu.cn/sso/jziotlogin";
     private static final String ORIGIN="https://jwgl.usst.edu.cn";
@@ -38,6 +35,7 @@ public final class RankActivity extends Activity {
     private int bytesWritten,pageCount,pageIndex,generation,stage,attempts;
     private boolean closed,running,menu,own,printIssued,fetching,shownOfficial,queried,parsed;
     private static final int NAV=0,OWNER=1,TEMPLATE=2;
+    private Button certificate; private int directGeneration;
 
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private TextView text(String s,int size,int color){
@@ -59,6 +57,7 @@ public final class RankActivity extends Activity {
         result=text("— / —",32,R.color.ink);result.setTypeface(null,android.graphics.Typeface.BOLD);root.addView(result,-1,-2);
         status=text("以教务处本人专业排名证明为准，不根据个人成绩推测排名。",14,R.color.muted);root.addView(status,-1,-2);
         query=button("查询官方专业排名",this::startQuery);root.addView(query,-1,-2);
+        certificate=button("查看本人官方排名证明",this::startCertificate);certificate.setVisibility(View.GONE);root.addView(certificate,-1,-2);
         showPage=button("查看官方证书页面",this::revealOfficial);showPage.setVisibility(View.GONE);root.addView(showPage,-1,-2);
         content=new FrameLayout(this);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
         image=new ZoomImage(this);image.setContentDescription("本人专业排名证明 PDF 预览");image.setVisibility(View.GONE);content.addView(image,new FrameLayout.LayoutParams(-1,-1));
@@ -71,7 +70,31 @@ public final class RankActivity extends Activity {
 
     private void startQuery(){
         if(closed||running||fetching||printIssued)return;
-        closeWeb();query.setEnabled(false);showPage.setVisibility(View.GONE);result.setText("— / —");
+        CookieManager jar=CookieManager.getInstance();final String baseline=jar.getCookie(RegistrarDirect.MENU);
+        if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)){startCertificate();return;}
+        String ua=WebSettings.getDefaultUserAgent(this);query.setEnabled(false);certificate.setVisibility(View.GONE);running=true;
+        result.setText("— / —");status.setText("正在读取教务官方排名统计…");final int token=++directGeneration;long start=android.os.SystemClock.elapsedRealtime();
+        final boolean[] ended={false};
+        Future<?> call=io.submit(()->{
+            RegistrarDirect.Ranking ranking=null;try{ranking=RegistrarDirect.readRanking(jar::getCookie,baseline,ua);}catch(Exception ignored){}
+            RegistrarDirect.Ranking verified=ranking;runOnUiThread(()->{
+                if(closed||ended[0]||directGeneration!=token)return;ended[0]=true;running=false;
+                if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)){fail("登录状态已改变，请重新登录校园账号。");return;}
+                if(verified==null){startCertificate();return;}
+                android.util.Log.i("UniOnePerf","rank-native elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms");
+                result.setText(verified.rank()+" / "+verified.total());
+                status.setText("教务官方统计 · 加权成绩专业排名\n"+verified.term()+" · 统计时间 "+verified.statTime());
+                setResult(RESULT_OK,new Intent().putExtra("rank",verified.rank()).putExtra("total",verified.total()).putExtra("time",System.currentTimeMillis())
+                    .putExtra("rankBasis","加权成绩").putExtra("rankTerm",verified.term()).putExtra("rankStatTime",verified.statTime()));
+                certificate.setVisibility(View.VISIBLE);query.setEnabled(true);
+            });
+        });
+        handler.postDelayed(()->{if(closed||ended[0]||directGeneration!=token)return;ended[0]=true;call.cancel(true);running=false;startCertificate();},6500);
+    }
+
+    private void startCertificate(){
+        if(closed||running||fetching||printIssued)return;
+        closeWeb();query.setEnabled(false);certificate.setVisibility(View.GONE);showPage.setVisibility(View.GONE);result.setText("— / —");
         status.setText("正在使用现有校园认证进入教务…");running=true;stage=NAV;attempts=0;menu=false;own=false;queried=false;shownOfficial=false;
         try{
             web=new WebView(this);setup(web);web.setAlpha(0f);web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -387,7 +410,7 @@ public final class RankActivity extends Activity {
                     if(found!=null){
                         result.setText(found.rank()+" / "+found.total());
                         status.setText("教务处专业排名证明 · 官方本人专业排名");
-                        setResult(RESULT_OK,new Intent().putExtra("rank",found.rank()).putExtra("total",found.total()).putExtra("time",System.currentTimeMillis()));
+                        setResult(RESULT_OK,new Intent().putExtra("rank",found.rank()).putExtra("total",found.total()).putExtra("time",System.currentTimeMillis()).putExtra("rankBasis","本人官方证明"));
                     }else{
                         status.setText("已读取本人官方专业排名证明，当前设备或 PDF 格式暂无法可靠提取数字，请查看下方原件。");
                         setResult(RESULT_FIRST_USER,new Intent().putExtra("proof",true));
@@ -444,7 +467,7 @@ public final class RankActivity extends Activity {
         popup=null;web=null;fetchWeb=null;
     }
     @Override protected void onDestroy(){
-        closed=true;running=false;fetching=false;handler.removeCallbacksAndMessages(null);closePending();closeWeb();io.shutdownNow();
+        closed=true;directGeneration++;running=false;fetching=false;handler.removeCallbacksAndMessages(null);closePending();closeWeb();io.shutdownNow();
         File f=proof;proof=null;if(f!=null)f.delete();super.onDestroy();
     }
 }

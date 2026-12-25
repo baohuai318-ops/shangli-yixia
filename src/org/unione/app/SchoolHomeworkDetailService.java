@@ -23,7 +23,7 @@ import org.json.JSONObject;
 public final class SchoolHomeworkDetailService extends Service {
     private static final long TIMEOUT_MS=12000,POLL_MS=150;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private WebView web;
+    private WebView web; private java.util.concurrent.Future<?> nativeRead;
     private ResultReceiver receiver;
     private String id,title,source;
     private int page,generation,latestStartId,matched,expectedTotal=-1,expectedPages=-1;
@@ -44,8 +44,20 @@ public final class SchoolHomeworkDetailService extends Service {
         }
         receiver=requested;id=requestId;title=requestTitle;source=requestUrl;done=false;matched=0;found=null;expectedTotal=-1;expectedPages=-1;page=1;generation++;
         handler.postDelayed(()->finish(null,"作业详情读取超时，请稍后重试。"),TIMEOUT_MS);
+        try{WebProfiles.prepare(true);startNative();}catch(RuntimeException ignored){finish(null,"暂时无法读取学校作业详情。");}
+        return START_NOT_STICKY;
+    }
+    private void startNative(){
+        final String auth=SchoolDirectHomework.cookie(source);if(auth==null||auth.isBlank()){startWeb();return;}
+        final int token=generation;final String url=source,wanted=title;final long nativeStart=android.os.SystemClock.elapsedRealtime();
+        nativeRead=SchoolDirectHomework.run(()->{
+            try{JSONObject result=SchoolDirectHomework.readDetail(url,auth,wanted);android.util.Log.i("UniOnePerf","school-detail native elapsed="+(android.os.SystemClock.elapsedRealtime()-nativeStart)+"ms");handler.post(()->{if(done||generation!=token)return;if(!SchoolDirectHomework.sameSession(url,auth)){finish(null,"登录状态已改变，未读取详情。");return;}finish(result,result.optString("failure"));});}
+            catch(Exception e){handler.post(()->{if(done||generation!=token)return;if(SchoolDirectHomework.sameSession(url,auth))startWeb();else finish(null,"登录状态已改变，未读取详情。");});}
+        });
+    }
+    private void startWeb(){
         try{
-            WebProfiles.prepare(true);web=new WebView(this);web.setAlpha(0f);
+            web=new WebView(this);web.setAlpha(0f);
             web.measure(View.MeasureSpec.makeMeasureSpec(1080,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(1920,View.MeasureSpec.EXACTLY));web.layout(0,0,1080,1920);
             WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
             s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setSupportMultipleWindows(false);s.setCacheMode(WebSettings.LOAD_NO_CACHE);
@@ -62,7 +74,6 @@ public final class SchoolHomeworkDetailService extends Service {
                 @Override public void onReceivedHttpError(WebView v,WebResourceRequest request,WebResourceResponse response){if(request.isForMainFrame()&&!previous(request.getUrl().toString()))finish(null,"学校作业详情暂不可用。");}
             });loadPage();
         }catch(RuntimeException ignored){finish(null,"暂时无法读取学校作业详情。");}
-        return START_NOT_STICKY;
     }
 
     private void loadPage(){String url=SchoolHomeworkApi.requestUrl(source,page);if(url==null){finish(null,"超过已验证的作业页范围，未确认唯一作业。");return;}generation++;web.loadUrl(url);}
@@ -188,6 +199,6 @@ public final class SchoolHomeworkDetailService extends Service {
 
     private void finish(JSONObject detail,String failure){if(done)return;done=true;generation++;handler.removeCallbacksAndMessages(null);
         ResultReceiver callback=receiver;receiver=null;if(callback!=null)send(callback,id,title,detail,failure);closeWeb();stopSelfResult(latestStartId);}
-    private void closeWeb(){WebView w=web;web=null;if(w!=null){w.stopLoading();w.destroy();}}
+    private void closeWeb(){if(nativeRead!=null){nativeRead.cancel(true);nativeRead=null;}WebView w=web;web=null;if(w!=null){w.stopLoading();w.destroy();}}
     @Override public void onDestroy(){if(!done){done=true;handler.removeCallbacksAndMessages(null);ResultReceiver callback=receiver;receiver=null;if(callback!=null)send(callback,id,title,null,"读取已中断。");}closeWeb();super.onDestroy();}
 }

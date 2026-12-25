@@ -1,0 +1,45 @@
+package org.unione.app;
+import org.json.*;
+public final class RegistrarDirectTest {
+    private static int count;
+    static void check(boolean ok){count++;if(!ok)throw new AssertionError("case "+count);}
+    interface Thrower{void run() throws Exception;}
+    static void rejects(Thrower task)throws Exception{try{task.run();throw new AssertionError("accepted unverified row");}catch(Exception expected){count++;}}
+    static JSONObject j(String x)throws Exception{return new JSONObject(x);}
+    static String page(JSONObject... rows)throws Exception{return new JSONObject().put("totalResult",rows.length).put("items",new JSONArray(java.util.Arrays.asList(rows))).toString();}
+    public static void main(String[] args)throws Exception{
+        AcademicTerm t=new AcademicTerm(2026,1);
+        JSONObject grade=j("{\"kcmc\":\"代数\",\"kch\":\"M1\",\"xf\":\"3.5\",\"bfzcj\":\"82\",\"jd\":\"3.0\",\"xnmmc\":\"2026-2027\",\"xqmmc\":\"1\"}");
+        JSONObject out=RegistrarDirect.parse("grades",t,page(grade));JSONObject r=out.getJSONArray("rows").getJSONObject(0);check(out.getBoolean("complete"));check(r.getString("grade").equals("82"));check(r.getString("term").equals("2026-2027-1"));check(r.getString("credit").equals("3.5"));
+        rejects(()->RegistrarDirect.parse("grades",t,page(j(grade.toString()).put("jd","invalid"))));
+        rejects(()->RegistrarDirect.parse("grades",t,page(grade,j(grade.toString()).put("bfzcj","70"))));
+        rejects(()->RegistrarDirect.parse("grades",t,"{\"items\":[]}"));
+        rejects(()->RegistrarDirect.parse("grades",t,new JSONObject(page(grade)).put("totalResult",2).toString()));
+        JSONObject exam=j("{\"kcmc\":\"代数\",\"kch\":\"M1\",\"kssj\":\"2027-01-15 09:00-11:00\",\"cdmc\":\"A201\",\"zwh\":\"12\",\"xnmmc\":\"2026-2027\",\"xqmmc\":\"1\"}");
+        r=RegistrarDirect.parse("exams",t,page(exam)).getJSONArray("rows").getJSONObject(0);check(r.getString("room").equals("A201 · 座位 12"));check(r.getString("time").startsWith("2027-01-15"));
+        check(RegistrarDirect.parse("exams",t,page(j(exam.toString()).put("kssj","待定"))).getJSONArray("rows").getJSONObject(0).getString("time").equals("待定"));
+        JSONObject noTerm=j(exam.toString());noTerm.remove("xnmmc");noTerm.remove("xqmmc");check(RegistrarDirect.parse("exams",t,page(noTerm)).getJSONArray("rows").getJSONObject(0).getString("term").equals(t.key()));
+        rejects(()->RegistrarDirect.parse("exams",t,page(j(noTerm.toString()).put("kssj","待定"))));
+        rejects(()->RegistrarDirect.parse("exams",t,page(j(exam.toString()).put("kssj","something"))));
+        JSONObject examPartial=RegistrarDirect.parse("exams",t,page(exam,j(exam.toString()).put("kssj","unrecognized")));check(!examPartial.optBoolean("complete")&&examPartial.getJSONArray("rows").length()==1);
+        JSONObject schedule=j("{\"kcmc\":\"代数\",\"kch\":\"M1\",\"xf\":\"3.5\",\"jxbmc\":\"(2026-2027-1)-M1\",\"sksj\":\"星期一第1-2节{3-18周};星期三第4-5节{3-18周}\",\"jxdd\":\"A201;B103\"}");
+        JSONObject pending=j("{\"kcmc\":\"实验\",\"kch\":\"M2\",\"xf\":\"1\",\"sksj\":null,\"jxdd\":null}");
+        JSONArray q=RegistrarDirect.parse("schedule",t,page(schedule,pending)).getJSONArray("rows");check(q.length()==3);check(q.getJSONObject(0).getString("meeting").equals("周一 第1-2节 3-18周"));check(q.getJSONObject(1).getString("room").equals("B103"));check(q.getJSONObject(2).getString("meeting").equals("待排课"));
+        rejects(()->RegistrarDirect.parse("schedule",t,page(j(schedule.toString()).put("jxdd","A201"))));
+        rejects(()->RegistrarDirect.parse("schedule",t,page(j(schedule.toString()).put("jxbmc","(2026-2027-2)-M1"))));
+        rejects(()->RegistrarDirect.parse("schedule",t,page(j(schedule.toString()).put("sksj","星期八第1节{3-18周}"))));
+        JSONObject old=j("{\"TJLX\":\"1\",\"PM\":\"9\",\"NJZYRS\":\"100\",\"XNMC\":\"2025-2026\",\"XQMC\":\"2\",\"CZSJ\":\"2026-05-01 10:00:00\"}");
+        JSONObject current=j(old.toString()).put("PM",8).put("CZSJ","2026-07-01 10:00:00");RegistrarDirect.Ranking rank=RegistrarDirect.parseRank(page(old,current));check(rank.rank()==8);check(rank.total()==100);check(rank.term().equals("2025-2026-2"));check(rank.statTime().equals("2026-07-01 10:00:00"));
+        rejects(()->RegistrarDirect.parseRank(page(j(current.toString()).put("TJLX","2"))));rejects(()->RegistrarDirect.parseRank(page(current,j(current.toString()).put("PM",9))));rejects(()->RegistrarDirect.parseRank(page(j(current.toString()).put("PM",101))));
+        check(RegistrarDirect.allowed(RegistrarDirect.RANK));check(!RegistrarDirect.allowed("http://jwgl.usst.edu.cn/jwglxt/cjcx/cjcx_cxXsfxcjIndex.html?doType=query"));check(!RegistrarDirect.allowed(RegistrarDirect.PLAN));check(!RegistrarDirect.allowed("https://jwgl.usst.edu.cn.evil.test/"));check(!RegistrarDirect.sessionSame(u->"safe","changed"));check(!RegistrarDirect.sessionSame(u->"bad\r\n","bad\r\n"));
+        String tree="<li fxfyqjd_id=''><p class='title1' id='pROOT' yxxf='5' yqzdxf='10' sftg='0'>\" + \"测试专业&nbsp;</li>"+
+            "<li fxfyqjd_id='ROOT'><p class='title1' id='pN1' yxxf='5' yqzdxf='10' sftg='0'>\" + \"模块&nbsp;</li>";
+        RegistrarPlanDirect.Tree parsed=RegistrarPlanDirect.tree(tree);check(parsed.leaves().size()==1);check(parsed.modules().getJSONObject(0).getDouble("left")==5);check(parsed.modules().getJSONObject(0).getString("title").equals("模块"));
+        rejects(()->RegistrarPlanDirect.tree(tree.replace("fxfyqjd_id='ROOT'","fxfyqjd_id='missing'")));
+        check(RegistrarPlanDirect.ownId("<label>学号：</label><p class='form-control-static'>1234567890</p>").equals("1234567890"));
+        rejects(()->RegistrarPlanDirect.ownId("<label>姓名</label><p class='form-control-static'>1234567890</p>"));
+        JSONArray pc=RegistrarPlanDirect.courses("[{\"KCMC\":\"测试课程\",\"KCH\":\"TEST\",\"XF\":\"2.5\",\"XDZT\":\"1\"}]",parsed.leaves().get(0));check(pc.length()==1);check(pc.getJSONObject(0).getString("studyStatus").equals("在修"));check(pc.getJSONObject(0).getString("module").equals("模块"));
+        rejects(()->RegistrarPlanDirect.courses("{\"error\":1}",parsed.leaves().get(0)));
+        System.out.println("RegistrarDirect: "+count+" checks passed");
+    }
+}

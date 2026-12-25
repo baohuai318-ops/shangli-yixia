@@ -1,5 +1,5 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),path=require('path');
-const scripts={};for(const n of ['inspect','fill','submit','confirm','status','badnonce','multiInspect','multiFill','multiSubmit','multiIncomplete','multiWrong','imageFit','imageMeasure','imageRestore','providerModal','providerConfirm','providerCompletion'])scripts[n]=fs.readFileSync(path.join(process.argv[2],n+'.js'),'utf8');
+const scripts={};for(const n of ['inspect','fill','submit','confirm','status','badnonce','multiInspect','multiFill','multiSubmit','multiIncomplete','multiWrong','imageFit','imageMeasure','imageRestore','providerModal','providerConfirm','providerCompletion','choiceInspect','choiceFill','choiceSubmit','choiceWrong','blankWrong','attachmentInspect','attachmentFill','attachmentSubmit','attachmentBadName','attachmentBadQuestion','attachmentTextFill','attachmentTextSubmit'])scripts[n]=fs.readFileSync(path.join(process.argv[2],n+'.js'),'utf8');
 const origin='https://mooc1.chaoxing.com';
 const url=origin+'/mooc-ans/mooc2/work/task?workId=12345';
 function node(text='',opts={}){
@@ -51,7 +51,7 @@ assert.equal(mock({multi:true}).run('inspect').reason,'question-identity');
 assert.equal(mock({answer:'previous answer'}).run('fill').reason,'existing-or-unavailable');
 assert.equal(mock({answer:'<img src=x>'}).run('inspect').reason,'existing-response');
 assert.equal(mock({history:true}).run('inspect').reason,'existing-response');
-assert.equal(mock({type:'单选题'}).run('inspect').reason,'unsupported-question');
+assert.equal(mock({type:'单选题'}).run('inspect').reason,'ambiguous-choice');
 assert.equal(mock({duplicateButton:true}).run('inspect').reason,'missing-or-ambiguous-submit');
 assert.equal(mock({wrongTitle:true}).run('inspect').reason,'title-unverified');
 assert.equal(mock({url:'https://fake.example/mooc-ans/mooc2/work/task?workId=12345'}).run('inspect').reason,'untrusted-route');
@@ -152,3 +152,112 @@ assert.equal(m.run('providerModal').reason,'review-mismatch');assert.equal(m.run
 assert.equal(multi({verification:true}).run('providerCompletion').state,'verification-required');
 assert.equal(multi().run('providerCompletion').state,'clear');
 console.log('108 Chaoxing normal-page guards passed, including exact provider modal two-stage confirmation and verification blocker');
+
+function choices(opts={}){
+ const window={};let mutations=0,submits=0;
+ const w={Event:class{constructor(t){this.type=t}},HTMLInputElement:class{
+   constructor(id,v){this.id=id;this._v=v;this.tagName='INPUT';this.ownerDocument={defaultView:w};this.getClientRects=()=>[{}];this.getAttribute=k=>k==='name'?id:k==='type'?'text':null;this.dispatchEvent=()=>mutations++;}
+   get value(){return this._v;}set value(v){this._v=v;}
+ }};
+ function choice(id,isMulti){
+    let selected=opts.preselected&&id==='201'?'A':'';
+    const nodes=['A','B','C'].map((letter,i)=>{
+      const name=['Alfa','Beta','Gamma'][i];
+      const badge=node(letter,{getAttribute:k=>k==='class'?'choice'+id+' num_option fl'+(selected.includes(letter)?' check_answer':''):null});
+      const answer=node(name,{innerText:opts.changed&&letter==='B'&&id==='201'?'Different content':name,querySelector:()=>opts.optionImage&&i===2?{}:null});
+      return node('',{tagName:'DIV',getAttribute:k=>k==='class'?'clearfix answerBg':k==='aria-disabled'&&opts.disabled&&i===0?'true':null,
+       querySelectorAll:s=>s==='span.choice'+id+'.num_option'?[badge]:s==='.answer_p'?[answer]:[],
+       click:()=>{mutations++;selected=isMulti?selected.includes(letter)?selected.replace(letter,''):selected+letter:letter;}});
+    });
+    return {q:node('',{id:'question'+id,attrs:{data:id},querySelector:s=>s==='.colorShallow'?node(isMulti?'多选题':'单选题'):s==='.qtContent'?node('Synthetic options'):null,
+      querySelectorAll:s=>s===(isMulti?'[role=checkbox]':'[role=radio]')?(opts.ambiguous&&id==='202'?[nodes[0],nodes[0]]:nodes):[]}), selected:()=>selected};
+ }
+ const a=choice('201',false),b=choice('202',true);
+ const blanks=[new w.HTMLInputElement('answer203_1',opts.savedBlank?'previous':''),new w.HTMLInputElement(opts.wrongId?'answer999_2':'answer203_2','')];
+ const q=node('',{id:'question203',attrs:{data:'203'},querySelector:s=>s==='.colorShallow'?node('填空题'):s==='.qtContent'?node('Synthetic blanks'):null,querySelectorAll:s=>s==='input,textarea'?blanks:[]});
+ const submit=node('Submit',{click:()=>submits++});
+ const doc={readyState:'complete',title:'Synthetic homework',querySelectorAll:s=>s==='.questionLi'?[a.q,b.q,q]:s.startsWith('h1,')?[node('Synthetic homework')]:s.startsWith('button,a,')?[submit]:[]};
+ class DOMParser{parseFromString(){return {body:{querySelector:()=>null,querySelectorAll:()=>[]}};}}
+ const context={window,document:doc,location:new URL(url.replace('/task','/dowork')),URL,DOMParser,getComputedStyle:()=>({display:'block',visibility:'visible'})};
+ return {run:n=>JSON.parse(JSON.stringify(vm.runInNewContext(scripts[n],context))),count:()=>({mutations,submits}),a,b,blanks};
+}
+let c=choices();let view=c.run('choiceInspect');
+assert.equal(view.state,'ready');
+assert.deepEqual(view.questions.map(x=>x.kind),['single','multi','blank']);
+assert.equal(view.questions[1].choices[2].text,'Gamma');
+assert.deepEqual(view.questions[2].blankIds,['answer203_1','answer203_2']);
+assert.deepEqual(c.count(),{mutations:0,submits:0});
+assert.equal(c.run('choiceWrong').reason,'incomplete-answers');
+assert.equal(c.run('blankWrong').reason,'incomplete-answers');
+assert.deepEqual(c.count(),{mutations:0,submits:0});
+assert.equal(c.run('choiceSubmit').reason,'review-mismatch');
+assert.equal(c.run('choiceFill').state,'filled');
+assert.equal(c.a.selected(),'B');assert.equal(c.b.selected(),'AC');
+assert.deepEqual(c.blanks.map(x=>x.value),['first','second value']);
+assert.equal(c.count().submits,0);
+assert.equal(c.run('choiceSubmit').state,'awaiting-receipt');
+assert.equal(c.run('choiceSubmit').state,'blocked');assert.equal(c.count().submits,1);
+for(const key of ['preselected','savedBlank'])assert.equal(choices({[key]:true}).run('choiceInspect').reason,'existing-response');
+assert.equal(choices({ambiguous:true}).run('choiceInspect').reason,'unsupported-choice');
+assert.equal(choices({wrongId:true}).run('choiceInspect').reason,'ambiguous-blanks');
+assert.equal(choices({disabled:true}).run('choiceInspect').reason,'choice-disabled');
+assert.equal(choices({optionImage:true}).run('choiceInspect').reason,'unsupported-choice');
+c=choices({changed:true});assert.equal(c.run('choiceFill').reason,'incomplete-answers');assert.deepEqual(c.count(),{mutations:0,submits:0});
+c=choices();c.run('choiceFill');c.blanks[0].value='changed';assert.equal(c.run('choiceSubmit').reason,'review-mismatch');assert.equal(c.count().submits,0);
+console.log('Native single-choice, multi-choice, numbered blanks: exact choices/identity, no pre-existing overwrite, two-phase review and duplicate guard passed.');
+
+function richAttachment(opts={}){
+ let writes=0,submits=0;
+ const window={};let backing={value:'',id:'answer99',disabled:false,readOnly:false,getClientRects:()=>[]};
+ const hasNonText=s=>/(iframe|img|video|audio)/.test(s);
+ const attrsOf=e=>({attrs:e.attrs,className:e.className,parentClass:e.parentElement?.className});
+ const w={Event:class{constructor(t){this.type=t}}};
+ const element=tag=>{
+   const e={tagName:tag.toUpperCase(),attrs:{},className:'',style:{},children:[],
+     setAttribute(k,v){this.attrs[k]=v;},getAttribute(k){return this.attrs[k]??null;},
+     appendChild(ch){ch.parentElement=this;this.children.push(ch);},
+     get classList(){return {contains:key=>this.className.split(/\\s+/).includes(key)}}
+   };
+   return e;
+ };
+ const owner={createElement:element,defaultView:w};
+ const editor=element('div');
+ editor.ownerDocument=owner;editor.getClientRects=()=>[{}];editor.isContentEditable=true;
+ editor.innerText='';editor.findFrames=()=>editor.children.flatMap(d=>d.children.filter(x=>x.tagName==='IFRAME'));
+ editor.querySelector=s=>s.includes('iframe')?editor.findFrames()[0]||null:null;
+ editor.querySelectorAll=s=>s==='iframe'?editor.findFrames():[];
+ editor.dispatchEvent=()=>{writes++;if(!opts.dropBacking)backing.value=JSON.stringify({frames:editor.findFrames().map(attrsOf),text:opts.wrongText?"incorrect":editor.innerText});};
+ if(opts.existing){const wrap=element('div'),frame=element('iframe');wrap.appendChild(frame);editor.appendChild(wrap);}
+ const q=node('',{id:'question99',attrs:{data:'99'},querySelector:s=>s==='.colorShallow'?node('简答题'):s==='.qtContent'?node('Synthetic attachment question'):null,
+  querySelectorAll:s=>s==='textarea'?(opts.noBacking?[]:[backing]):s==='[contenteditable=true]'?[editor]:[]});
+ const submit=node('Submit',{click:()=>submits++});
+ const document={readyState:'complete',title:'Synthetic homework',querySelectorAll:s=>s==='.questionLi'?[q]:s.startsWith('h1,')?[node('Synthetic homework')]:s.startsWith('button,a,')?[submit]:[]};
+ class DOMParser{
+   parseFromString(src){
+     let frames=[],text='';try{const data=JSON.parse(src);text=data.text;frames=data.frames.map(d=>{const parent=element('div'),frame=element('iframe');parent.className=d.parentClass;frame.className=d.className;frame.attrs=d.attrs;parent.appendChild(frame);return frame;});}catch(ignored){}
+     return {body:{textContent:text,querySelector:s=>s.includes('iframe')?frames[0]||null:null,querySelectorAll:s=>s==='iframe'||s==='*'?frames:[]}};
+   }
+ }
+ const context={window,document,location:new URL(url.replace('/task','/dowork')),DOMParser,URL,getComputedStyle:()=>({display:'block',visibility:'visible'})};
+ return {run:n=>JSON.parse(JSON.stringify(vm.runInNewContext(scripts[n],context))),count:()=>({writes,submits}),editor,backing};
+}
+let at=richAttachment();
+assert.equal(at.run('attachmentInspect').questions[0].attachmentCapable,true);
+assert.equal(at.run('attachmentBadName').reason,'attachment-invalid');
+assert.equal(at.run('attachmentBadQuestion').reason,'attachment-invalid');
+assert.deepEqual(at.count(),{writes:0,submits:0});
+assert.equal(at.run('attachmentSubmit').reason,'review-mismatch');
+assert.equal(at.run('attachmentFill').state,'filled');
+assert.equal(at.editor.findFrames().length,1);
+assert.equal(at.editor.findFrames()[0].getAttribute('objectid'),'mock-object123');
+assert.equal(at.editor.findFrames()[0].getAttribute('src'),'/ananas/common-modules/attachment/insertCloud.html');
+assert.equal(at.run('attachmentSubmit').state,'awaiting-receipt');assert.equal(at.run('attachmentSubmit').state,'blocked');assert.equal(at.count().submits,1);
+at=richAttachment({noBacking:true});assert.equal(at.run('attachmentInspect').questions[0].attachmentCapable,false);assert.equal(at.run('attachmentFill').reason,'attachment-unsupported');assert.equal(at.count().writes,0);
+at=richAttachment({existing:true});assert.equal(at.run('attachmentInspect').reason,'existing-response');assert.equal(at.run('attachmentFill').reason,'existing-or-unavailable');
+at=richAttachment({dropBacking:true});assert.equal(at.run('attachmentFill').reason,'editor-mismatch');assert.equal(at.run('attachmentSubmit').state,'blocked');assert.equal(at.count().submits,0);
+at=richAttachment();at.run('attachmentFill');at.editor.findFrames()[0].setAttribute('src','https://example.invalid/attachment');assert.equal(at.run('attachmentSubmit').reason,'review-mismatch');assert.equal(at.count().submits,0);
+at=richAttachment();at.run('attachmentFill');at.backing.value='';assert.equal(at.run('attachmentSubmit').reason,'review-mismatch');assert.equal(at.count().submits,0);
+console.log('Attachment embed guards: explicit official metadata, existing-answer protection, exact editor + backing verification and single final confirmation passed.');
+
+at=richAttachment();assert.equal(at.run('attachmentTextFill').state,'filled');assert.equal(at.run('attachmentTextSubmit').state,'awaiting-receipt');
+at=richAttachment({wrongText:true});assert.equal(at.run('attachmentTextFill').reason,'editor-mismatch');assert.equal(at.count().submits,0);

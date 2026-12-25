@@ -23,7 +23,7 @@ public final class TaskStatusService extends Service {
     private static final long TIMEOUT_MS=12000;
     private static final long POLL_MS=200;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private WebView web;
+    private WebView web; private java.util.concurrent.Future<?> nativeRead;
     private ResultReceiver receiver;
     private String taskId,title,sourceUrl,matchedStatus;private int page,matches,total=-1;private boolean incomplete;
     private boolean done=true;
@@ -56,8 +56,29 @@ public final class TaskStatusService extends Service {
         done=false;shapeLogged=false;
         generation++;
         handler.postDelayed(()->finish("","单项状态刷新超时，未确认提交结果。"),TIMEOUT_MS);
+        try{WebProfiles.prepare(true);startNative();}catch(RuntimeException unavailable){finish("","暂时无法刷新学校作业状态。");}
+        return START_NOT_STICKY;
+    }
+
+    private void startNative(){
+        final String auth=SchoolDirectHomework.cookie(sourceUrl);if(auth==null||auth.isBlank()){startWeb();return;}
+        final int token=generation;final String source=sourceUrl;final long nativeStart=android.os.SystemClock.elapsedRealtime();
+        nativeRead=SchoolDirectHomework.run(()->{
+            try{
+                SchoolDirectHomework.Result result=SchoolDirectHomework.readAll(source,auth);android.util.Log.i("UniOnePerf","school-status native elapsed="+(android.os.SystemClock.elapsedRealtime()-nativeStart)+"ms");
+                handler.post(()->{
+                    if(done||generation!=token)return;
+                    if(!SchoolDirectHomework.sameSession(source,auth)){finish("","登录状态已改变，未确认提交结果。");return;}
+                    if(result.partial()){finish("","学校作业数据不完整，未确认提交结果。");return;}
+                    int count=0;String status="";for(int i=0;i<result.rows().length();i++){JSONObject row=result.rows().optJSONObject(i);if(row!=null&&title.trim().equals(row.optString("title").trim())){count++;status=row.optString("status");}}
+                    if(count==1)finish(status,"");else finish("","未唯一确认这份作业状态");
+                });
+            }catch(Exception e){handler.post(()->{if(done||generation!=token)return;if(SchoolDirectHomework.sameSession(source,auth))startWeb();else finish("","登录状态已改变，未确认提交结果。");});}
+        });
+    }
+
+    private void startWeb(){
         try{
-            WebProfiles.prepare(true);
             web=new WebView(this);web.setAlpha(0f);
             web.measure(View.MeasureSpec.makeMeasureSpec(1080,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(1920,View.MeasureSpec.EXACTLY));web.layout(0,0,1080,1920);
             WebSettings settings=web.getSettings();
@@ -89,7 +110,6 @@ public final class TaskStatusService extends Service {
             });
             web.loadUrl(SchoolHomeworkApi.requestUrl(sourceUrl,page));
         }catch(RuntimeException unavailable){finish("","暂时无法刷新学校作业状态。");}
-        return START_NOT_STICKY;
     }
 
     private static String normalizePath(String value){
@@ -164,7 +184,7 @@ public final class TaskStatusService extends Service {
         stopSelfResult(latestStartId);
     }
 
-    private void closeWeb(){
+    private void closeWeb(){if(nativeRead!=null){nativeRead.cancel(true);nativeRead=null;}
         WebView view=web;web=null;
         if(view!=null){view.stopLoading();view.destroy();}
     }

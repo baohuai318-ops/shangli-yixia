@@ -102,11 +102,13 @@ public final class AssignmentActivity extends Activity {
         text.setText(drafts.getString(key+"-text",""));draft.addView(text,-1,-2);
         try{org.json.JSONArray arr=new org.json.JSONArray(drafts.getString(key+"-images","[]"));for(int n=0;n<arr.length();n++)pictures.add(Uri.parse(arr.getString(n)));}catch(Exception ignored){}
         attachments=new LinearLayout(this);attachments.setOrientation(1);draft.addView(attachments);renderAttachments();
-        button(draft,"添加图片",()->{
+        if("USST".equals(source))button(draft,"添加图片",()->{
             Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             startActivityForResult(pick,PICK);
-        });
+        });else if("CHAOXING".equals(source))line(draft,
+            pictures.isEmpty()?"如题目支持附件，请在逐题作答页选择图片或文件；确认后仅上传至学习通网盘。":"旧版图片草稿仍保存在本机，不会自动上传。请在逐题作答页重新选择对应附件。",
+            13,R.color.muted,false);
         button(draft,"保存本机草稿",()->{save();Toast.makeText(this,"已保存到本机，未提交",Toast.LENGTH_SHORT).show();});
         if("USST".equals(source))button(draft,"准备提交到一网畅学",this::prepareSubmission);else if(cxEligible(i)){button(draft,"\u6253\u5f00\u5b66\u4e60\u901a\u4f5c\u4e1a",()->openCx(false));}else line(draft,"未核实本学期作业来源，暂仅保留本机草稿。",14,R.color.warning,false);
         button(draft,"清除本机草稿",()->new AlertDialog.Builder(this).setMessage("清除该作业在本机的文字和图片草稿？")
@@ -206,8 +208,7 @@ public final class AssignmentActivity extends Activity {
             }
             if(!"PENDING".equals(prior))statusOnly=true;
         }
-        if(!statusOnly&&!pictures.isEmpty()){Toast.makeText(this,"\u6682\u4e0d\u652f\u6301\u5b66\u4e60\u901a\u56fe\u7247\u4f5c\u7b54\uff0c\u8bf7\u5148\u79fb\u9664\u672c\u673a\u56fe\u7247\u8349\u7a3f\u3002",Toast.LENGTH_LONG).show();return;}
-        save();Intent submit=new Intent(this,CxSubmitActivity.class).putExtra("listUrl",i.getStringExtra("officialUrl")).putExtra("identity",i.getStringExtra("identity")).putExtra("title",i.getStringExtra("title")).putExtra("text",text==null?"":text.getText().toString()).putExtra("submissionKey",key).putExtra("termKey",i.getStringExtra("termKey")).putExtra("deadlineMillis",i.getLongExtra("deadlineMillis",0L)).putExtra("statusOnly",statusOnly).putExtra("recovery",recovery);
+        save();Intent submit=new Intent(this,CxSubmitActivity.class).putExtra("listUrl",i.getStringExtra("officialUrl")).putExtra("identity",i.getStringExtra("identity")).putExtra("title",i.getStringExtra("title")).putExtra("text",text==null?"":text.getText().toString()).putExtra("submissionKey",key).putExtra("termKey",i.getStringExtra("termKey")).putExtra("deadlineMillis",i.getLongExtra("deadlineMillis",0L)).putExtra("statusOnly",statusOnly).putExtra("recovery",recovery).putExtra("legacyLocalCount",pictures.size());
         startActivityForResult(submit,603);
     }
     private void showTeacherAttachments(String json){

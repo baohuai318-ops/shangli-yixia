@@ -22,6 +22,30 @@ public final class CxSubmitScriptFixture {
         Files.writeString(output.resolve("imageFit.js"),CxSubmitScripts.imageFit(t,id,h,"/mooc-ans/mooc2/work/dowork","102",0));
         Files.writeString(output.resolve("imageMeasure.js"),CxSubmitScripts.imageMeasure(t,id,h,"/mooc-ans/mooc2/work/dowork","102",0));
         Files.writeString(output.resolve("imageRestore.js"),CxSubmitScripts.imageRestore(t,id,h,"/mooc-ans/mooc2/work/dowork","102",0));
+        String qPath="/mooc-ans/mooc2/work/dowork";
+        String choiceMeta="""
+            {"choices":[{"letter":"A","text":"Alfa"},{"letter":"B","text":"Beta"},{"letter":"C","text":"Gamma"}],"selected":"VALUE"}
+            """;
+        String blanks="""
+            {"ids":["answer203_1","answer203_2"],"values":[" first ","second value"]}
+            """;
+        var choiceValues=java.util.Map.of("201",choiceMeta.replace("VALUE","B"),"202",choiceMeta.replace("VALUE","AC"),"203",blanks);
+        Files.writeString(output.resolve("choiceInspect.js"),CxSubmitScripts.inspect(t,id,h,qPath));
+        Files.writeString(output.resolve("choiceFill.js"),CxSubmitScripts.fillAll(t,id,h,qPath,choiceValues,nonce));
+        Files.writeString(output.resolve("choiceSubmit.js"),CxSubmitScripts.submitAll(t,id,h,qPath,choiceValues,nonce));
+        Files.writeString(output.resolve("choiceWrong.js"),CxSubmitScripts.fillAll(t,id,h,qPath,java.util.Map.of("201",choiceMeta.replace("VALUE","AB"),"202",choiceValues.get("202"),"203",blanks),nonce));
+        Files.writeString(output.resolve("blankWrong.js"),CxSubmitScripts.fillAll(t,id,h,qPath,java.util.Map.of("201",choiceValues.get("201"),"202",choiceValues.get("202"),"203",blanks.replace("second value"," ")),nonce));
+        String uploaded="""
+            {"99":[{"id":"mock-object123","name":"sample.pdf","ext":"pdf","size":"20B","encoded":"YWJjZGVmZw=="}]}
+            """;
+        var fileAnswer=java.util.Map.of("99","");
+        Files.writeString(output.resolve("attachmentInspect.js"),CxSubmitScripts.inspect(t,id,h,qPath));
+        Files.writeString(output.resolve("attachmentFill.js"),CxSubmitScripts.fillAll(t,id,h,qPath,fileAnswer,nonce,uploaded));
+        Files.writeString(output.resolve("attachmentSubmit.js"),CxSubmitScripts.submitAll(t,id,h,qPath,fileAnswer,nonce,uploaded));
+        Files.writeString(output.resolve("attachmentBadName.js"),CxSubmitScripts.fillAll(t,id,h,qPath,fileAnswer,nonce,uploaded.replace("sample.pdf","../sample.pdf")));
+        Files.writeString(output.resolve("attachmentBadQuestion.js"),CxSubmitScripts.fillAll(t,id,h,qPath,fileAnswer,nonce,uploaded.replace("99","98")));
+        Files.writeString(output.resolve("attachmentTextFill.js"),CxSubmitScripts.fillAll(t,id,h,qPath,java.util.Map.of("99","Synthetic explanation"),nonce,uploaded));
+        Files.writeString(output.resolve("attachmentTextSubmit.js"),CxSubmitScripts.submitAll(t,id,h,qPath,java.util.Map.of("99","Synthetic explanation"),nonce,uploaded));
         if(!CxSubmitScripts.numericId("course-1/work/12345").equals("12345")||!CxSubmitScripts.numericId("title id").isEmpty())throw new AssertionError("identity parsing");
     }
 }

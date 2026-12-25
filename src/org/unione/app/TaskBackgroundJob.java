@@ -31,7 +31,7 @@ public abstract class TaskBackgroundJob extends JobService {
     private final List<Work> jobs=new ArrayList<>();
     private final JSONArray observations=new JSONArray();
     private JobParameters active;private JSONObject plan;private Source source;private int cursorNext,rosterTotal,plannedCourses,startedCourses,offset;private long startedAt;
-    private boolean launching;private long planCheckedAt;private boolean planStillCurrent;
+    private boolean launching;private long planCheckedAt;private boolean planStillCurrent;private String witnessUrl,witnessCookie,jobScope;
     public static final class School extends TaskBackgroundJob {}
     public static final class Chaoxing extends TaskBackgroundJob {}
 
@@ -73,10 +73,10 @@ public abstract class TaskBackgroundJob extends JobService {
             }
             if(clean.length()==0&&s==Source.CHAOXING){cancel(c,s);return false;}
             AtomicFile target=file(c,s,"plan");JSONObject old=read(target);
-            String term=AcademicTerm.now().key(),generation=UUID.randomUUID().toString();
-            if(old!=null&&term.equals(old.optString("term"))&&clean.toString().equals(old.optString("roster"))&&!old.optString("generation").isBlank())
+            String term=AcademicTerm.now().key(),generation=UUID.randomUUID().toString(),scope=s==Source.CHAOXING?CxNativeDrafts.scope(c):"";if(s==Source.CHAOXING&&scope.isBlank()){cancel(c,s);return false;}
+            if(old!=null&&term.equals(old.optString("term"))&&scope.equals(old.optString("scope"))&&clean.toString().equals(old.optString("roster"))&&!old.optString("generation").isBlank())
                 generation=old.optString("generation");
-            else if(!write(target,new JSONObject().put("term",term).put("generation",generation).put("roster",clean)))return false;
+            else if(!write(target,new JSONObject().put("term",term).put("generation",generation).put("scope",scope).put("roster",clean)))return false;
             JobInfo scheduled=scheduler.getPendingJob(jobId(s));if(scheduled!=null&&scheduled.getIntervalMillis()==PERIOD)return true;
             if(scheduled!=null)scheduler.cancel(jobId(s));
             JobInfo info=new JobInfo.Builder(jobId(s),new ComponentName(c,component(s)))
@@ -93,7 +93,7 @@ public abstract class TaskBackgroundJob extends JobService {
     private static class Work {
         final String id,title,url;
         final Uri origin;
-        WebView web;int generation,repeated;
+        WebView web;int generation,repeated;java.util.concurrent.Future<?> nativeCall;
         boolean done,openRequested,started,notice;
         String frameHost="",framePath="",signature="";
         JSONObject last;
@@ -107,6 +107,7 @@ public abstract class TaskBackgroundJob extends JobService {
         source=this instanceof School?Source.USST:Source.CHAOXING;
         JSONObject p=read(file(this,source,"plan"));
         if(p==null||!AcademicTerm.now().key().equals(p.optString("term")))return false;
+        jobScope=p.optString("scope");if(source==Source.CHAOXING&&(jobScope.isBlank()||!CxNativeDrafts.current(this,jobScope)))return false;witnessUrl=null;witnessCookie=null;
         JSONArray roster=p.optJSONArray("roster");if(roster==null||source==Source.CHAOXING&&roster.length()==0)return false;
         // Avoid a second background fetch when the user's main UI is currently visible.
         android.app.ActivityManager am=getSystemService(android.app.ActivityManager.class);
@@ -126,7 +127,7 @@ public abstract class TaskBackgroundJob extends JobService {
         for(int i=0;i<count;i++){JSONObject row=roster.optJSONObject((offset+i)%rosterTotal);if(validRow(source,row))jobs.add(new Work(row));}
         if(jobs.isEmpty()){active=null;launching=false;return false;}
         handler.postDelayed(()->{if(active!=null){launching=true;for(Work job:jobs)if(!job.done)complete(job,false);launching=false;finish();}},source==Source.USST?SCHOOL_LIMIT:CX_LIMIT);
-        try{WebProfiles.prepare(source==Source.USST);}
+        try{WebProfiles.prepare(source==Source.USST);if(source==Source.USST){for(Work task:jobs)if(!task.notice){witnessUrl=task.url;break;}if(witnessUrl!=null)witnessCookie=SchoolDirectHomework.cookie(witnessUrl);}}
         catch(RuntimeException ignored){for(Work job:jobs)complete(job,false);}
         launching=false;handler.post(this::pump);return true;
     }
@@ -153,6 +154,7 @@ public abstract class TaskBackgroundJob extends JobService {
     }
     private boolean current(){
         if(active==null||plan==null||!AcademicTerm.now().key().equals(plan.optString("term")))return false;
+        try{if(source==Source.CHAOXING&&!CxNativeDrafts.current(this,jobScope))return false;if(source==Source.USST&&witnessUrl!=null&&witnessCookie!=null&&!SchoolDirectHomework.sameSession(witnessUrl,witnessCookie))return false;}catch(RuntimeException unavailable){return false;}
         long now=SystemClock.elapsedRealtime();if(planCheckedAt!=0&&now-planCheckedAt<1000)return planStillCurrent;planCheckedAt=now;
         JSONObject latest=read(file(this,source,"plan"));planStillCurrent=latest!=null&&plan.optString("generation").equals(latest.optString("generation"));return planStillCurrent;
     }
@@ -169,6 +171,28 @@ public abstract class TaskBackgroundJob extends JobService {
     }
     private boolean framePage(Work j,Uri u){return source==Source.CHAOXING&&CxWorkRefreshService.official(u)&&!j.frameHost.isBlank()&&j.frameHost.equals(u.getHost())&&j.framePath.equals(u.getEncodedPath());}
     private void start(Work job){
+        if(job.notice){startWeb(job);return;}
+        if(!current()){complete(job,false);return;}
+        final Source platform=source;final CookieManager jar=CookieManager.getInstance();final String scope=platform==Source.CHAOXING?CxNativeDrafts.scope(this):"";
+        final String session;try{session=platform==Source.USST?SchoolDirectHomework.cookie(job.url):jar.getCookie(job.url);}catch(RuntimeException e){startWeb(job);return;}
+        if(session==null||session.isBlank()||platform==Source.CHAOXING&&(scope.isBlank()||CxDirectWorkList.courseIdentity(job.url)==null)){startWeb(job);return;}
+        final int token=++job.generation;final long limitMs=platform==Source.USST?5000:3500;final long deadline=System.nanoTime()+limitMs*1_000_000L;
+        String defaultAgent=WebSettings.getDefaultUserAgent(this);java.util.regex.Matcher chrome=java.util.regex.Pattern.compile("Chrome/[0-9.]+").matcher(defaultAgent);
+        final String ua=chrome.find()?"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "+chrome.group()+" Safari/537.36":defaultAgent;
+        java.util.function.BooleanSupplier unchanged=()->{try{return platform==Source.USST?SchoolDirectHomework.sameSession(job.url,session):CxNativeDrafts.current(this,scope)&&Objects.equals(session,jar.getCookie(job.url));}catch(RuntimeException unavailable){return false;}};
+        Runnable fallback=()->{if(active==null||job.done||job.generation!=token)return;job.generation++;if(job.nativeCall!=null)job.nativeCall.cancel(true);job.nativeCall=null;if(current()&&unchanged.getAsBoolean())startWeb(job);else complete(job,false);};
+        job.nativeCall=SchoolDirectHomework.run(()->{
+            JSONObject observed=null;boolean verified=false;
+            try{
+                if(unchanged.getAsBoolean()){
+                    if(platform==Source.USST){SchoolDirectHomework.Result r=SchoolDirectHomework.readAll(job.url,session);if(!r.partial()){observed=new JSONObject().put("rows",r.rows()).put("explicitEmpty",r.explicitEmpty());verified=true;}}
+                    else{CxDirectWorkList.ListResult r=CxDirectWorkFetch.fetch(job.url,deadline,url->unchanged.getAsBoolean()?jar.getCookie(url):null,ua);if(r!=null){JSONArray rows=new JSONArray();for(CxDirectWorkList.Row row:r.rows())rows.put(new JSONObject().put("id",row.id()).put("title",row.title()).put("status",row.status()).put("date",row.date()));observed=new JSONObject().put("rows",rows).put("explicitEmpty",r.explicitEmpty());verified=true;}}
+                }
+            }catch(Exception ignored){}
+            JSONObject out=observed;boolean ok=verified;handler.post(()->{if(active==null||job.done||job.generation!=token)return;if(!current()||!unchanged.getAsBoolean()){complete(job,false);return;}if(!ok||out==null){fallback.run();return;}job.last=out;complete(job,true);});
+        });handler.postDelayed(fallback,limitMs);
+    }
+    private void startWeb(Work job){
         try{
             WebView w=new WebView(this);job.web=w;
             w.measure(View.MeasureSpec.makeMeasureSpec(1080,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(1920,View.MeasureSpec.EXACTLY));
@@ -348,7 +372,7 @@ public abstract class TaskBackgroundJob extends JobService {
         }catch(JSONException ignored){}
         close(j);if(!launching)pump();
     }
-    private void close(Work j){WebView w=j.web;j.web=null;if(w!=null){w.stopLoading();w.destroy();}}
+    private void close(Work j){j.generation++;if(j.nativeCall!=null){j.nativeCall.cancel(true);j.nativeCall=null;}WebView w=j.web;j.web=null;if(w!=null){w.stopLoading();w.destroy();}}
     private void maybeFinish(){if(active==null||launching)return;for(Work j:jobs)if(!j.done)return;finish();}
     private void finish(){
         JobParameters params=active;if(params==null)return;
@@ -381,7 +405,7 @@ public abstract class TaskBackgroundJob extends JobService {
         }
         private static void deliver(Context c,Source s){
             AtomicFile resultFile=file(c,s,"result");JSONObject result=read(resultFile),plan=read(file(c,s,"plan"));
-            if(result==null||plan==null||!AcademicTerm.now().key().equals(result.optString("term"))
+            if(result==null||plan==null||s==Source.CHAOXING&&!CxNativeDrafts.current(c,plan.optString("scope"))||!AcademicTerm.now().key().equals(result.optString("term"))
                     ||!result.optString("generation").equals(plan.optString("generation"))){resultFile.delete();return;}
             LocalData data=new LocalData(c);
             boolean linked=s==Source.USST?data.settings.getBoolean("campus-connected",false):data.settings.getBoolean("linked-"+s.name(),false);

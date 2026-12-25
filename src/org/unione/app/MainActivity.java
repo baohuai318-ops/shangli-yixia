@@ -52,6 +52,8 @@ public class MainActivity extends Activity {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
             .withZone(ZoneId.of("Asia/Shanghai"));
     private final Runnable periodic=this::autoQuickTick;
+    private final Runnable attendanceTick=this::attendanceCheck;
+    private long attendanceLast,attendanceVerified;private int attendanceCount=-1,attendanceEpoch;private boolean attendanceBusy,attendanceFailed;private String attendanceTitle="";private final Set<Long> attendanceSeen=new HashSet<>();
     private void autoQuickTick(){
         if(resumed&&data!=null&&refreshQueue.isEmpty()&&!quickRefreshing)autoQuickRefresh();handler.postDelayed(this::askAssignmentNotifications,1200);
         scheduleRefresh();
@@ -85,7 +87,7 @@ public class MainActivity extends Activity {
 
     private void campusLogin(boolean startup) {
         if(!Operations.enabled("registrar")){Operations.message(this,"教务系统维护中");return;}
-        suspendQuickRefresh();startActivityForResult(new Intent(this, RegistrarActivity.class).putExtra("rules",Operations.rules()).putExtra("startup", startup), 30);
+        suspendQuickRefresh();TaskBackgroundJob.cancel(this,Source.USST);startActivityForResult(new Intent(this, RegistrarActivity.class).putExtra("rules",Operations.rules()).putExtra("startup", startup), 30);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -226,12 +228,12 @@ public class MainActivity extends Activity {
         }
     };
     @Override protected void onResume() {
-        super.onResume(); resumed=true;Telemetry.start(this);if(data==null)return;Operations.foreground(this);tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();animated=false;show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
+        super.onResume(); resumed=true;handler.post(attendanceTick);Telemetry.start(this);if(data==null)return;Operations.foreground(this);tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();animated=false;show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
         scheduleRefresh();
     }
 
     @Override protected void onPause() {
-        handler.removeCallbacks(periodic);Telemetry.stop();
+        handler.removeCallbacks(periodic);Telemetry.stop();stopAttendanceCheck(false);
         resumed=false;handler.removeCallbacks(tick); super.onPause();
     }
 
@@ -351,6 +353,32 @@ public class MainActivity extends Activity {
         TextView okay=touch("知道了",13,ACCENT,()->{Telemetry.choose(this,true);show();});okay.setPadding(dp(10),dp(9),dp(10),dp(9));actions.addView(okay);card.addView(actions);
         body.addView(card,-1,-2);space(12);
     }
+    private void attendancePanel(){
+        panel(getColor(R.color.surface),()->{
+            boolean signedIn=linked(Source.USST);String caption=!signedIn?"校园认证":attendanceBusy&&attendanceCount<0?"查询中":attendanceFailed?"签到状态未能读取":attendanceCount<0?"查看活动":attendanceCount==0?"暂无进行中的签到":attendanceCount+" 项进行中";
+            LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);LinearLayout left=column();left.addView(label("进行中的签到",17,INK,true));left.addView(label(caption,13,attendanceCount>0&&!attendanceFailed?ACCENT:MUTED,false));if(attendanceVerified>0&&!attendanceFailed)left.addView(label("更新于 "+java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(AcademicTerm.SHANGHAI).format(Instant.ofEpochMilli(attendanceVerified)),11,MUTED,false));
+            if(attendanceCount>0&&!attendanceFailed&&!attendanceTitle.isBlank())left.addView(label(attendanceTitle,14,INK,false));line.addView(left,new LinearLayout.LayoutParams(0,-2,1));
+            TextView action=touch(signedIn?"查看  ›":"去登录",14,ACCENT,()->{if(signedIn)startActivity(new Intent(this,AttendanceActivity.class));else open(4,1);});line.addView(action,-2,-2);body.addView(line,-1,-2);
+        });
+        if(resumed)handler.post(attendanceTick);
+    }
+    private void attendanceCheck(){
+        handler.removeCallbacks(attendanceTick);if(!resumed||data==null||selected!=0||showPastDue||quickSuspended||!linked(Source.USST))return;
+        long elapsed=android.os.SystemClock.elapsedRealtime(),wait=45_000L-(elapsed-attendanceLast);
+        if(attendanceBusy||attendanceLast!=0&&wait>0){handler.postDelayed(attendanceTick,attendanceBusy?5000:wait);return;}
+        attendanceLast=elapsed;attendanceBusy=true;int token=++attendanceEpoch;
+        android.os.ResultReceiver receiver=new android.os.ResultReceiver(handler){@Override protected void onReceiveResult(int code,Bundle b){
+            if(token!=attendanceEpoch||!resumed||data==null||!linked(Source.USST)||quickSuspended)return;attendanceBusy=false;
+            if(code==1&&b!=null&&b.getLong("time",0)>0&&b.getLongArray("ids")!=null){long[] ids=b.getLongArray("ids");attendanceCount=ids.length;attendanceVerified=b.getLong("time");attendanceFailed=false;attendanceTitle=b.getString("title","");
+                boolean fresh=false;for(long id:ids)if(id>0&&attendanceSeen.add(id))fresh=true;if(fresh){Toast.makeText(MainActivity.this,"有进行中的课堂签到",Toast.LENGTH_SHORT).show();if(Reminders.allowed(MainActivity.this))Reminders.send(MainActivity.this,"课堂签到","有新的签到活动，请在上课现场及时完成。");}
+            }else{attendanceFailed=true;attendanceCount=-1;attendanceTitle="";}
+            quickHome();handler.removeCallbacks(attendanceTick);handler.postDelayed(attendanceTick,45_000L);
+        }};
+        try{startService(new Intent(this,AttendanceStatusService.class).putExtra("receiver",receiver));}catch(RuntimeException unavailable){attendanceBusy=false;attendanceFailed=true;quickHome();handler.postDelayed(attendanceTick,45_000L);}
+        handler.postDelayed(()->{if(token==attendanceEpoch&&attendanceBusy){attendanceBusy=false;attendanceFailed=true;attendanceCount=-1;attendanceTitle="";quickHome();handler.postDelayed(attendanceTick,45_000L);}},13000);
+    }
+    private void stopAttendanceCheck(boolean clear){handler.removeCallbacks(attendanceTick);attendanceEpoch++;attendanceBusy=false;stopService(new Intent(this,AttendanceStatusService.class));if(clear){attendanceCount=-1;attendanceTitle="";attendanceLast=0;attendanceVerified=0;attendanceFailed=false;attendanceSeen.clear();}}
+
     private void spaceIf(LinearLayout group,int height){group.addView(new View(this),new LinearLayout.LayoutParams(1,dp(height)));}
     private void home() {
         heading(showPastDue ? "已截止或时间未知" : HomeGreeting.greet(LocalTime.now(AcademicTerm.SHANGHAI),displayName()));
@@ -380,6 +408,7 @@ public class MainActivity extends Activity {
         }
         boolean linked = Arrays.stream(Source.values()).anyMatch(this::linked);
         summaryPanel(rows);
+        attendancePanel();
         if(showNotices)link("全校公告搜索","查找",()->startActivity(new Intent(this,CampusAnnouncementActivity.class)));
         if(!linked)action("连接平台",true,()->open(4,1));
         if (rows.isEmpty()) {
@@ -811,7 +840,7 @@ public class MainActivity extends Activity {
         panel(getColor(R.color.surface),()->{
             LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);LinearLayout content=column();line.addView(content,new LinearLayout.LayoutParams(0,-2,1));
             content.addView(label("专业排名",15,MUTED,true));content.addView(label(rank>0&&total>=rank?rank+" / "+total:"— / —",27,INK,true));
-            if(stamp>0)content.addView(label("官方排名 · "+TIME.format(Instant.ofEpochMilli(stamp)),12,MUTED,false));
+            if(stamp>0){String basis=data.settings.getString("official-major-rank-basis",""),term=data.settings.getString("official-major-rank-term",""),stat=data.settings.getString("official-major-rank-stat-time","");content.addView(label(basis.isBlank()?"官方排名 · "+TIME.format(Instant.ofEpochMilli(stamp)):"教务统计 · "+basis+(term.isBlank()?"":" · "+term),12,MUTED,false));if(!stat.isBlank())content.addView(label("统计时间 "+stat,12,MUTED,false));}
             TextView button=touch(rank>0?"刷新排名":"查询排名",14,ACCENT,()->startActivityForResult(new Intent(this,RankActivity.class).putExtra("query",true),95));button.setBackground(ripple(getColor(R.color.tint),dp(20)));button.setPadding(dp(12),dp(8),dp(12),dp(8));line.addView(button,-2,-2);body.addView(line,-1,-2);
         });
     }
@@ -1232,7 +1261,7 @@ public class MainActivity extends Activity {
         }
     }
     private void suspendQuickRefresh(){
-        QUICK_GENERATION.incrementAndGet();quickSuspended=true;quickRefreshing=false;quickSources=quickTotal=quickFinished=quickFailed=0;quickSourceFailed.clear();
+        stopAttendanceCheck(true);QUICK_GENERATION.incrementAndGet();quickSuspended=true;quickRefreshing=false;quickSources=quickTotal=quickFinished=quickFailed=0;quickSourceFailed.clear();
         stopService(new Intent(this,SchoolWorkRefreshService.class));stopService(new Intent(this,CxWorkRefreshService.class));
     }
     private static boolean quickGenerationValid(long generation,Source source,android.content.SharedPreferences prefs){
@@ -1301,7 +1330,7 @@ public class MainActivity extends Activity {
     private void launch(Source source, boolean sync, boolean clear, String url) {launch(source,sync,clear,url,false);}
     private void launch(Source source, boolean sync, boolean clear, String url,boolean workOnly) {
         if(!clear&&!Operations.enabled(source.name())){Operations.message(this,"平台维护中");refreshNext();return;}
-        suspendQuickRefresh();if(source==Source.CHAOXING&&!sync&&!clear)CxNativeDrafts.clearAll(this);Class<?> platform = source == Source.USST ? PlatformActivity.School.class : PlatformActivity.Chaoxing.class;
+        suspendQuickRefresh();if(!sync||clear)TaskBackgroundJob.cancel(this,source);if(source==Source.CHAOXING&&!sync&&!clear)CxNativeDrafts.clearAll(this);Class<?> platform = source == Source.USST ? PlatformActivity.School.class : PlatformActivity.Chaoxing.class;
         Intent intent = new Intent(this, platform).putExtra("rules",Operations.rules()).putExtra("sync", sync).putExtra("clear", clear).putExtra("workOnly",workOnly);
         if (url != null) intent.putExtra("url", url);
         if(!clear&&source==Source.CHAOXING){
@@ -1318,7 +1347,7 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent intent) {
         super.onActivityResult(request, result, intent);
         if(request==95){
-            if(result==RESULT_OK&&intent!=null&&data!=null&&data.settings.getBoolean("campus-connected",false)){int rank=intent.getIntExtra("rank",0),total=intent.getIntExtra("total",0);long stamp=intent.getLongExtra("time",0);if(rank>0&&total>=rank&&stamp>0){data.settings.edit().putInt("official-major-rank",rank).putInt("official-major-total",total).putLong("official-major-rank-time",stamp).apply();show();}}return;
+            if(result==RESULT_OK&&intent!=null&&data!=null&&data.settings.getBoolean("campus-connected",false)){int rank=intent.getIntExtra("rank",0),total=intent.getIntExtra("total",0);long stamp=intent.getLongExtra("time",0);if(rank>0&&total>=rank&&stamp>0){String basis=intent.getStringExtra("rankBasis"),term=intent.getStringExtra("rankTerm"),stat=intent.getStringExtra("rankStatTime");AcademicTerm known=AcademicTerm.identify(term==null?"":term);var edit=data.settings.edit().putInt("official-major-rank",rank).putInt("official-major-total",total).putLong("official-major-rank-time",stamp);if("加权成绩".equals(basis)||"加权绩点".equals(basis)){edit.putString("official-major-rank-basis",basis);if(known!=null)edit.putString("official-major-rank-term",known.label());else edit.remove("official-major-rank-term");if(stat!=null&&stat.matches("[0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2}(?:[ T][0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)?"))edit.putString("official-major-rank-stat-time",stat);else edit.remove("official-major-rank-stat-time");}else edit.remove("official-major-rank-basis").remove("official-major-rank-term").remove("official-major-rank-stat-time");edit.apply();show();}}return;
         }
         if(request==94){
             if(result==RESULT_OK&&intent!=null)try{
@@ -1349,11 +1378,11 @@ public class MainActivity extends Activity {
         suspendQuickRefresh();
         Repository.read(this,next->{
             if(request==31){
-                if(result==RESULT_OK){stopService(new Intent(this,CardRefreshService.class));stopService(new Intent(this,CardSpendingService.class));stopService(new Intent(this,DormRefreshService.class));spendingUpdating=false;spendingRequested=0;dormUpdating=false;dormRequested=0;cardUpdating=false;cardRefreshRequested=0;next.clear(Source.USST);next.settings.edit().putBoolean("campus-connected",false).remove("display-name").remove("campus-student-name").remove("campus-verified-name").remove("campus-card-balance").remove("campus-card-time").remove("campus-spending").remove("campus-dorm-reading").remove("official-major-rank").remove("official-major-total").remove("official-major-rank-time").remove("campus-power-balance").remove("campus-power-time").apply();getSharedPreferences("campus-services",0).edit().clear().apply();}
+                if(result==RESULT_OK){stopService(new Intent(this,CardRefreshService.class));stopService(new Intent(this,CardSpendingService.class));stopService(new Intent(this,DormRefreshService.class));spendingUpdating=false;spendingRequested=0;dormUpdating=false;dormRequested=0;cardUpdating=false;cardRefreshRequested=0;next.clear(Source.USST);next.settings.edit().putBoolean("campus-connected",false).remove("display-name").remove("campus-student-name").remove("campus-verified-name").remove("campus-card-balance").remove("campus-card-time").remove("campus-spending").remove("campus-dorm-reading").remove("official-major-rank").remove("official-major-total").remove("official-major-rank-time").remove("official-major-rank-basis").remove("official-major-rank-term").remove("official-major-rank-stat-time").remove("campus-power-balance").remove("campus-power-time").apply();getSharedPreferences("campus-services",0).edit().clear().apply();}
             }else if(request==30){
                 if(result==RESULT_OK||result==RegistrarActivity.AUTHENTICATED){
                     boolean first=!next.settings.getBoolean("campus-connected",false)&&!next.settings.getBoolean("linked-CHAOXING",false)&&!next.settings.getBoolean("cx-onboarding-offered",false);
-                    var editor=next.settings.edit().putBoolean("campus-connected",true).remove("campus-spending").remove("campus-dorm-reading").remove("official-major-rank").remove("official-major-total").remove("official-major-rank-time");spendingRequested=0;dormRequested=0;
+                    var editor=next.settings.edit().putBoolean("campus-connected",true).remove("campus-spending").remove("campus-dorm-reading").remove("official-major-rank").remove("official-major-total").remove("official-major-rank-time").remove("official-major-rank-basis").remove("official-major-rank-term").remove("official-major-rank-stat-time");spendingRequested=0;dormRequested=0;
                     if(first)editor.putBoolean("cx-onboarding-pending",true);
                     editor.apply();
                 }

@@ -52,6 +52,8 @@ public class PlatformActivity extends Activity {
     private boolean authenticatedPage,autoSyncStarted;
     private Page reading;
     private int generation;
+    private final Set<String> directTried=new HashSet<>();
+    private final List<java.util.concurrent.Future<?>> nativeCalls=new ArrayList<>();
     private record Page(String kind, String url, String id, String course, String origin) {}
 
     public static class School extends PlatformActivity {}
@@ -279,6 +281,7 @@ public class PlatformActivity extends Activity {
             cxClassified=true;
             if(!sessionExpired)classifyCxCourses();
         }
+        if(startNativeBatch()||startCxNativeFrame())return;
         reading = pages.poll();
         if (reading == null) {
             saveResult();
@@ -302,6 +305,72 @@ public class PlatformActivity extends Activity {
             schoolEntryVisited=true;web.loadUrl(USST+"/user/index");
         }else web.loadUrl(page.url());
         armTimeout(page);
+    }
+    /** First sync also avoids rendering every school homework page one by one.
+     * Work lists are bounded to three concurrent reads, and all unsupported pages
+     * keep their existing WebView fallback. Authentication and notices still use
+     * the existing official workflow. No incomplete list is treated as empty. */
+    private boolean startNativeBatch(){
+        Page first=pages.peek();if(first==null||!usst||!"schoolWork".equals(first.kind())||directTried.contains(first.url()))return false;
+        final String auth;try{auth=SchoolDirectHomework.cookie(first.url());}catch(RuntimeException e){directTried.add(first.url());return false;}
+        if(auth==null||auth.isBlank()){directTried.add(first.url());return false;}
+        List<Page> batch=new ArrayList<>();while(batch.size()<3&&!pages.isEmpty()){
+            Page p=pages.peek();if(!"schoolWork".equals(p.kind())||directTried.contains(p.url())||!SchoolDirectHomework.sameSession(p.url(),auth))break;
+            pages.poll();directTried.add(p.url());batch.add(p);
+        }
+        if(batch.isEmpty())return false;
+        reading=null;int token=++generation;++pageTimeout;
+        int total=finishedPages+batch.size()+pages.size();progress.setIndeterminate(false);progress.setMax(total);progress.setProgress(finishedPages,true);
+        status.setText("并行读取作业…  "+(finishedPages+1)+" / "+total);
+        Map<Page,SchoolDirectHomework.Result> responses=new LinkedHashMap<>();int[] pending={batch.size()};boolean[] stopped={false};long start=android.os.SystemClock.elapsedRealtime();
+        Runnable finalize=()->{
+            if(stopped[0]||!syncing||isFinishing()||generation!=token)return;stopped[0]=true;
+            for(var future:nativeCalls)future.cancel(true);nativeCalls.clear();
+            if(batch.stream().anyMatch(p->!SchoolDirectHomework.sameSession(p.url(),auth))){abortChangedSession("校园登录会话已改变");return;}
+            List<Page> fallback=new ArrayList<>();int received=0;
+            for(Page p:batch){SchoolDirectHomework.Result r=responses.get(p);if(r==null||r.partial()){fallback.add(p);continue;}
+                try{consume(p,new JSONObject().put("rows",r.rows()).put("partial",false));finishedPages++;received++;}catch(JSONException|IllegalArgumentException e){fallback.add(p);}}
+            for(int i=fallback.size()-1;i>=0;i--)pages.addFirst(fallback.get(i));
+            android.util.Log.i("UniOnePerf","school-initial native-batch elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms fallback="+(!fallback.isEmpty()));next();
+        };
+        for(Page p:batch){nativeCalls.add(SchoolDirectHomework.run(()->{
+            SchoolDirectHomework.Result result=null;try{result=SchoolDirectHomework.readAll(p.url(),auth);}catch(Exception ignored){}
+            SchoolDirectHomework.Result done=result;handler.post(()->{if(stopped[0]||!syncing||generation!=token)return;if(done!=null)responses.put(p,done);if(--pending[0]==0)finalize.run();});
+        }));}
+        handler.postDelayed(finalize,6000);return true;
+    }
+
+    /** First-time Chaoxing task reads follow the same exact, bounded GET path
+     * after the official roster/term match, and fall back to the established UI. */
+    private boolean startCxNativeFrame(){
+        Page p=pages.peek();if(p==null||usst||!"cxWorkFrame".equals(p.kind())||directTried.contains(p.url())||!CxWorkRefreshService.validCourse(Uri.parse(p.url()))||CxDirectWorkList.courseIdentity(p.url())==null)return false;
+        directTried.add(p.url());final String scope;try{scope=CxNativeDrafts.scope(this);}catch(RuntimeException unavailable){return false;}if(scope.isBlank())return false;
+        CookieManager jar=CookieManager.getInstance();final String baseline;try{baseline=jar.getCookie(p.url());}catch(RuntimeException unavailable){return false;}if(baseline==null||baseline.isBlank())return false;
+        final String ua=web.getSettings().getUserAgentString();pages.poll();reading=null;int token=++generation;++pageTimeout;
+        status.setText("正在读取 · "+p.course());long start=android.os.SystemClock.elapsedRealtime();long deadline=System.nanoTime()+3_500_000_000L;
+        boolean[] ended={false};CxDirectWorkList.ListResult[] result={null};
+        Runnable finish=()->{
+            if(ended[0]||!syncing||isFinishing()||generation!=token)return;ended[0]=true;
+            for(var future:nativeCalls)future.cancel(true);nativeCalls.clear();
+            if(!cxUnchanged(scope,jar,p.url(),baseline)){abortChangedSession("学习通会话已改变");return;}
+            boolean accepted=false;
+            if(result[0]!=null)try{
+                JSONArray rows=new JSONArray();for(CxDirectWorkList.Row row:result[0].rows())rows.put(new JSONObject().put("id",row.id()).put("title",row.title()).put("status",row.status()).put("date",row.date()));
+                consume(new Page("cxWork",p.url(),p.id(),p.course(),p.url()),new JSONObject().put("rows",rows).put("partial",false));
+                workRoster.put(new JSONObject().put("id",p.id()).put("course",p.course()).put("url",p.url()));finishedPages++;accepted=true;
+            }catch(JSONException|IllegalArgumentException ignored){}
+            if(!accepted)pages.addFirst(p);
+            android.util.Log.i("UniOnePerf","cx-initial native elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms fallback="+(!accepted));next();
+        };
+        nativeCalls.add(SchoolDirectHomework.run(()->{
+            CxDirectWorkList.ListResult observed=null;try{observed=CxDirectWorkFetch.fetch(p.url(),deadline,url->cxUnchanged(scope,jar,p.url(),baseline)?jar.getCookie(url):null,ua);}catch(Exception ignored){}
+            CxDirectWorkList.ListResult capture=observed;handler.post(()->{if(ended[0]||generation!=token)return;result[0]=capture;finish.run();});
+        }));handler.postDelayed(finish,3500);return true;
+    }
+
+    private boolean cxUnchanged(String scope,CookieManager jar,String origin,String cookie){try{return CxNativeDrafts.current(this,scope)&&Objects.equals(cookie,jar.getCookie(origin));}catch(RuntimeException unavailable){return false;}}
+    private void abortChangedSession(String reason){
+        sessionExpired=true;pages.clear();while(items.length()>0)items.remove(items.length()-1);while(workRoster.length()>0)workRoster.remove(workRoster.length()-1);missing.add(reason);saveResult();
     }
     private void armTimeout(Page page){
         int token=++pageTimeout;
@@ -371,7 +440,7 @@ public class PlatformActivity extends Activity {
             case "schoolWork", "schoolNotices", "cxCourses", "cxWork", "cxNotices" ->
                     path.equals(Uri.parse(page.url()).getPath());
             case "cxHome" -> "i.chaoxing.com".equals(current.getHost()) && path.equals("/base");
-            case "cxCourse", "cxWorkFrame" -> path.equals("/mooc2-ans/mycourse/stu");
+            case "cxCourse", "cxWorkFrame" -> {Uri expected=Uri.parse(page.url());String currentUrl=current.toString();var identity=CxDirectWorkList.courseIdentity(page.url());yield CxWorkRefreshService.validCourse(current)&&Objects.equals(expected.getHost(),current.getHost())&&(page.url().equals(currentUrl)||CxWorkRefreshService.legacyRedirectMatches(page.url(),currentUrl)||identity!=null&&identity.equals(CxDirectWorkList.courseIdentity(currentUrl)));}
             default -> false;
         };
     }
@@ -534,6 +603,7 @@ public class PlatformActivity extends Activity {
 
     @Override protected void onDestroy() {
         syncing = false;
+        for(var future:nativeCalls)future.cancel(true);nativeCalls.clear();
         handler.removeCallbacksAndMessages(null);
         web.stopLoading();
         web.destroy();
