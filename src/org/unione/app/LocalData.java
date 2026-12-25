@@ -60,13 +60,13 @@ final class LocalData {
     JSONArray workRoster(Source source){
         Map<String,JSONObject> merged=new LinkedHashMap<>();
         try{JSONArray saved=new JSONArray(settings.getString("work-roster-"+source.name()+"-"+AcademicTerm.now().key(),"[]"));
-            for(int i=0;i<saved.length();i++){JSONObject row=saved.getJSONObject(i);merged.put(row.getString("url"),row);}
+            for(int i=0;i<saved.length();i++){JSONObject row=saved.getJSONObject(i);merged.put(row.getString("id"),row);}
         }catch(Exception ignored){}
         for(Item item:sync.get(source).items()){
             if(item.notice()||item.officialUrl()==null||item.officialUrl().isBlank())continue;
             if(source==Source.CHAOXING&&!AcademicTerm.now().key().equals(item.term()))continue;
             String[] parts=item.id().split("/work/",2);if(parts.length!=2)continue;
-            try{merged.putIfAbsent(item.officialUrl(),new JSONObject().put("id",parts[0]).put("course",item.course()).put("url",item.officialUrl()));}catch(JSONException ignored){}
+            try{merged.putIfAbsent(parts[0],new JSONObject().put("id",parts[0]).put("course",item.course()).put("url",item.officialUrl()));}catch(JSONException ignored){}
         }
         return new JSONArray(merged.values());
     }
@@ -135,7 +135,7 @@ final class LocalData {
                 row.put("id", item.id());
                 row.put("course", item.course());
                 row.put("title", item.title());
-                row.put("deadline", item.deadline());row.put("deadlineEstimated",item.deadlineEstimated());row.put("deadlineRetained",item.deadlineRetained());
+                row.put("deadline", item.deadline());row.put("deadlineEstimated",item.deadlineEstimated());row.put("deadlineRetained",item.deadlineRetained());row.put("readOnly",item.readOnly());
                 row.put("status", item.originalStatus());
                 row.put("url", item.officialUrl());row.put("detailUrl",item.detailUrl());
                 row.put("notice", item.notice());
@@ -169,7 +169,7 @@ final class LocalData {
                 // An unrecognized platform date is displayed as unknown.
             }
             rows.add(new Item(row.getString("id"), row.getString("course"), row.getString("title"),
-                    deadline, status, submission, row.optString("url"), row.optBoolean("notice"), row.optString("term"),row.optString("detailUrl"),row.optBoolean("deadlineEstimated"),row.optBoolean("deadlineRetained")));
+                    deadline, status, submission, row.optString("url"), row.optBoolean("notice"), row.optString("term"),row.optString("detailUrl"),row.optBoolean("deadlineEstimated"),row.optBoolean("deadlineRetained"),row.optBoolean("readOnly")));
         }
         return rows;
     }

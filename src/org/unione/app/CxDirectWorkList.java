@@ -18,7 +18,7 @@ final class CxDirectWorkList {
     private CxDirectWorkList(){}
     static final int MAX_HTML=2_000_000;
     private static final Set<String> HOSTS=Set.of("mooc1-1.chaoxing.com","mooc1.chaoxing.com","mooc2-ans.chaoxing.com");
-    private static final Set<String> COURSE_PATHS=Set.of("/mooc2-ans/mycourse/stu","/mooc-ans/visit/stucoursemiddle","/visit/stucoursemiddle","/mycourse/studentcourse");
+    private static final Set<String> COURSE_PATHS=Set.of("/mooc2-ans/mycourse/stu","/mooc-ans/visit/stucoursemiddle","/visit/stucoursemiddle","/mycourse/studentcourse","/mooc-ans/mycourse/studentcourse");
     private static final Set<String> WORK_PATHS=Set.of("/mooc2/work/list","/mooc-ans/mooc2/work/list");
     private static final Set<String> TASK_PATHS=Set.of("/mooc2/work/task","/mooc-ans/mooc2/work/task","/mooc2/work/view","/mooc-ans/mooc2/work/view");
     private static final Pattern TOKEN=Pattern.compile("(?is)<!--.*?-->|<\\s*(script|style|noscript)\\b(?:[^>\"']|\"[^\"]*\"|'[^']*')*>.*?</\\s*\\1\\s*>|<![^>]*>|<\\s*(/?)\\s*([a-z][a-z0-9:-]*)\\b((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>");
@@ -61,6 +61,7 @@ final class CxDirectWorkList {
         if("/mooc-ans/visit/stucoursemiddle".equals(u.getRawPath())&&!"mooc1-1.chaoxing.com".equals(u.getHost()))return null;
         if("/visit/stucoursemiddle".equals(u.getRawPath())&&!"mooc1.chaoxing.com".equals(u.getHost()))return null;
         if("/mycourse/studentcourse".equals(u.getRawPath())&&!"mooc2-ans.chaoxing.com".equals(u.getHost()))return null;
+        if("/mooc-ans/mycourse/studentcourse".equals(u.getRawPath())&&!"mooc1.chaoxing.com".equals(u.getHost()))return null;
         Map<String,String> q=query(u);if(q==null)return null;
         String course=q.get("courseid"),cl=clazz(q),cpi=q.get("cpi");
         return numeric(course)&&numeric(cl)&&numeric(cpi)?new Identity(course,cl,cpi):null;
@@ -90,10 +91,44 @@ final class CxDirectWorkList {
         Identity i=courseIdentity(source);if(i==null)return null;
         return "https://mooc2-ans.chaoxing.com/mycourse/studentcourse?courseid="+i.course+"&clazzid="+i.clazz+"&cpi="+i.cpi+"&ut=s";
     }
-    static boolean courseReadRedirect(String source,String target){
-        Identity i=courseIdentity(source); URI to=safe(target);if(i==null||to==null||!i.equals(courseIdentity(target)))return false;
-        // Only known fixed course page paths, with ordinary navigation query fields.
-        Map<String,String> q=query(to);return q!=null&&Set.of("courseid","clazzid","classid","cpi","vc","ismooc2","v","ut","pageheader","hidehead","openc","mooc2").containsAll(q.keySet());
+    static boolean courseReadRedirect(String source,String target){return "ok".equals(courseReadRedirectCheck(source,target));}
+    private static String scalarShape(String value){
+        if(value==null||value.isEmpty())return "empty";
+        if(value.matches("[0-9]+"))return value.length()<=16?"digits-short":"digits-long";
+        if(value.matches("[A-Za-z0-9_-]+"))return value.length()<=256?"token-short":"token-long";
+        if(value.matches("[0-9]+[.][0-9]+"))return "decimal";
+        return "other";
+    }
+    private static String courseReadRedirectCheck(String source,String target){
+        Identity i=courseIdentity(source); URI to=safe(target);
+        if(i==null)return "source";if(to==null)return "origin";
+        if(!i.equals(courseIdentity(target)))return "target-identity";
+        Map<String,String> q=query(to);if(q==null||q.size()>20)return "query";
+        Set<String> flags=Set.of("vc","ismooc2","v","pageheader","hidehead","openc","mooc2","showhead","isnew","isnewcourse",
+                "isphonemode","isphone","newmooc","coursetype","headertype","ismicrocourse","frompage","isopen","newversion");
+        for(var e:new TreeMap<>(q).entrySet()){
+            String key=e.getKey(),value=e.getValue();
+            if(Set.of("courseid","clazzid","classid","cpi").contains(key))continue;
+            if("enc".equals(key)){if(!nonce(value))return "bad-enc-"+scalarShape(value);continue;}
+            if("t".equals(key)&&"mooc2-ans.chaoxing.com".equals(to.getHost())
+                    &&"/mooc2-ans/mycourse/stu".equals(to.getRawPath())){
+                if(!value.matches("[0-9]{1,16}(?:[.][0-9]{1,3})?"))return "bad-t-"+scalarShape(value);continue;
+            }
+            if("frommiddle".equals(key)&&"mooc1.chaoxing.com".equals(to.getHost())
+                    &&"/mooc-ans/mycourse/studentcourse".equals(to.getRawPath())){
+                if(!value.matches("(?i)(?:0|1|true|false)"))return "bad-frommiddle-"+scalarShape(value);continue;
+            }
+            if("ut".equals(key)){if(!"s".equals(value))return "bad-ut-"+scalarShape(value);continue;}
+            if(flags.contains(key)){
+                // Empty display options are harmless on the observed official
+                // course landing page; they cannot alter course or account.
+                if((value.isEmpty()||("pageheader".equals(key)&&value.matches("[A-Za-z]{1,12}")))&&Set.of("pageheader","hidehead").contains(key)&&"/mooc2-ans/mycourse/stu".equals(to.getRawPath())
+                        &&"mooc2-ans.chaoxing.com".equals(to.getHost()))continue;
+                if(!value.matches("(?i)(?:[0-9]{1,3}|true|false)"))return "bad-"+key+"-"+scalarShape(value);continue;
+            }
+            return "unknown-key";
+        }
+        return "ok";
     }    static boolean listUrl(String source,String target){return "ok".equals(listRouteCheck(source,target));}
     private static String listRouteCheck(String source,String target){
         Identity i=courseIdentity(source);URI u=safe(target);
@@ -111,6 +146,35 @@ final class CxDirectWorkList {
         if(!nonce(q.get("enc")))return "work-token";
         if(q.containsKey("ut")&&!"s".equals(q.get("ut")))return "user-type";
         return "ok";
+    }
+    /** Fixed diagnostic categories for a rejected course-navigation redirect. */
+    static String courseRedirectShape(String source,String target){
+        String host="other",path="other",identityCheck="invalid";Set<String> keys=new TreeSet<>(),unknownNames=new TreeSet<>();int unknown=0;
+        Set<String> names=Set.of("courseid","classid","clazzid","cpi","vc","ismooc2","v","ut","pageheader","hidehead","openc","mooc2","source","from","type","enc","token","fid","personid","uid","userid","studentid","schoolid","school","tab","isnew","isstudent","isnewcourse","isphonemode","isphone","newmooc","coursetype","headertype","ismicrocourse","frompage","isopen","newversion","showhead","courseType","isnewmooc","courseId","t","frommiddle");
+        try{
+            URI u=URI.create(target);String h=u.getHost();
+            if(h!=null&&Set.of("mooc1-1.chaoxing.com","mooc1.chaoxing.com","mooc2-ans.chaoxing.com","mooc1-api.chaoxing.com","mooc2.chaoxing.com","mooc1-2.chaoxing.com","passport2.chaoxing.com").contains(h.toLowerCase(Locale.ROOT)))host=h.toLowerCase(Locale.ROOT);
+            String p=u.getRawPath();
+            if(COURSE_PATHS.contains(p))path=p;
+            else if(Set.of("/mycourse/studentstudy","/mooc-ans/mycourse/studentstudy","/visit/interaction","/mooc-ans/visit/interaction","/mooc-ans/mycourse/studentcourse","/mooc-ans/course/phonecourse","/login","/login/login","/mooc-ans/login").contains(p))path=p;
+            if(u.getRawQuery()!=null)for(String item:u.getRawQuery().split("&")){
+                int at=item.indexOf('=');String key=urlDecode(at<0?item:item.substring(0,at)).toLowerCase(Locale.ROOT);
+                if(names.contains(key))keys.add(key);else{
+                    unknown++;
+                    // Diagnostic query names only, never values; bounded ASCII
+                    // alphabetic field vocabulary from official same-course route.
+                    if(!"other".equals(host)&&!"other".equals(path)&&key.matches("[a-z]{1,24}")&&unknownNames.size()<4)unknownNames.add(key);
+                }
+            }
+            Identity a=courseIdentity(source);Map<String,String> q=query(u);
+            if(a!=null&&q!=null){
+                if(!a.course.equals(q.get("courseid")))identityCheck="course";
+                else if(!a.clazz.equals(clazz(q)))identityCheck="class";
+                else if(!a.cpi.equals(q.get("cpi")))identityCheck="cpi";
+                else identityCheck="exact";
+            }
+        }catch(RuntimeException ignored){}
+        return "hostCategory="+host+" pathCategory="+path+" identityCheck="+identityCheck+" reject="+courseReadRedirectCheck(source,target)+" keys="+String.join(",",keys)+" otherKeys="+unknown+" unknownKeyNames="+("exact".equals(identityCheck)&&COURSE_PATHS.contains(path)?String.join(",",unknownNames):"");
     }
     /** Local diagnostics reveal only fixed known origin/path labels and predefined
      * query key names. Never log raw host/path, arbitrary field names, or values. */
@@ -556,16 +620,17 @@ final class CxDirectWorkList {
     /** Best-effort global fallback only when the official per-course list was not
      * complete. Requires exact current enrolled course plus class/cpi and numeric
      * assignment ID; never assumes this is the complete list or reports empty. */
-    static ListResult globalPartial(String source,String html,java.time.Instant serverDate){
+    static ListResult globalPartial(String source,String html,java.time.Instant serverDate){return globalPartial(source,html,serverDate,new Shape());}
+    static ListResult globalPartial(String source,String html,java.time.Instant serverDate,Shape shape){
         if(courseIdentity(source)==null||html==null||html.length()>MAX_HTML)return null;
         Element root=tree(html);if(root==null)return null;
         Map<String,Row> accepted=new LinkedHashMap<>();Set<String> duplicates=new HashSet<>();
         for(Element li:root.find(e->"li".equals(e.name)&&!e.visuallyHidden()&&e.closed&&!e.ambiguous)){
-            GlobalIdentity identity=globalIdentity(source,li.a.get("data"));
+            shape.rows++;GlobalIdentity identity=globalIdentity(source,li.a.get("data"),shape);
             if(identity==null){List<Element> links=li.find(e->"a".equals(e.name)&&globalIdentity(source,e.a.get("href"))!=null);
                 if(links.size()==1)identity=globalIdentity(source,links.get(0).a.get("href"));}
             if(identity==null||!identity.strong)continue;
-            String title=firstText(li,"overHidden2","title","item-title"),status=firstText(li,"status","state");
+            String title=globalTitle(li),status=firstText(li,"status","state");
             List<Element> options=li.find(e->"option".equals(e.a.get("role")));
             if(options.size()==1){
                 Element option=options.get(0);List<Element> titles=option.find(e->"p".equals(e.name)&&e.parent==option&&!e.visuallyHidden());
@@ -584,8 +649,8 @@ final class CxDirectWorkList {
                 if(title!=null&&!title.isBlank()&&!normalize(title).equals(normalize(t))||status!=null&&!status.isBlank()&&!normalize(status).equals(normalize(st))){conflict=true;break;}
                 if(title==null||title.isBlank())title=t;if(status==null||status.isBlank())status=st;
             }
-            if(conflict||title==null||title.isBlank()||title.length()>500||title.endsWith("...")||title.endsWith("…")||status==null||!statusLabel(status))continue;
-            CxDirectWorkDeadline.Value due=deadline(li,serverDate);
+            if(conflict||title==null||title.isBlank()||title.length()>500||title.endsWith("...")||title.endsWith("…")||status==null||!statusLabel(status)){shape.reject("partial-title-status");continue;}
+            CxDirectWorkDeadline.Value due=deadline(li,serverDate,shape);
             Row row=new Row(identity.work,title,status,due.date(),due.estimated());
             if(accepted.putIfAbsent(identity.work,row)!=null)duplicates.add(identity.work);
         }

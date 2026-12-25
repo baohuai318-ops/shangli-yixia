@@ -17,7 +17,8 @@ final class SyncState {
     }
 
     record Item(String id, String course, String title, Instant deadline, String originalStatus,
-                Submission submission, String officialUrl, boolean notice, String term, String detailUrl, boolean deadlineEstimated, boolean deadlineRetained) {
+                Submission submission, String officialUrl, boolean notice, String term, String detailUrl, boolean deadlineEstimated, boolean deadlineRetained, boolean readOnly) {
+        Item(String id,String course,String title,Instant deadline,String originalStatus,Submission submission,String officialUrl,boolean notice,String term,String detailUrl,boolean deadlineEstimated,boolean deadlineRetained){this(id,course,title,deadline,originalStatus,submission,officialUrl,notice,term,detailUrl,deadlineEstimated,deadlineRetained,false);}
         Item(String id,String course,String title,Instant deadline,String originalStatus,Submission submission,String officialUrl,boolean notice,String term,String detailUrl){this(id,course,title,deadline,originalStatus,submission,officialUrl,notice,term,detailUrl,false,false);}
         Item(String id,String course,String title,Instant deadline,String originalStatus,Submission submission,String officialUrl,boolean notice,String term){
             this(id,course,title,deadline,originalStatus,submission,officialUrl,notice,term,"");
@@ -102,7 +103,7 @@ final class SyncState {
         Map<String,Item> old=new HashMap<>();for(Item i:previous)old.put(i.id(),i);ArrayList<Item> merged=new ArrayList<>();
         for(Item now:current){Item before=old.get(now.id());if(before==null||now.notice()||before.notice()||!now.course().equals(before.course())||!now.title().equals(before.title())||!Objects.equals(now.term(),before.term())||before.deadline()==null){merged.add(now);continue;}
             boolean retain=now.deadline()==null;boolean sameEstimate=now.deadlineEstimated()&&!before.deadlineEstimated()&&!before.deadlineRetained()&&now.deadline()!=null&&Math.abs(java.time.Duration.between(now.deadline(),before.deadline()).toSeconds())<=120;
-            if(retain||sameEstimate)merged.add(new Item(now.id(),now.course(),now.title(),before.deadline(),now.originalStatus(),now.submission(),now.officialUrl(),now.notice(),now.term(),(now.detailUrl()==null||now.detailUrl().isBlank())?before.detailUrl():now.detailUrl(),before.deadlineEstimated(),retain));else merged.add(now);
+            if(retain||sameEstimate)merged.add(new Item(now.id(),now.course(),now.title(),before.deadline(),now.originalStatus(),now.submission(),now.officialUrl(),now.notice(),now.term(),(now.detailUrl()==null||now.detailUrl().isBlank())?before.detailUrl():now.detailUrl(),before.deadlineEstimated(),retain,now.readOnly()));else merged.add(now);
         }return merged;
     }
     void mergeNotices(Source source,String category,List<Item> observed,boolean complete){
@@ -115,7 +116,7 @@ final class SyncState {
         Snapshot previous=get(source);ArrayList<Item> rows=new ArrayList<>();boolean changed=false;
         for(Item item:previous.items()){
             if(!item.notice()&&item.id().equals(identity)){
-                rows.add(new Item(item.id(),item.course(),item.title(),item.deadline(),original,status,item.officialUrl(),false,item.term(),item.detailUrl(),item.deadlineEstimated(),item.deadlineRetained()));changed=true;
+                rows.add(new Item(item.id(),item.course(),item.title(),item.deadline(),original,status,item.officialUrl(),false,item.term(),item.detailUrl(),item.deadlineEstimated(),item.deadlineRetained(),item.readOnly()));changed=true;
             }else rows.add(item);
         }
         if(changed)snapshots.put(source,new Snapshot(rows,previous.outcome(),previous.lastComplete(),previous.detail()));

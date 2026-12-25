@@ -63,6 +63,9 @@ public class SyncStateTest {
         check(SyncState.preserveDeadline(List.of(exact),List.of(changed)).get(0).deadlineEstimated(),"changed estimated dates remain labeled");
         Item other=new Item(exact.id(),exact.course(),exact.title(),null,"未交",Submission.NOT_SUBMITTED,exact.officialUrl(),false,"2025-2026-1","",false,false);
         check(SyncState.preserveDeadline(List.of(exact),List.of(other)).get(0).deadline()==null,"no cross-term deadline reuse");
+        Item partial=new Item(exact.id(),exact.course(),exact.title(),null,"未交",Submission.NOT_SUBMITTED,exact.officialUrl(),false,exact.term(),"",false,false,true);
+        check(SyncState.preserveDeadline(List.of(exact),List.of(partial)).get(0).readOnly(),"global-only update stays read-only even when date retained");
+        check(!SyncState.preserveDeadline(List.of(partial),List.of(exact)).get(0).readOnly(),"complete official course list restores detail eligibility");
         System.out.println("SyncState: all scenarios passed");
     }
 

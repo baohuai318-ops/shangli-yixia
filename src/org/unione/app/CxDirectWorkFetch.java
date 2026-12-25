@@ -35,6 +35,7 @@ final class CxDirectWorkFetch {
             if(r!=null&&shapes.length()<1600)shapes.append(route).append(":").append(phase).append(":http=").append(r.status>=100&&r.status<=599?r.status:0)
                 .append(":type=").append(r.contentCategory).append(":dateHeader=").append(r.dateHeader).append(":dateVerified=").append(r.serverDate!=null).append(";");
         }
+        synchronized void redirectShape(String source,String target){if(shapes.length()<1600)shapes.append("redirect{").append(CxDirectWorkList.courseRedirectShape(source,target)).append("};");}
         synchronized void shape(String phase,CxDirectWorkList.Shape shape){if(shapes.length()<1600)shapes.append(phase).append("{").append(shape.summary()).append("};");}
         /** These are fixed enum-like categories and a count, never data/URLs/cookies. */
         synchronized String summary(){return "nativeStage="+stage+" variant="+route+" requests="+requests+" stages="+history+" shapes="+shapes;}
@@ -90,7 +91,7 @@ final class CxDirectWorkFetch {
                     try{next=URI.create(course).resolve(first.location).toString();}catch(RuntimeException bad){trace.note(route,"redirect-blocked");continue;}
                     // Only one verified official course navigation. Exact destination
                     // cookies are read anew, including when official hosts differ.
-                    if(!CxDirectWorkList.courseReadRedirect(course,next)||!identity.equals(CxDirectWorkList.courseIdentity(next))){trace.note(route,"redirect-blocked");continue;}
+                    if(!CxDirectWorkList.courseReadRedirect(course,next)||!identity.equals(CxDirectWorkList.courseIdentity(next))){trace.redirectShape(course,next);trace.note(route,"redirect-blocked");continue;}
                     course=next;
                     try{first=request(course,deadline,cookies,userAgent,null,trace,transport,route,"course");}
                     catch(InterruptedIOException timed){throw timed;}
@@ -112,7 +113,7 @@ final class CxDirectWorkFetch {
                 if("rate-limited".equals(trace.stage))return null;
             }
             Response global=readGlobal(deadline,cookies,userAgent,trace,transport);
-            if(global!=null){CxDirectWorkList.ListResult partial=CxDirectWorkList.globalPartial(source,global.html,global.serverDate);trace.note("global",partial==null?"no-current-work":"verified-partial");return partial;}
+            if(global!=null){CxDirectWorkList.Shape shape=new CxDirectWorkList.Shape();CxDirectWorkList.ListResult partial=CxDirectWorkList.globalPartial(source,global.html,global.serverDate,shape);trace.shape("global-partial",shape);trace.note("global",partial==null?"no-current-work":"verified-partial");if(partial!=null)checkpoint.accept(partial);return partial;}
             return null;
         }catch(InterruptedIOException timed){trace.note(trace.route,"deadline");throw timed;}
     }

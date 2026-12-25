@@ -410,16 +410,16 @@ public class PlatformActivity extends Activity {
             for(var future:nativeCalls)future.cancel(true);nativeCalls.clear();
             if(!cxUnchanged(scope,jar,p.url(),baseline)){abortChangedSession("学习通会话已改变");return;}
             boolean accepted=false;
-            if(result[0]!=null&&!result[0].partial())try{
-                JSONArray rows=new JSONArray();for(CxDirectWorkList.Row row:result[0].rows())rows.put(new JSONObject().put("id",row.id()).put("title",row.title()).put("status",row.status()).put("date",row.date()).put("deadlineEstimated",row.deadlineEstimated()));
-                consume(new Page("cxWork",p.url(),p.id(),p.course(),p.url()),new JSONObject().put("rows",rows).put("partial",false));
-                workRoster.put(new JSONObject().put("id",p.id()).put("course",p.course()).put("url",p.url()));finishedPages++;accepted=true;
+            if(result[0]!=null&&(!result[0].partial()||result[0].rows().size()>0))try{
+                JSONArray rows=new JSONArray();for(CxDirectWorkList.Row row:result[0].rows())rows.put(new JSONObject().put("id",row.id()).put("title",row.title()).put("status",row.status()).put("date",row.date()).put("deadlineEstimated",row.deadlineEstimated()).put("readOnly",result[0].partial()));
+                consume(new Page("cxWork",p.url(),p.id(),p.course(),p.url()),new JSONObject().put("rows",rows).put("partial",result[0].partial()));
+                recordCxCourse(p.id(),p.course(),p.url());finishedPages++;accepted=true;
             }catch(JSONException|IllegalArgumentException ignored){}
             if(!accepted)pages.addFirst(p);
             android.util.Log.i("UniOnePerf","cx-initial native elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms fallback="+(!accepted));next();
         };
         nativeCalls.add(SchoolDirectHomework.run(()->{
-            CxDirectWorkList.ListResult observed=null;try{observed=CxDirectWorkFetch.fetch(p.url(),deadline,url->cxCookie(scope,jar,p.url(),baseline,url),ua);}catch(Exception ignored){}
+            CxDirectWorkList.ListResult observed=null;CxDirectWorkFetch.Trace trace=new CxDirectWorkFetch.Trace();try{observed=CxDirectWorkFetch.fetch(p.url(),deadline,url->cxCookie(scope,jar,p.url(),baseline,url),ua,trace);}catch(Exception ignored){}android.util.Log.i("UniOnePerf","cx-initial shape="+trace.summary());
             CxDirectWorkList.ListResult capture=observed;handler.post(()->{if(ended[0]||generation!=token)return;result[0]=capture;finish.run();});
         }));handler.postDelayed(finish,6100);return true;
     }
@@ -523,7 +523,7 @@ public class PlatformActivity extends Activity {
                 if (noticeUrl.isEmpty()) missing.add(page.course() + "（通知）");
                 else pages.addFirst(new Page("cxNotices", noticeUrl, page.id(), page.course(), web.getUrl()));
             }
-            case "cxWorkFrame" -> {String canonical=web.getUrl();workRoster.put(new JSONObject().put("id",page.id()).put("course",page.course()).put("url",canonical));pages.addFirst(new Page("cxWork", result.getString("url"),page.id(),page.course(),canonical));}
+            case "cxWorkFrame" -> {String canonical=web.getUrl();if(!Objects.equals(CxDirectWorkList.courseIdentity(page.url()),CxDirectWorkList.courseIdentity(canonical)))canonical=page.url();recordCxCourse(page.id(),page.course(),canonical);pages.addFirst(new Page("cxWork", result.getString("url"),page.id(),page.course(),canonical));}
             case "schoolCourses", "cxCourses" -> {
                 JSONArray courses = result.getJSONArray("rows");
 
@@ -579,7 +579,7 @@ public class PlatformActivity extends Activity {
                 getIntent().getStringArrayListExtra("accepted"),getIntent().getStringArrayListExtra("ignored"),cxListComplete);
         for(CxCandidate c:cxCandidates.values()){
             CourseTermMatcher.Decision decision=decisions.get(c.id());
-            if(CourseTermMatcher.sync(decision))pages.add(new Page("cxWorkFrame",c.url(),c.id(),c.title(),c.url()));
+            if(CourseTermMatcher.sync(decision)){try{recordCxCourse(c.id(),c.title(),c.url());pages.add(new Page("cxWorkFrame",c.url(),c.id(),c.title(),c.url()));}catch(Exception invalid){missing.add("部分学习通课程来源未验证");}}
             else if(decision==CourseTermMatcher.Decision.AMBIGUOUS)missing.add(c.title()+"（同名课程，无法确认学期）");
             else if(decision==CourseTermMatcher.Decision.INCOMPLETE_ROSTER)missing.add(c.title()+"（课程列表不完整，暂不推定学期）");
             else if(decision==CourseTermMatcher.Decision.NEED_REGISTRAR)missing.add("请先同步本学期教务课表，再自动匹配学习通课程");
@@ -606,6 +606,12 @@ public class PlatformActivity extends Activity {
         next();
     }
 
+    private void recordCxCourse(String id,String name,String url)throws JSONException{
+        var identity=CxDirectWorkList.courseIdentity(url);if(identity==null||!CxWorkRefreshService.validAuthorizedOrigin(Uri.parse(url))||id==null||id.isBlank())throw new IllegalArgumentException("course identity");
+        JSONObject row=new JSONObject().put("id",id).put("course",name).put("url",url);
+        for(int i=0;i<workRoster.length();i++){JSONObject previous=workRoster.optJSONObject(i);if(previous!=null&&id.equals(previous.optString("id"))){if(!identity.equals(CxDirectWorkList.courseIdentity(previous.optString("url"))))throw new IllegalArgumentException("course identity changed");workRoster.put(i,row);return;}}
+        workRoster.put(row);
+    }
     private final JSONArray workRoster=new JSONArray();
     private boolean writing;
     private boolean workOnly(){return getIntent().getBooleanExtra("workOnly",false);}

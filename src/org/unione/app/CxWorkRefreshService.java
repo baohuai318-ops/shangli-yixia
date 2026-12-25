@@ -207,7 +207,7 @@ public final class CxWorkRefreshService extends Service {
         try{
             JSONArray rows=new JSONArray();
             for(CxDirectWorkList.Row row:result.rows())rows.put(new JSONObject().put("id",row.id())
-                    .put("title",row.title()).put("status",row.status()).put("date",row.date()).put("deadlineEstimated",row.deadlineEstimated()));
+                    .put("title",row.title()).put("status",row.status()).put("date",row.date()).put("deadlineEstimated",row.deadlineEstimated()).put("readOnly",result.partial()));
             job.nativeResult=true;job.directMs=android.os.SystemClock.elapsedRealtime()-job.startedMs;
             finishJob(job,result.partial()?"PARTIAL":"COMPLETE",rows,!result.partial()&&result.explicitEmpty(),result.partial()?"仅确认了部分当前课程作业，保留其他缓存。":"");
             return true;

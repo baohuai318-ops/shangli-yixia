@@ -46,4 +46,4 @@
 
 感谢 [BigSilverFish/usst-jwgl-client](https://github.com/BigSilverFish/usst-jwgl-client)（GPL-3.0；参考提交 `0eba3fa0d5c3edd1e2f7fc7250bdc97a18f5f79e`）。上理一下借鉴其本机直连、会话隔离、作业读取及提交确认、课堂签到状态核对等实现思路与公开字段。适配代码与既有原生界面仍按 GPL-3.0 发布。本开发分支新增的签到状态查询及提醒不代签，不复用设备标识规避逻辑；原生扫码、数字口令、雷达签到提交尚未接入，暂未取得可验证的应用内提交授权。详见 [签到开发记录](Attendance-INTEGRATION.md)。
 
-0.7.0-beta11 是本地验收候选，不是当前公开 release。上方下载链接仍指向公开稳定版本；候选新版仅供开发测试。新增的原生请求、签到状态、学习通附件和教务解析测试可使用 `test-native.ps1 -Sdk <SDK目录> -JsonTestJar <org.json:json:20240303 测试 jar> -Output <测试输出目录>` 执行（该 jar 仅用于 JVM 测试，不进入 APK）。
+0.7.0-beta17 是本地验收候选，不是当前公开 release。上方下载链接仍指向公开稳定版本；候选新版仅供开发测试。新增的原生请求、签到状态、学习通附件和教务解析测试可使用 `test-native.ps1 -Sdk <SDK目录> -JsonTestJar <org.json:json:20240303 测试 jar> -Output <测试输出目录>` 执行（该 jar 仅用于 JVM 测试，不进入 APK）。
