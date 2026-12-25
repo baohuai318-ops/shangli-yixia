@@ -187,7 +187,7 @@ final class CxDirectWorkFetch {
     private static int remaining(long deadline)throws InterruptedIOException{
         long ms=(deadline-System.nanoTime())/1_000_000L;
         if(ms<1||Thread.currentThread().isInterrupted())throw new InterruptedIOException("native read deadline");
-        return (int)Math.min(ms,2000);
+        return (int)Math.min(ms,3000);
     }
     private static String validCookie(String cookie){
         return cookie==null||cookie.isBlank()||cookie.length()>16384||cookie.contains("\r")||cookie.contains("\n")?null:cookie;
@@ -264,7 +264,7 @@ final class CxDirectWorkFetch {
             try(InputStream in=c.getInputStream();ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
                 byte[] buffer=new byte[8192];int n;
                 while(true){
-                    remaining(deadline); // read timeout was bounded before connecting
+                    c.setReadTimeout(CxDirectWorkList.GLOBAL_WORK.equals(url)?Math.min(remaining(deadline),1000):remaining(deadline)); // retain overall deadline for every chunk
                     n=in.read(buffer);if(n<0)break;if(bytes.size()+n>CxDirectWorkList.MAX_HTML)return null;
                     bytes.write(buffer,0,n);
                 }
