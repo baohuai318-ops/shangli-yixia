@@ -1,0 +1,20 @@
+<resources>
+<color name="paper">#151B23</color>
+<color name="surface">#202A35</color>
+<color name="rule">#364453</color>
+<color name="ink">#EFF4F8</color>
+<color name="muted">#B6C3D0</color>
+<color name="accent">#FFB7C5</color>
+<color name="secondary">#75E2C9</color>
+<color name="tint">#4F2939</color>
+<color name="mint">#193F3D</color>
+<color name="grade_blue">#AEC4FF</color><color name="grade_tint">#26395E</color><color name="warning">#FFACA5</color>
+<color name="on_primary">#381421</color><style name="AppTheme" parent="android:style/Theme.Material.NoActionBar"><item name="android:fontFamily">sans</item>
+<item name="android:colorAccent">@color/accent</item>
+<item name="android:windowLightStatusBar">false</item>
+<item name="android:windowLightNavigationBar">false</item>
+<item name="android:statusBarColor">@android:color/transparent</item>
+<item name="android:navigationBarColor">@android:color/transparent</item>
+<item name="android:windowBackground">@color/paper</item>
+<item name="android:colorBackground">@color/paper</item></style>
+</resources>

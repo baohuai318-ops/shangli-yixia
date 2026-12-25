@@ -1,0 +1,22 @@
+{
+  "revision": 1,
+  "expires": 1829745127,
+  "announcement": {
+    "id": "release-068",
+    "title": "欢迎使用上理一下",
+    "content": "上理一下是免费、开源的非官方安卓校园助手。个人校园数据在本机处理。",
+    "popup": false
+  },
+  "featureFlags": {
+    "registrar": true,
+    "USST": true,
+    "CHAOXING": true
+  },
+  "latestVersion": {
+    "code": 14,
+    "name": "0.6.8",
+    "url": "",
+    "sha256": ""
+  },
+  "selectors": {}
+}

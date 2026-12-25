@@ -1,0 +1,69 @@
+param(
+    [Parameter(Mandatory=$true)][string]$Sdk,
+    [switch]$Release,
+    [string]$BuildTools = '35.0.0',
+    [string]$Output = (Join-Path $PSScriptRoot 'build')
+)
+$ErrorActionPreference = 'Stop'
+function Run([string]$program, [string[]]$arguments) {
+    & $program @arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "$program exited with code $LASTEXITCODE"
+    }
+}
+$java = (Get-Command javac).Source
+$javaBin = Split-Path $java
+$env:JAVA_HOME = Split-Path $javaBin
+$Sdk = (Resolve-Path $Sdk).Path
+$tools = Join-Path $Sdk "build-tools/$BuildTools"
+$android = Join-Path $Sdk 'platforms/android-35/android.jar'
+$intermediate = Join-Path $Output ("intermediates-"+[guid]::NewGuid().ToString("N"))
+$classes = Join-Path $intermediate classes
+$dex = Join-Path $intermediate dex
+$tests = Join-Path $intermediate tests
+New-Item -ItemType Directory -Force $classes,$dex,$tests | Out-Null
+$Output = (Resolve-Path $Output).Path
+Run (Join-Path $tools 'aapt2.exe') @('compile','--dir',"$PSScriptRoot/res",'-o',"$Output/resources.zip")
+Run (Join-Path $tools 'aapt2.exe') @('link','--java',"$Output/generated",'-I',$android,'--manifest',"$PSScriptRoot/AndroidManifest.xml",'-o',"$Output/staging.apk","$Output/resources.zip")
+$sources = @("$Output/generated/org/unione/app/R.java") + @(Get-ChildItem "$PSScriptRoot/src" -Recurse -Filter *.java | ForEach-Object FullName)
+Run $java (@('--release','17','-encoding','UTF-8','-cp',$android,'-d',$classes) + $sources)
+$compiledJar = Join-Path $intermediate "classes.jar"
+Run (Join-Path $javaBin 'jar.exe') @('cf',$compiledJar,'-C',$classes,'.')
+Run (Join-Path $tools 'd8.bat') @('--lib',$android,'--min-api','28','--output',$dex,$compiledJar)
+Run (Join-Path $javaBin 'jar.exe') @('uf',"$Output/staging.apk",'-C',$dex,'classes.dex')
+Run (Join-Path $tools 'zipalign.exe') @('-f','4',"$Output/staging.apk","$Output/aligned.apk")
+if ($Release) {
+    if (!$env:UNIONE_KEYSTORE -or !$env:UNIONE_PASS) {throw 'Missing release signing credentials'}
+    Run (Join-Path $tools 'apksigner.bat') @('sign','--ks',$env:UNIONE_KEYSTORE,'--ks-pass','env:UNIONE_PASS','--out',"$Output/UniOne-release.apk","$Output/aligned.apk")
+    Run (Join-Path $tools 'apksigner.bat') @('verify','--verbose',"$Output/UniOne-release.apk")
+} else {
+if (!(Test-Path "$Output/debug.jks")) {
+    Run (Join-Path $javaBin 'keytool.exe') @('-genkeypair','-keystore',"$Output/debug.jks",'-storepass','android','-keypass','android','-alias','androiddebugkey','-dname','CN=Android Debug','-keyalg','RSA','-keysize','2048','-validity','3650')
+}
+Run (Join-Path $tools 'apksigner.bat') @('sign','--ks',"$Output/debug.jks",'--ks-pass','pass:android','--out',"$Output/UniOne-debug.apk","$Output/aligned.apk")
+Run (Join-Path $tools 'apksigner.bat') @('verify','--verbose',"$Output/UniOne-debug.apk")
+}
+Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/SyncState.java","$PSScriptRoot/test/org/unione/app/SyncStateTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.SyncStateTest')
+Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/AcademicTerm.java","$PSScriptRoot/src/org/unione/app/ExamTime.java","$PSScriptRoot/test/org/unione/app/AcademicTermTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.AcademicTermTest')
+
+
+Run $java @('--release','17','-encoding','UTF-8','-cp',$tests,'-d',$tests,"$PSScriptRoot/src/org/unione/app/Agenda.java","$PSScriptRoot/test/org/unione/app/AgendaTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-ea','-cp',$tests,'org.unione.app.AgendaTest')
+
+Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/GradeMath.java","$PSScriptRoot/test/org/unione/app/GradeMathTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.GradeMathTest')
+
+Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/Policy.java","$PSScriptRoot/test/org/unione/app/PolicyTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.PolicyTest')
+
+Run $java @('--release','17','-encoding','UTF-8','-cp',$tests,'-d',$tests,"$PSScriptRoot/src/org/unione/app/ForecastPolicy.java","$PSScriptRoot/src/org/unione/app/HomeGreeting.java","$PSScriptRoot/test/org/unione/app/LatestRequirementsTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.LatestRequirementsTest')
+Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/UpdatePolicy.java","$PSScriptRoot/test/org/unione/app/UpdatePolicyTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.UpdatePolicyTest')
+Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/WordPreview.java","$PSScriptRoot/test/org/unione/app/WordPreviewTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.WordPreviewTest')
+
+Run $java @('--release','17','-encoding','UTF-8','-cp',$tests,'-d',$tests,"$PSScriptRoot/src/org/unione/app/CourseTermMatcher.java","$PSScriptRoot/test/org/unione/app/CourseTermMatcherTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.CourseTermMatcherTest')

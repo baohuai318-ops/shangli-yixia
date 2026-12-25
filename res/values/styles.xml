@@ -1,0 +1,37 @@
+<resources>
+<color name="paper">#F5F7FA</color>
+<color name="surface">#FFFFFF</color>
+<color name="rule">#E3E8EF</color>
+<color name="ink">#26323D</color>
+<color name="muted">#62717E</color>
+<color name="accent">#A8334D</color>
+<color name="secondary">#007567</color>
+<color name="tint">#FBE5E9</color>
+<color name="mint">#DDF6EF</color>
+<color name="grade_blue">#3154CE</color><color name="grade_tint">#E6EDFF</color><color name="warning">#AD3532</color>
+<color name="on_primary">#FFFFFF</color><style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar"><item name="android:fontFamily">sans</item>
+<item name="android:colorAccent">@color/accent</item>
+<item name="android:windowLightStatusBar">true</item>
+<item name="android:windowLightNavigationBar">true</item>
+<item name="android:statusBarColor">@android:color/transparent</item>
+<item name="android:navigationBarColor">@android:color/transparent</item>
+<item name="android:windowBackground">@color/paper</item>
+<item name="android:colorBackground">@color/paper</item></style>
+<dimen name="gap_4">4dp</dimen>
+<dimen name="gap_8">8dp</dimen>
+<dimen name="gap_12">12dp</dimen>
+<dimen name="gap_16">16dp</dimen>
+<dimen name="gap_20">20dp</dimen>
+<dimen name="card_radius">24dp</dimen>
+<dimen name="button_radius">20dp</dimen>
+<dimen name="type_10">10sp</dimen>
+<dimen name="type_12">12sp</dimen>
+<dimen name="type_14">14sp</dimen>
+<dimen name="type_16">16sp</dimen>
+<dimen name="type_18">18sp</dimen>
+<dimen name="type_20">20sp</dimen>
+<dimen name="type_24">24sp</dimen>
+<dimen name="type_28">28sp</dimen>
+<dimen name="type_32">32sp</dimen>
+<dimen name="type_36">36sp</dimen>
+</resources>

@@ -1,0 +1,51 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.unione.app" android:versionCode="14" android:versionName="0.6.8">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <queries><package android:name="com.tencent.mm"/><package android:name="com.eg.android.AlipayGphone"/></queries>
+    <application android:label="上理一下" android:icon="@drawable/ic_launcher" android:theme="@style/AppTheme"
+        android:allowBackup="false" android:usesCleartextTraffic="false" android:supportsRtl="true">
+        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".PlatformActivity$School" android:process=":school" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".PlatformActivity$Chaoxing" android:process=":chaoxing" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".RegistrarActivity" android:process=":school" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".CampusServicesActivity" android:process=":school" android:exported="false"/>
+        <activity android:name=".ClassroomLibraryActivity" android:process=":school" android:exported="false"/>
+        <activity android:name=".RankActivity" android:process=":school" android:exported="false"/>
+        <activity android:name=".CampusAnnouncementActivity" android:exported="false"/>
+        <activity android:name=".TaskStatusActivity" android:process=":school" android:exported="false"/>
+        <activity android:name=".SchoolSubmitActivity" android:process=":school" android:exported="false"/>
+        <activity android:name=".TaskAttachmentActivity" android:process=":school" android:exported="false"/>
+        <activity android:name=".TaskReadActivity$School" android:process=":school" android:exported="false"/>
+        <activity android:name=".TaskReadActivity$Chaoxing" android:process=":chaoxing" android:exported="false"/>
+        <activity android:name=".AssignmentActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/> 
+        <activity android:name=".DetailActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <service android:name=".TaskBackgroundJob$School" android:process=":school" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <service android:name=".TaskBackgroundJob$Chaoxing" android:process=":chaoxing" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <service android:name=".GradeWatchJob" android:process=":school" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <service android:name=".LifeNoticeJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <receiver android:name=".GradeWatchJob$Deliver" android:exported="false"/>
+        <receiver android:name=".TaskBackgroundJob$Deliver" android:exported="false"/>
+        <service android:name=".SchoolWorkRefreshService" android:process=":school" android:exported="false"/>
+        <service android:name=".CxWorkRefreshService" android:process=":chaoxing" android:exported="false"/>
+        <service android:name=".SchoolHomeworkDetailService" android:process=":school" android:exported="false"/>
+        <service android:name=".TaskStatusService" android:process=":school" android:exported="false"/>
+        <service android:name=".CardRefreshService" android:process=":school" android:exported="false"/>
+        <service android:name=".CardSpendingService" android:process=":school" android:exported="false"/>
+        <service android:name=".DormRefreshService" android:process=":school" android:exported="false"/>
+        <provider android:name=".UpdateProvider" android:authorities="org.unione.app.updates" android:exported="false" android:grantUriPermissions="true"/>
+        <receiver android:name=".Reminders" android:exported="false"/>
+    </application>
+</manifest>
+
+
+
+

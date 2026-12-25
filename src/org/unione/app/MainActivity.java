@@ -1,0 +1,1437 @@
+package org.unione.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.widget.Switch;
+import android.widget.ImageView;
+import android.widget.FrameLayout;
+import java.time.*;
+import org.json.*;
+import android.widget.EditText;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import static org.unione.app.SyncState.*;
+
+import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+public class MainActivity extends Activity {
+    private int PAPER,INK,MUTED,ACCENT,RULE;
+    private static final String[] LABELS = {"首页","课程","生活","学习","我的"};
+
+
+    private int selected;
+    private boolean showNotices;
+    private boolean showPastDue;
+    private LinearLayout body;
+    private LocalData data;private long cardRefreshRequested;private boolean cardUpdating,cardFailed;private TextView cardAmountView,cardUpdatedView;
+    private long spendingRequested;private boolean spendingUpdating,spendingFailed;private TextView spendingSummaryView,spendingUpdatedView;
+    private long dormRequested;private boolean dormUpdating,dormFailed;private TextView dormLightingTitle,dormLightingView,dormAirView,dormStampView;private LinearLayout dormLightingGroup,dormAirGroup;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ArrayDeque<Source> refreshQueue = new ArrayDeque<>();
+    private boolean workOnlyQueue;
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+            .withZone(ZoneId.of("Asia/Shanghai"));
+    private final Runnable periodic=this::autoQuickTick;
+    private void autoQuickTick(){
+        if(resumed&&data!=null&&refreshQueue.isEmpty()&&!quickRefreshing)autoQuickRefresh();handler.postDelayed(this::askAssignmentNotifications,1200);
+        scheduleRefresh();
+    }
+
+    @Override public void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        PAPER=getColor(R.color.paper); INK=getColor(R.color.ink); MUTED=getColor(R.color.muted); ACCENT=getColor(R.color.accent); RULE=getColor(R.color.rule);
+        palette=new int[]{getColor(R.color.course_blue),getColor(R.color.course_green),getColor(R.color.course_violet),getColor(R.color.course_gold),getColor(R.color.course_aqua),getColor(R.color.course_peach),getColor(R.color.course_rose),getColor(R.color.course_lime),getColor(R.color.course_periwinkle),getColor(R.color.course_cyan)};
+        selected = saved == null ? 0 : saved.getInt("page");
+        showNotices = saved != null && saved.getBoolean("notices");
+        showPastDue = saved != null && saved.getBoolean("pastDue");
+        if(saved!=null){quickSuspended=saved.getBoolean("account-transition");sub=saved.getInt("part");day=saved.getInt("day",day);if(saved.containsKey("focus"))focus=LocalDate.ofEpochDay(saved.getLong("focus"));}
+        firstReveal=saved==null;
+        Chrome.install(this,brandSplash());
+        Repository.read(this,d->{},()->{
+            show();
+            if(saved==null)Operations.foreground(this);
+            if(saved==null&&!data.settings.getBoolean("campus-connected",false))campusLogin(true);else {refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();scheduleRefresh();handler.postDelayed(this::askAssignmentNotifications,1200);}
+        });
+    }
+    private boolean firstReveal;private long lastForegroundReload;
+    private FrameLayout brandSplash(){
+        FrameLayout splash=new FrameLayout(this);splash.setBackgroundColor(PAPER);
+        LinearLayout center=column();center.setGravity(Gravity.CENTER);center.setPadding(dp(30),dp(30),dp(30),dp(30));
+        ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.ic_launcher);center.addView(icon,new LinearLayout.LayoutParams(dp(82),dp(82)));
+        TextView brand=label("上理一下",32,INK,true);brand.setGravity(Gravity.CENTER);brand.setPadding(0,dp(18),0,dp(7));center.addView(brand);
+        TextView small=label("你的校园日常",14,MUTED,false);small.setGravity(Gravity.CENTER);center.addView(small);
+        splash.addView(center,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER));return splash;
+    }
+
+    private void campusLogin(boolean startup) {
+        if(!Operations.enabled("registrar")){Operations.message(this,"教务系统维护中");return;}
+        suspendQuickRefresh();startActivityForResult(new Intent(this, RegistrarActivity.class).putExtra("rules",Operations.rules()).putExtra("startup", startup), 30);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        out.putInt("page", selected); out.putInt("part",sub); out.putInt("day",day); if(focus!=null)out.putLong("focus",focus.toEpochDay());
+        out.putBoolean("notices", showNotices);
+        out.putBoolean("pastDue", showPastDue);out.putBoolean("account-transition",quickSuspended);
+        super.onSaveInstanceState(out);
+    }
+
+    @Override public void onBackPressed() {
+        if(data==null){finish();return;}
+        if (sub!=0) {sub=0;show();} else if (selected == 0 && showPastDue) togglePastDue();
+        else if (selected == 0) super.onBackPressed();
+        else select(0);
+    }
+
+    private void select(int index) {
+        projecting=false;sub=0; showPastDue=false;
+        selected = index;
+        show();
+    }
+
+    private void show() {
+        if(data==null)return;
+        android.widget.FrameLayout root=new android.widget.FrameLayout(this); root.setClipChildren(false);root.setClipToPadding(false);
+        root.setBackgroundColor(PAPER);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        root.addView(scroll,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        LinearLayout page = column();
+        page.setGravity(Gravity.CENTER_HORIZONTAL);
+        scroll.addView(page);
+        int screen = getResources().getDisplayMetrics().widthPixels;
+        body = column();
+        page.addView(body, new LinearLayout.LayoutParams(Math.min(screen, dp(620)), -1));
+        int gutter=selected==1?dp(4):screen<dp(360)?dp(12):dp(20); body.setPadding(gutter,dp(20),gutter,dp(105));
+
+        switch (selected) {
+            case 0 -> home();
+            case 1 -> courses();
+            case 2 -> life(); case 3 -> study(); case 4 -> profile();
+        }
+        android.widget.FrameLayout shell=new android.widget.FrameLayout(this);
+        shell.setClipChildren(false);
+        boolean night=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        GradientDrawable outline=new GradientDrawable();outline.setColor(0x01ffffff);outline.setCornerRadius(dp(32));
+        shell.setBackground(outline);shell.setElevation(dp(8));shell.setClipToOutline(true);
+        shell.addView(new GlassBackdrop(this,scroll,dp(32),false,night,PAPER),new android.widget.FrameLayout.LayoutParams(-1,-1));
+        android.widget.FrameLayout.LayoutParams navParams=new android.widget.FrameLayout.LayoutParams(-1,dp(68),Gravity.BOTTOM);
+        navParams.setMargins(dp(14),0,dp(14),dp(10));root.addView(shell,navParams);
+        View droplet=new GlassBackdrop(this,scroll,dp(28),true,night,PAPER);droplet.setElevation(dp(2));
+        android.widget.FrameLayout.LayoutParams dropParams=new android.widget.FrameLayout.LayoutParams(0,dp(58),Gravity.CENTER_VERTICAL);
+        shell.addView(droplet,dropParams);
+        LinearLayout navigation = new LinearLayout(this);
+        navigation.setGravity(Gravity.CENTER);navigation.setElevation(dp(3));shell.addView(navigation,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        final int targetIndex=selected;
+        final int previousIndex=navIndex<0?targetIndex:navIndex;navIndex=targetIndex;
+        shell.post(()->{
+            float cell=shell.getWidth()/(float)LABELS.length;
+            if(cell<=0)return;
+            dropParams.width=Math.max(1,Math.round(cell-dp(10)));dropParams.height=dp(56);dropParams.leftMargin=dp(5);
+            droplet.setLayoutParams(dropParams);
+            droplet.setTranslationX(previousIndex*cell);
+            if(previousIndex!=targetIndex&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+                android.animation.ValueAnimator motion=android.animation.ValueAnimator.ofFloat(0,1);
+                motion.setDuration(360);motion.setInterpolator(new android.view.animation.PathInterpolator(.18f,.8f,.24f,1f));
+                motion.addUpdateListener(a->{float t=(float)a.getAnimatedValue();droplet.setTranslationX((previousIndex+(targetIndex-previousIndex)*t)*cell);droplet.setScaleX(1f+.09f*(float)Math.sin(t*Math.PI));droplet.setScaleY(1f-.025f*(float)Math.sin(t*Math.PI));});
+                motion.start();
+            }else droplet.setTranslationX(targetIndex*cell);
+        });        for (int index = 0; index < LABELS.length; index++) {
+            final int destination = index;
+            boolean active = selected == index;
+            LinearLayout tab = column();
+            tab.setGravity(Gravity.CENTER);
+            tab.setPadding(0, dp(6), 0, dp(6));
+            tab.setMinimumHeight(dp(56));
+            tab.setSelected(active);
+            tab.setContentDescription(LABELS[index]);
+            tab.setFocusable(true);
+            tab.setBackground(ripple(Color.TRANSPARENT, dp(26)));
+            tab.setOnClickListener(view -> select(destination));
+            tab.addView(new Icon(index, active ? ACCENT : MUTED), new LinearLayout.LayoutParams(dp(22), dp(22)));
+            TextView label = label(LABELS[index], 12, active ? ACCENT : MUTED, active);
+            label.setGravity(Gravity.CENTER);
+            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            tab.addView(label, new LinearLayout.LayoutParams(-1, -2));
+            navigation.addView(tab, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        boolean entrance=firstReveal;firstReveal=false;
+        if(entrance&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+            int count=Math.min(body.getChildCount(),9);
+            for(int i=0;i<count;i++){
+                View v=body.getChildAt(i);if(v.getVisibility()!=View.VISIBLE)continue;
+                v.setAlpha(0);v.setTranslationY(dp(16));
+                v.animate().alpha(1).translationY(0).setStartDelay(Math.min(i*24,130)).setDuration(340)
+                 .setInterpolator(new android.view.animation.PathInterpolator(.18f,.75f,.25f,1f)).start();
+            }
+            shell.setAlpha(0);shell.setTranslationY(dp(10));shell.animate().alpha(1).translationY(0).setDuration(330).start();
+            FrameLayout overlay=brandSplash();root.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
+            overlay.setElevation(dp(32));overlay.animate().alpha(0f).setDuration(200).withEndAction(()->root.removeView(overlay)).start();
+        }
+        Chrome.install(this,root);
+        if(animated && android.animation.ValueAnimator.areAnimatorsEnabled()){
+            scroll.setAlpha(0.82f);scroll.setTranslationY(dp(3));
+            scroll.animate().alpha(1).translationY(0).setInterpolator(new android.view.animation.PathInterpolator(.2f,.75f,.25f,1f)).setDuration(245).start();
+        }
+        animated=true;
+        activeScroll=scroll;
+        lastMinute=System.currentTimeMillis()/60000;
+        addPress(root);
+
+    }
+
+    private int navIndex=-1;
+    private boolean animated;
+    private ScrollView activeScroll;
+    private long lastMinute;
+    private void addPress(View v){
+        if(v.isClickable()&&!(v instanceof Switch)&&!(v instanceof android.widget.SeekBar)&&!(v instanceof EditText)){
+            v.setOnTouchListener((target,event)->{
+                boolean down=event.getActionMasked()==0;
+                if((down||event.getActionMasked()==1||event.getActionMasked()==3)&&android.animation.ValueAnimator.areAnimatorsEnabled())
+                    target.animate().scaleX(down?.97f:1f).scaleY(down?.97f:1f).setDuration(down?75:140).start();
+                return false;
+            });
+        }
+        if(v instanceof android.view.ViewGroup g)for(int i=0;i<g.getChildCount();i++)addPress(g.getChildAt(i));
+    }
+    private final Runnable tick=new Runnable(){
+        public void run(){
+            if(resumed)Operations.foreground(MainActivity.this);
+            if(activeScroll!=null&&selected==0&&!showPastDue&&lastMinute!=System.currentTimeMillis()/60000){
+                int y=activeScroll.getScrollY();ScrollView page=activeScroll;
+                lastMinute=System.currentTimeMillis()/60000;body.removeAllViews();home();addPress(body);
+                page.post(()->page.scrollTo(0,y));
+            }
+            handler.postDelayed(this,60010-System.currentTimeMillis()%60000);
+        }
+    };
+    @Override protected void onResume() {
+        super.onResume(); resumed=true;if(data==null)return;tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();animated=false;show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
+        scheduleRefresh();
+    }
+
+    @Override protected void onPause() {
+        handler.removeCallbacks(periodic);
+        resumed=false;handler.removeCallbacks(tick); super.onPause();
+    }
+
+    private void refreshCardOnOpen(){
+        if(data==null||!resumed||cardUpdating||!data.settings.getBoolean("campus-connected",false))return;
+        long now=System.currentTimeMillis();if(now-cardRefreshRequested<45000)return;
+        cardRefreshRequested=now;cardUpdating=true;cardFailed=false;renderCardBalance();
+        android.os.ResultReceiver r=new android.os.ResultReceiver(handler){
+            @Override protected void onReceiveResult(int code,Bundle result){
+                cardUpdating=false;if(isDestroyed()||data==null||!data.settings.getBoolean("campus-connected",false))return;
+                String amount=result==null?"":result.getString("amount","");
+                if(code==1&&amount.matches("[0-9]{1,7}(?:[.][0-9]{1,2})?")){String prior=displayName();var editor=data.settings.edit().putString("campus-card-balance",amount).putLong("campus-card-time",result.getLong("time",System.currentTimeMillis()));String name=result.getString("studentName","");if(name.matches("[一-龥·]{2,8}"))editor.putString("campus-verified-name",name);editor.apply();if(selected==0&&!prior.equals(displayName()))show();}else cardFailed=true;
+                renderCardBalance();
+            }
+        };
+        try{startService(new Intent(this,CardRefreshService.class).putExtra("receiver",r));}catch(Exception e){cardUpdating=false;cardFailed=true;renderCardBalance();}
+        handler.postDelayed(()->{if(cardUpdating&&System.currentTimeMillis()-cardRefreshRequested>=44000){cardUpdating=false;cardFailed=true;renderCardBalance();}},50000);
+    }
+    private void renderCardBalance(){
+        if(cardAmountView==null||cardUpdatedView==null||data==null)return;
+        String card=data.settings.getString("campus-card-balance","");
+        cardAmountView.setText(card.isBlank()?"—":card+" 元");
+        long last=data.settings.getLong("campus-card-time",0);
+        String info=last>0?"更新时间 "+TIME.format(Instant.ofEpochMilli(last)):"尚未取得学校真实余额";
+        if(cardUpdating)info="正在自动刷新 · "+info;else if(cardFailed)info="本次未更新 · "+info;
+        cardUpdatedView.setText(info);
+    }
+    private JSONObject spendingSnapshot(){try{return new JSONObject(data.settings.getString("campus-spending","{}"));}catch(Exception e){return new JSONObject();}}
+    private void refreshSpending(){
+        if(data==null||!resumed||spendingUpdating||!data.settings.getBoolean("campus-connected",false))return;
+        long now=System.currentTimeMillis();if(now-spendingRequested<45000)return;
+        spendingRequested=now;spendingUpdating=true;spendingFailed=false;renderSpending();
+        android.os.ResultReceiver receiver=new android.os.ResultReceiver(handler){@Override protected void onReceiveResult(int code,Bundle result){
+            spendingUpdating=false;if(isDestroyed()||data==null||!data.settings.getBoolean("campus-connected",false))return;
+            if(code==1&&result!=null){try{JSONObject j=new JSONObject(result.getString("json","{}"));if(j.optLong("time")<=0||j.optJSONArray("rows")==null)throw new JSONException("incomplete");data.settings.edit().putString("campus-spending",j.toString()).apply();}catch(Exception e){spendingFailed=true;}}else spendingFailed=true;
+            renderSpending();
+        }};
+        try{startService(new Intent(this,CardSpendingService.class).putExtra("receiver",receiver));}catch(Exception e){spendingUpdating=false;spendingFailed=true;renderSpending();}
+        handler.postDelayed(()->{if(spendingUpdating&&System.currentTimeMillis()-spendingRequested>=45000){spendingUpdating=false;spendingFailed=true;renderSpending();}},50000);
+    }
+    private void renderSpending(){
+        if(spendingSummaryView==null||spendingUpdatedView==null||data==null)return;JSONObject s=spendingSnapshot();JSONArray rows=s.optJSONArray("rows");long time=s.optLong("time",0);
+        String total=s.optString("observedMonth","");
+        spendingSummaryView.setText(rows==null?"—":(s.optBoolean("monthComplete",false)?"本月消费 ":"本月近期消费小计 ")+(total.isBlank()?"查看明细":total+" 元"));
+        String info=time>0?"最近 "+s.optInt("rowsRead",0)+" 笔交易 · "+TIME.format(Instant.ofEpochMilli(time)):"尚未读取交易记录";
+        spendingUpdatedView.setText((spendingUpdating?"更新中 · ":spendingFailed?"本次未更新 · ":"")+info);
+    }
+    private void spendingDetails(){
+        JSONObject s=spendingSnapshot();JSONArray rows=s.optJSONArray("rows");List<String> items=new ArrayList<>();
+        if(rows==null){items.add("尚未读取交易记录");refreshSpending();}else{
+            items.add("最近 "+s.optInt("rowsRead",0)+" 笔交易中的成功校园卡消费\n更新时间 "+TIME.format(Instant.ofEpochMilli(s.optLong("time"))));
+            String today=s.optString("observedToday","");if(!today.isBlank())items.add("今日已读取消费 "+today+" 元\n非完整账单");
+            for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r!=null)items.add((r.optString("merchant").isBlank()?"校园卡消费":r.optString("merchant"))+"    −"+r.optString("amount")+" 元\n"+r.optString("time"));}
+            if(rows.length()==0)items.add("最近交易中没有已核实的成功消费");
+        }DetailActivity.lines(this,"消费明细",items);
+    }
+    private JSONObject dormSnapshot(){try{return new JSONObject(data.settings.getString("campus-dorm-reading","{}"));}catch(Exception ignored){return new JSONObject();}}
+    private void refreshDorm(){
+        if(data==null||!resumed||dormUpdating||!data.settings.getBoolean("campus-connected",false))return;
+        long now=System.currentTimeMillis();if(now-dormRequested<45000)return;dormRequested=now;dormUpdating=true;dormFailed=false;renderDorm();
+        android.os.ResultReceiver receiver=new android.os.ResultReceiver(handler){@Override protected void onReceiveResult(int code,Bundle b){
+            dormUpdating=false;if(isDestroyed()||data==null||!data.settings.getBoolean("campus-connected",false))return;
+            if(code==1&&b!=null){try{JSONObject d=new JSONObject().put("time",b.getLong("time")).put("hasLighting",b.getBoolean("hasLighting")).put("lightingAvailable",b.getBoolean("lightingAvailable")).put("hasAir",b.getBoolean("hasAir")).put("airAvailable",b.getBoolean("airAvailable"));
+                for(String key:new String[]{"lightingKwh","lightingMoney","airKwh","airMoney"}){String val=b.getString(key,"");if(val.matches("-?[0-9]{1,8}(?:[.][0-9]{1,4})?"))d.put(key,val);}
+                if(d.optLong("time")<=0)throw new JSONException("missing time");data.settings.edit().putString("campus-dorm-reading",d.toString()).apply();
+            }catch(Exception e){dormFailed=true;}}else dormFailed=true;renderDorm();
+        }};
+        try{startService(new Intent(this,DormRefreshService.class).putExtra("receiver",receiver));}catch(Exception e){dormUpdating=false;dormFailed=true;renderDorm();}
+        handler.postDelayed(()->{if(dormUpdating&&System.currentTimeMillis()-dormRequested>=45000){dormUpdating=false;dormFailed=true;renderDorm();}},50000);
+    }
+    private String meter(JSONObject s,String kind,boolean has,boolean available){
+        if(!has)return "未单独计量";if(!available)return "暂未更新";String k=s.optString(kind+"Kwh","");String m=s.optString(kind+"Money","");
+        if(k.isBlank()&&m.isBlank())return "—";return (k.isBlank()?"—":k+" 度")+"   ·   "+(m.isBlank()?"—":m+" 元");
+    }
+    private void renderDorm(){
+        if(data==null||dormLightingView==null||dormAirView==null||dormStampView==null)return;JSONObject d=dormSnapshot();long time=d.optLong("time",0);
+        boolean hasAir=time>0&&d.optBoolean("hasAir"),hasLight=time<=0||d.optBoolean("hasLighting");
+        if(dormLightingGroup!=null)dormLightingGroup.setVisibility(hasLight?View.VISIBLE:View.GONE);if(dormAirGroup!=null)dormAirGroup.setVisibility(hasAir?View.VISIBLE:View.GONE);
+        if(dormLightingTitle!=null)dormLightingTitle.setText(hasAir?"照明":"剩余电量 · 剩余电费");
+        dormLightingView.setText(time>0?meter(d,"lighting",true,d.optBoolean("lightingAvailable")):"—");
+        dormAirView.setText(hasAir?meter(d,"air",true,d.optBoolean("airAvailable")):"");
+        String stamp=time>0?"更新时间 "+TIME.format(Instant.ofEpochMilli(time)):"尚未读取宿舍电量";dormStampView.setText((dormUpdating?"更新中 · ":dormFailed?"本次未更新 · ":"")+stamp);
+    }
+    private void scheduleRefresh() {
+        handler.removeCallbacks(periodic);
+        if(resumed&&data!=null)handler.postDelayed(periodic,3*60_000L);
+    }
+
+    private void statusChips(AcademicTerm term){
+        TextView name=label(term.label().replace(" 学年第 "," · 第").replace(" 学期","学期"),12,ACCENT,true);
+        name.setBackground(ripple(getColor(R.color.tint),dp(24)));
+        name.setPadding(dp(12),dp(8),dp(12),dp(8));
+        body.addView(name,new LinearLayout.LayoutParams(-2,-2));
+    }
+    private void home() {
+        heading(showPastDue ? "已截止或时间未知" : HomeGreeting.greet(LocalTime.now(AcademicTerm.SHANGHAI),displayName()));
+        AcademicTerm term=AcademicTerm.now();
+        if(!showPastDue){
+            String date=java.time.LocalDate.now(AcademicTerm.SHANGHAI).format(DateTimeFormatter.ofPattern("M月d日 EEEE",Locale.SIMPLIFIED_CHINESE));
+            body.addView(label(HomeGreeting.quote(today()),15,ACCENT,false));space(4);body.addView(label(date,14,MUTED,false));space(8);statusChips(term);space(16);
+        }
+        Instant now = Instant.now();
+        List<Map.Entry<Source, Item>> rows = new ArrayList<>();
+        boolean anyAttempt = false;
+        boolean confirmedEmpty = true;
+        for (Source source : Source.values()) {
+            Snapshot snapshot = data.sync.get(source);
+            anyAttempt |= snapshot.outcome() != null;
+            confirmedEmpty &= snapshot.outcome() == Outcome.COMPLETE && snapshot.items().isEmpty();
+            for (Item item : snapshot.items()) {
+                if (source == Source.CHAOXING && !belongsTo(item, term)) continue;
+                rows.add(Map.entry(source, item));
+            }
+        }
+        if (showPastDue) {
+            action("返回作业与待办", false, this::togglePastDue);
+            rows.removeIf(entry -> !pastDue(entry.getValue(), now));
+            renderRows(rows);
+            return;
+        }
+        boolean linked = Arrays.stream(Source.values()).anyMatch(this::linked);
+        summaryPanel(rows);
+        if(showNotices)link("全校公告搜索","查找",()->startActivity(new Intent(this,CampusAnnouncementActivity.class)));
+        if(!linked)action("连接平台",true,()->open(4,1));
+        if (rows.isEmpty()) {
+            space(20);
+            TextView title = label(confirmedEmpty ? "暂无作业与通知"
+                    : anyAttempt ? "暂时没有可查看的数据" : "连接平台后查看任务", 21, INK, true);
+            title.setGravity(Gravity.CENTER);
+            body.addView(title, new LinearLayout.LayoutParams(-1, -2));
+            space(20);
+        }
+
+        if (rows.isEmpty()){
+            if(linked&&!confirmedEmpty)action("查看未更新范围",false,()->open(4,1));
+            return;
+        }
+        space(16);
+        LinearLayout filters = new LinearLayout(this);
+        filters.setGravity(Gravity.CENTER_VERTICAL);
+        addFilter(filters, "作业", false);
+        addFilter(filters, "通知", true);
+        body.addView(filters, new LinearLayout.LayoutParams(-1, -2));
+        long archived = rows.stream().filter(entry -> pastDue(entry.getValue(), now)).count();
+        if (!showNotices && archived > 0) {
+            space(8);
+            link("已截止或时间未知",archived+" 项",this::togglePastDue);
+        }
+        rows.removeIf(entry -> entry.getValue().notice() != showNotices
+                || (!showNotices && pastDue(entry.getValue(), now)));
+        if (rows.isEmpty()) {
+            space(16);
+            String message = Arrays.stream(Source.values()).allMatch(source ->
+                    data.sync.get(source).outcome() == Outcome.COMPLETE) ? "暂无" : "暂未读到";
+            body.addView(label(!showNotices && archived > 0 ? "暂无未截止作业"
+                    : message + (showNotices ? "通知" : "作业"), 16, MUTED, false));
+        }
+        renderRows(rows);
+    }
+
+
+    private int sub,day=LocalDate.now(AcademicTerm.SHANGHAI).getDayOfWeek().getValue();
+    private LocalDate focus;
+    private boolean gaps;
+    private String termFilter="";
+    private String displayName(){String verified=records.optString("studentName","");return verified.isBlank()?data.settings.getString("campus-verified-name",""):verified;}
+    private JSONObject records=new JSONObject();
+    private boolean resumed;
+    void applyCache(LocalData next,JSONObject snapshot){
+        data=next;
+        if(snapshot!=null)records=snapshot;
+        else Toast.makeText(this,"无法读取教务记录，请重新同步",Toast.LENGTH_LONG).show();
+        if(resumed){handler.removeCallbacks(tick);lastMinute=System.currentTimeMillis()/60000;tick.run();updateAlarms();scheduleRefresh();}
+    }
+    private List<JSONObject> list(String key){
+        ArrayList<JSONObject> a=new ArrayList<>();
+        JSONArray items=records.optJSONArray(key);
+        if(items!=null)for(int i=0;i<items.length();i++)if(items.optJSONObject(i)!=null)a.add(items.optJSONObject(i));
+        return a;
+    }
+    private void open(int tab,int part){projecting=false;selected=tab;sub=part;showPastDue=false;show();}
+    private void text(String t,int size,int color,boolean bold){body.addView(label(t,size,color,bold));}
+    private void note(String t){text(t,14,MUTED,false);}
+    private void section(String value){space(20);text(value,19,INK,true);space(12);}
+    private void panel(int fill,Runnable content){
+        LinearLayout parent=body;
+        body=column();body.setBackground(ripple(fill,getResources().getDimensionPixelSize(R.dimen.card_radius)));body.setElevation(dp(1));parent.setClipChildren(false);parent.setClipToPadding(false);
+        int pad=getResources().getConfiguration().screenWidthDp<360?dp(12):dp(16);body.setPadding(pad,dp(16),pad,dp(16));
+        parent.addView(body,new LinearLayout.LayoutParams(-1,-2));
+        content.run();body=parent;space(12);
+    }
+    private TextView touch(String title,int size,int color,Runnable click){
+        TextView v=label(title,size,color,true);v.setGravity(Gravity.CENTER);
+        v.setMinimumHeight(dp(44));v.setFocusable(true);
+        v.setBackground(ripple(Color.TRANSPARENT,dp(12)));v.setOnClickListener(x->click.run());return v;
+    }
+    private void link(String title,String detail,Runnable click){
+        LinearLayout row=new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(56));row.setPadding(dp(16),dp(8),dp(16),dp(8));
+        row.setBackground(ripple(getColor(R.color.surface),dp(20)));row.setOnClickListener(x->click.run());row.setFocusable(true);
+        boolean stack=getResources().getConfiguration().fontScale>1.3f && getResources().getConfiguration().screenWidthDp<410;
+        if(stack) row.setOrientation(LinearLayout.VERTICAL);
+        row.addView(label(title,16,INK,true),new LinearLayout.LayoutParams(stack?-1:0,-2,stack?0:1));
+        TextView right=label(detail+"   ›",14,ACCENT,false);if(!stack)right.setMaxWidth(dp(148));row.addView(right);
+        body.addView(row);space(8);
+    }
+    private void back(String name){body.addView(touch("‹  "+name,15,ACCENT,()->open(selected,0)),new LinearLayout.LayoutParams(-2,-2));}
+    private void tabs(String[] names,int index,java.util.function.IntConsumer callback){
+        LinearLayout row=new LinearLayout(this);row.setBackground(ripple(getColor(R.color.rule),dp(16)));row.setPadding(dp(4),dp(4),dp(4),dp(4));
+        for(int i=0;i<names.length;i++){
+            int n=i;TextView v=touch(names[i],14,i==index?ACCENT:MUTED,()->callback.accept(n));
+            if(i==index)v.setBackground(ripple(getColor(R.color.surface),dp(12)));
+            row.addView(v,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        body.addView(row);space(12);
+    }
+    private ImageView campusPhoto(){
+        ImageView photo=new ImageView(this);photo.setImageResource(R.drawable.sync_campus);photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        GradientDrawable clip=new GradientDrawable();clip.setColor(Color.WHITE);clip.setCornerRadius(dp(21));photo.setBackground(clip);photo.setClipToOutline(true);
+        photo.setContentDescription("上海理工大学校园风景");return photo;
+    }
+    private void profile(){
+        if(sub>0){back("我的");if(sub==1)connections();else settings();return;}
+        heading("我的");
+        FrameLayout campus=new FrameLayout(this);GradientDrawable clip=new GradientDrawable();clip.setColor(Color.WHITE);clip.setCornerRadius(dp(26));campus.setBackground(clip);campus.setClipToOutline(true);
+        ImageView cover=campusPhoto();campus.addView(cover,new FrameLayout.LayoutParams(-1,-1));
+        View fade=new View(this);fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xf0202932,0x801b2630,0x10000000}));campus.addView(fade,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout copy=column();copy.setGravity(Gravity.CENTER_VERTICAL);copy.setPadding(dp(18),dp(16),dp(18),dp(16));
+        copy.addView(label("上海理工大学",23,Color.WHITE,true));copy.addView(label(AcademicTerm.now().label(),13,0xfff3f0f3,false));
+        campus.addView(copy,new FrameLayout.LayoutParams(-1,-1));body.addView(campus,new LinearLayout.LayoutParams(-1,dp(135)));space(14);
+        link("账号管理","校园账号与学习通",()->open(4,1));
+
+        section("教务");
+        if(Operations.enabled("registrar"))link("同步教务与一网畅学",records.length()>0?"重新同步":"校园认证",()->campusLogin(false));
+        link("学期设置",weekLabel(),this::chooseDate);
+        int lead=data.settings.getInt(Reminders.CONFIG,0);
+        link("提醒设置","上课、考试与待办",()->open(4,2));
+        if(!Reminders.allowed(this))link("新作业通知","授权",()->{if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},87);else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));});
+        link("校历","教学日历",()->DetailActivity.open(this,"校历","calendar"));
+        link("校园地图","查看校区",()->DetailActivity.open(this,"校园地图","map"));
+        section("同步与存储");
+        for(Source source:Source.values())link(name(source),summary(data.sync.get(source)),()->open(4,1));
+        link("公告","",()->DetailActivity.lines(this,"公告",Operations.announcements()));
+        link("设置","提醒、隐私与数据",()->open(4,2));
+    }
+    private void chooseName(){
+        EditText input=new EditText(this);input.setSingleLine();input.setHint("输入姓名或称呼");input.setText(displayName());
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
+        new AlertDialog.Builder(this).setTitle("首页称呼").setMessage("仅保存在本机，用于首页问候。").setView(input)
+            .setNegativeButton("取消",null).setPositiveButton("保存",(dialog,n)->{data.settings.edit().putString("display-name",input.getText().toString().trim()).apply();show();}).show();
+    }
+    private void chooseReminder(){
+        DetailActivity.choose(this,"提醒时间",91,new String[]{"关闭","提前 10 分钟","提前 30 分钟","提前 60 分钟","发送测试通知"},null,null);
+    }
+    private void setLead(int n){
+            if(n==4){
+                if(Reminders.allowed(this))Reminders.send(this,"上理一下","测试通知已送达");
+                else Toast.makeText(this,"请先开启提醒和系统通知",Toast.LENGTH_SHORT).show();
+                return;
+            }
+            data.settings.edit().putInt(Reminders.CONFIG,new int[]{0,10,30,60}[n]).apply();
+            if(n>0&&!Reminders.allowed(this)){
+                if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)
+                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},87);
+                else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));
+            }
+            updateAlarms();show();
+    }
+    @Override public void onRequestPermissionsResult(int n,String[] p,int[] results){
+        super.onRequestPermissionsResult(n,p,results);
+        if(n==87&&data!=null){updateAlarms();show();}
+    }
+    private void updateAlarms(){
+        if(data==null)return;data.settings.edit().putBoolean(GradeWatchJob.CONFIG,data.settings.getBoolean("background-auto-update",false)).apply();for(Source source:Source.values())TaskBackgroundJob.schedule(this,source,data.workRoster(source),data.settings.getBoolean("background-auto-update",false)&&linked(source)&&Reminders.allowed(this)&&Operations.enabled(source.name()));
+        GradeWatchJob.schedule(this,data.settings.getBoolean("background-auto-update",false)&&linked(Source.USST)&&Reminders.allowed(this));
+        LifeNoticeJob.schedule(this,data.settings.getBoolean("background-auto-update",false)&&Reminders.systemAllowed(this));
+        List<Reminders.Event> events=new ArrayList<>();
+        for(int i=0;i<21;i++){
+            LocalDate d=today().plusDays(i);
+            for(JSONObject r:scheduled(d,false)){
+                Agenda.Slot slot=slot(r);long due=d.atStartOfDay(AcademicTerm.SHANGHAI).plusMinutes(slot.begin()).toInstant().toEpochMilli();
+                events.add(new Reminders.Event(ReminderSettings.Kind.CLASS,due,slot.time()+" "+r.optString("name")+" "+room(r)));
+            }
+        }
+        for(JSONObject r:exams()){
+            Instant due=exam(r);if(due!=null)events.add(new Reminders.Event(ReminderSettings.Kind.EXAM,due.toEpochMilli(),r.optString("name")+" · "+TIME.format(due)+" "+room(r)));
+        }
+        for(Source src:Source.values())for(Item item:data.sync.get(src).items()){
+            if(item.notice()||item.deadline()==null||item.submission()==Submission.SUBMITTED)continue;
+            if(src==Source.CHAOXING&&!belongsTo(item,AcademicTerm.now()))continue;
+            events.add(new Reminders.Event(ReminderSettings.Kind.TASK,item.deadline().toEpochMilli(),item.title()+" 将于 "+TIME.format(item.deadline())+" 截止"));
+        }
+        android.content.SharedPreferences prefs=data.settings;
+        Repository.IO.execute(()->Reminders.scheduleTyped(getApplicationContext(),prefs,events));
+    }
+    private LocalDate today(){return LocalDate.now(AcademicTerm.SHANGHAI);}
+    private LocalDate start(){return LocalDate.ofEpochDay(data.settings.getLong("start-"+AcademicTerm.now().key(),AcademicTerm.now().key().equals("2026-2027-1")?LocalDate.of(2026,9,7).toEpochDay():0));}
+    private String weekLabel(){
+        if(start().toEpochDay()==0)return "设置开学日";
+        long days=today().toEpochDay()-start().toEpochDay()+start().getDayOfWeek().getValue()-1;
+        return days<0?"尚未开学":"第 "+(days/7+1)+" 周";
+    }
+    private void chooseDate(){
+        LocalDate d=start().toEpochDay()==0?today():start();
+        android.app.DatePickerDialog dialog=new android.app.DatePickerDialog(this,(v,y,m,n)->{
+            data.settings.edit().putLong("start-"+AcademicTerm.now().key(),LocalDate.of(y,m+1,n).toEpochDay()).apply();semesterGrid=false;offset=0;updateAlarms();show();
+        },d.getYear(),d.getMonthValue()-1,d.getDayOfMonth());
+        dialog.setTitle("本学期开学日");dialog.show();
+    }
+    private String weekly(JSONObject r){return r.optString("meeting").replace("星期","周").replace("礼拜","周").replace("周数:","").replace("周数：","");}
+    private String room(JSONObject r){
+        String name=r.optString("room");int at=name.indexOf("上课地点");
+        return at<0?name:name.substring(at+4).replaceFirst("^[：: ]+","");
+    }
+    private List<JSONObject> lessons(int n){
+        List<JSONObject> result=list("schedule");String key="一二三四五六日".substring(n-1,n);
+        result.removeIf(r->!AcademicTerm.now().equals(Forecast.term(r))||!weekly(r).startsWith("周"+key));return result;
+    }
+
+    private int offset;
+    private boolean semesterGrid;
+    private LocalDate monday(LocalDate d){return d.minusDays(d.getDayOfWeek().getValue()-1);}
+    private long weekFor(LocalDate d){return start().toEpochDay()==0?0:(monday(d).toEpochDay()-monday(start()).toEpochDay())/7+1;}
+    private List<JSONObject> scheduled(LocalDate d,boolean all){
+        List<JSONObject> a=lessons(d.getDayOfWeek().getValue());
+        if(!all&&start().toEpochDay()==0)return new ArrayList<>();
+        a.removeIf(r->slot(r)==null||(!all&&start().toEpochDay()!=0&&(d.isBefore(start())||!Agenda.occurs(weekly(r),weekFor(d)))));
+        a.sort(Comparator.comparingInt(r->slot(r).first()));
+        return a;
+    }
+    private Agenda.Slot slot(JSONObject r){return Agenda.parse(weekly(r));}
+    private void openCourseWeek(LocalDate d){semesterGrid=false;offset=(int)java.time.temporal.ChronoUnit.WEEKS.between(monday(today()),monday(d));select(1);}
+    private void daySheet(LocalDate d,boolean all){
+        List<String> lines=new ArrayList<>();
+        for(JSONObject r:scheduled(d,all))lines.add(r.optString("name")+"\n"+slot(r).time()+"  ·  "+room(r)+"\n"+weekly(r));
+        DetailActivity.lines(this,(all?"":d.format(DateTimeFormatter.ofPattern("M月d日  ")))+"周"+"一二三四五六日".charAt(d.getDayOfWeek().getValue()-1)+"课表",lines);
+    }
+    private int[] palette;
+    private int courseColor(String name){
+        SortedSet<String> names=new TreeSet<>();
+        for(JSONObject row:list("schedule")){String n=row.optString("name");if(!n.isBlank())names.add(n);}
+        int index=0;
+        for(String n:names){if(n.equals(name))return palette[index%palette.length];index++;}
+        return palette[Math.floorMod(name.hashCode(),palette.length)];
+    }
+    private void courses(){
+        heading("课程");
+        if(list("schedule").isEmpty()){link("获取课表","同步教务",()->campusLogin(false));return;}
+        if(start().toEpochDay()==0){semesterGrid=true;link("设置本学期开学日","开启准确周课表",this::chooseDate);}
+        tabs(new String[]{"周课表","学期课表"},semesterGrid?1:0,i->{if(i==0&&start().toEpochDay()==0){chooseDate();return;}semesterGrid=i==1;show();});
+        LocalDate mon=monday(today()).plusWeeks(offset);
+        int days=semesterGrid?7:ReminderSettings.tableDays(data.settings);
+        if(!semesterGrid){
+            LinearLayout header=new LinearLayout(this);
+            DateTimeFormatter df=DateTimeFormatter.ofPattern("M月d日");
+            header.addView(touch("‹",24,ACCENT,()->{offset--;show();}),dp(44),-2);
+            String w=start().toEpochDay()==0?"":("第 "+weekFor(mon)+" 周   ");
+            header.addView(touch(w+mon.format(df)+" – "+mon.plusDays(days-1).format(df),15,INK,()->{offset=0;show();}),new LinearLayout.LayoutParams(0,-2,1));
+            header.addView(touch("›",24,ACCENT,()->{offset++;show();}),dp(44),-2);
+            body.addView(header);
+        }else note(AcademicTerm.now().label()+"  ·  全部周次");
+        space(8);
+        boolean all=semesterGrid;
+        int maxActual=0;for(int i=0;i<days;i++)for(JSONObject row:scheduled(mon.plusDays(i),all))maxActual=Math.max(maxActual,slot(row).last());int periods=ReminderSettings.tablePeriods(data.settings,maxActual);
+        LinearLayout grid=new LinearLayout(this);
+        grid.setBackground(ripple(getColor(R.color.surface),dp(16)));
+        int height=dp(55),top=dp(53);
+        LinearLayout times=column();
+        grid.addView(times,new LinearLayout.LayoutParams(dp(40),-2));
+        TextView unit=label("节次",12,MUTED,true);unit.setGravity(Gravity.CENTER);times.addView(unit,-1,top);
+        for(int i=1;i<=periods;i++){
+            LinearLayout cell=column();cell.setGravity(Gravity.CENTER);
+            TextView number=label(""+i,13,INK,true);number.setGravity(Gravity.CENTER);cell.addView(number);TextView time=label(Agenda.format(Agenda.START[i]),10,MUTED,false);
+            time.setGravity(Gravity.CENTER);time.setAutoSizeTextTypeUniformWithConfiguration(8,11,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+            cell.addView(time,-1,dp(18));times.addView(cell,-1,height);
+        }
+        for(int i=0;i<days;i++){
+            LocalDate d=mon.plusDays(i);
+            LinearLayout col=column();
+            grid.addView(col,new LinearLayout.LayoutParams(0,-2,1));
+            boolean current=!all&&today().equals(d);
+            if(current)col.setBackground(ripple(getColor(R.color.calendar_active),dp(12)));
+            TextView date=touch("周"+"一二三四五六日".charAt(i)+(all?"":"\n"+d.format(DateTimeFormatter.ofPattern("M/d"))),12,current?ACCENT:INK,()->daySheet(d,all));
+            date.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+            col.addView(date,-1,top);
+            List<JSONObject> rows=scheduled(d,all);
+            int cursor=1,index=0;
+            while(cursor<=periods){
+                if(index>=rows.size()||slot(rows.get(index)).first()>cursor){
+                    View empty=new View(this);empty.setBackgroundColor(cursor%2==0?0x090d557e:0x00000000);
+                    col.addView(empty,-1,height);cursor++;continue;
+                }
+                JSONObject r=rows.get(index++);
+                int end=slot(r).last(),count=1;
+                while(index<rows.size()&&slot(rows.get(index)).first()<=end){
+                    end=Math.max(end,slot(rows.get(index++)).last());count++;
+                }
+                String name=r.optString("name");
+                String display=count>1?name+"\n等 "+count+" 门":name+"\n"+room(r);
+                TextView v=touch(display,12,INK,()->daySheet(d,all));
+                v.setContentDescription(display+"  "+weekly(r));
+                v.setPadding(dp(2),dp(4),dp(2),dp(4));
+                v.setBackground(ripple(courseColor(name),dp(8)));
+                v.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+                v.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,(end-cursor+1)*height-dp(2));
+                lp.setMargins(dp(1),dp(1),dp(1),dp(1));col.addView(v,lp);cursor=end+1;
+            }
+        }
+        body.addView(grid,new LinearLayout.LayoutParams(-1,-2));
+        space(12);link("课程表设置",weekLabel(),()->open(4,2));
+    }
+    private Instant exam(JSONObject r){return ExamTime.read(r.optString("time"));}
+    private List<JSONObject> exams(){
+        List<JSONObject> a=list("exams");a.removeIf(r->{AcademicTerm t=Forecast.term(r);Instant time=exam(r);if(t==null&&time!=null)t=AcademicTerm.at(time.atZone(AcademicTerm.SHANGHAI).toLocalDate());return !AcademicTerm.now().equals(t);});a.sort(Comparator.comparing(this::exam,Comparator.nullsLast(Comparator.naturalOrder())));return a;
+    }
+    private LocalDate date(JSONObject r){return exam(r).atZone(AcademicTerm.SHANGHAI).toLocalDate();}
+    private void summaryPanel(List<Map.Entry<Source,Item>> rows){
+        LocalDate d=today();
+        LocalTime clock=LocalTime.now(AcademicTerm.SHANGHAI);
+        int minute=clock.getHour()*60+clock.getMinute();
+        Instant now=Instant.now();
+        List<JSONObject> c=scheduled(d,false);
+        c.removeIf(r->slot(r).end()<=minute);
+        List<Agenda.Slot> slots=new ArrayList<>();
+        for(JSONObject r:c)slots.add(slot(r));
+        List<String> tags=Agenda.labels(slots,minute);
+        if(list("schedule").isEmpty())panel(getColor(R.color.mint),()->{
+            text("课表尚未同步",18,INK,true);note("连接校园账号后即可查看今天和接下来的课程。");
+        });
+        else if(start().toEpochDay()==0)panel(getColor(R.color.mint),()->{text("设置本学期开学日",18,INK,true);note("设置后显示准确的每日课程和上课提醒。");body.setOnClickListener(v->chooseDate());});
+        else if(tags.isEmpty())panel(getColor(R.color.mint),()->{
+            text("今天，没课了",21,INK,true);
+            List<JSONObject> tomorrow=scheduled(d.plusDays(1),false);
+            note(HomeGreeting.tomorrow(tomorrow.isEmpty()?null:slot(tomorrow.get(0))));
+            int shown=0;LocalDate[] target={d};
+            for(int i=1;i<=14&&shown<2;i++){
+                LocalDate next=d.plusDays(i);
+                for(JSONObject r:scheduled(next,false)){
+                    if(shown>=2)break;if(shown==0)target[0]=next;shown++;
+                    space(8);text(next.format(DateTimeFormatter.ofPattern("M月d日 EEEE",Locale.SIMPLIFIED_CHINESE))+" · "+r.optString("name"),16,INK,true);
+                    note(slot(r).time()+"   "+room(r));
+                }
+            }
+            if(shown==0)note("未来两周没有已同步的课程。");
+            body.setOnClickListener(v->openCourseWeek(target[0]));
+        });
+        else panel(getColor(R.color.mint),()->{
+            text("今日课表   ›",15,getColor(R.color.secondary),true);
+            for(int i=0;i<tags.size();i++){
+                JSONObject r=c.get(i);space(8);
+                text(tags.get(i)+"  "+r.optString("name"),18,INK,true);
+                note(slot(r).time()+"   "+room(r));
+            }
+            body.setOnClickListener(v->openCourseWeek(d));
+        });
+        List<JSONObject> future=exams();
+        future.removeIf(r->Agenda.days(now,exam(r))<0);
+        if(!future.isEmpty())panel(getColor(R.color.exam_tint),()->{
+            text("近期考试   ›",16,getColor(R.color.exam_mark),true);
+            for(JSONObject r:future.subList(0,Math.min(2,future.size()))){
+                long days=Agenda.days(now,exam(r));
+                space(8);text((days==0?"今天考试":"倒计时 "+days+" 天")+"   "+r.optString("name"),16,INK,true);
+                note(r.optString("time").replace("(","  ").replace(")","")+"  "+r.optString("room"));
+            }
+            body.setOnClickListener(v->{focus=date(future.get(0));open(3,1);});
+        });
+        LinearLayout row=new LinearLayout(this);
+        if(quickRefreshing)row.addView(new FoxPanel.Runner(this),new LinearLayout.LayoutParams(dp(44),dp(25)));
+        row.addView(touch(quickRefreshing?"更新中 "+quickFinished+"/"+quickTotal:"刷新任务",15,ACCENT,this::refreshAll),new LinearLayout.LayoutParams(0,-2,1));body.addView(row);
+        String freshness=taskFreshness();if(!freshness.isBlank())body.addView(label(freshness,12,MUTED,false));
+    }
+    private void study(){
+        illustratedTitle("学习",32,FeatureArt.Kind.STUDY);
+        tabs(new String[]{"考试","成绩","培养计划"},Math.max(0,sub-1),n->open(3,n+1));
+        if(sub<2)calendar();else if(sub==2)grades();else credits();
+    }
+    private void calendar(){
+        long updated=records.optLong("updated-exams",0);if(updated>0)note("考试更新 "+stamp(updated));
+        List<JSONObject> a=exams();
+        if(a.isEmpty()){link("获取考试安排","同步教务",()->campusLogin(false));return;}
+        if(focus==null)focus=a.stream().filter(r->exam(r)!=null&&!exam(r).isBefore(Instant.now())).findFirst().map(this::date).orElse(today());
+        LocalDate first=focus.withDayOfMonth(1);
+        panel(getColor(R.color.surface),()->{
+            LinearLayout head=new LinearLayout(this);
+            head.addView(touch("‹",26,ACCENT,()->{focus=first.minusMonths(1);show();}),dp(46),-2);
+            head.addView(touch(first.format(DateTimeFormatter.ofPattern("yyyy 年 M 月")),18,INK,()->{focus=today();show();}),new LinearLayout.LayoutParams(0,-2,1));
+            head.addView(touch("›",26,ACCENT,()->{focus=first.plusMonths(1);show();}),dp(46),-2);
+            body.addView(head);
+            int offset=first.getDayOfWeek().getValue()-1;
+            for(int w=-1;w*7<offset+first.lengthOfMonth();w++){
+                LinearLayout line=new LinearLayout(this);
+                for(int i=0;i<7;i++){
+                    int n=w*7+i-offset+1;
+                    boolean valid=n>0&&n<=first.lengthOfMonth();
+                    LocalDate d=valid?first.withDayOfMonth(n):null;
+                    boolean marked=valid&&a.stream().anyMatch(r->exam(r)!=null&&date(r).equals(d));
+                    TextView v=touch(w<0?"一二三四五六日".substring(i,i+1):valid?""+n:"",14,w<0?MUTED:marked?getColor(R.color.exam_mark):INK,()->{focus=d;show();});
+                    v.setSingleLine();v.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);v.setEnabled(valid);
+                    if(marked)v.setBackground(ripple(getColor(R.color.exam_tint),dp(14)));
+                    if(focus.equals(d)){v.setBackground(ripple(ACCENT,dp(14)));v.setTextColor(getColor(R.color.on_primary));}
+                    if(valid)v.setContentDescription(d+(marked?" 有考试":""));
+                    line.addView(v,new LinearLayout.LayoutParams(0,dp(45),1));
+                }
+                body.addView(line);
+            }
+        });
+        note("共 "+a.size()+" 场考试");
+        section(focus.getMonthValue()+" 月 "+focus.getDayOfMonth()+" 日");
+        boolean found=false;
+        for(JSONObject r:a)if(exam(r)!=null&&focus.equals(date(r))){examRow(r);found=true;}
+        if(!found)note("当天没有已同步的考试");
+        section("其他日期");
+        for(JSONObject r:a)if(exam(r)==null||!focus.equals(date(r)))examRow(r);
+    }
+    private void examRow(JSONObject r){
+        panel(getColor(R.color.surface),()->{text(r.optString("time").replace("(","  ").replace(")",""),14,ACCENT,true);space(4);text(r.optString("name"),17,INK,true);note(r.optString("room","地点待定"));
+            if(exam(r)!=null)body.setOnClickListener(v->{focus=date(r);show();});});
+    }
+
+    private String num(double x){return java.math.BigDecimal.valueOf(x).stripTrailingZeros().toPlainString();}
+    private String semester(String raw){
+        return raw.replaceFirst("^([0-9]{4})[-—]([0-9]{4}) *([12])$","$1–$2 第 $3 学期");
+    }
+    private boolean projecting;
+    private void grades(){
+        long updated=records.optLong("updated-grades",0);if(updated>0)note("成绩更新 "+stamp(updated));
+        rankOverview();
+        List<JSONObject> a=list("grades");
+        a.sort(Comparator.comparing((JSONObject r)->r.optString("term")).reversed());
+        Switch estimate=new Switch(this);estimate.setText("预估加权绩点");estimate.setTextColor(INK);
+        estimate.setChecked(projecting);estimate.setTextSize(16);estimate.setTypeface(null,1);
+        estimate.setPadding(dp(16),dp(12),dp(16),dp(12));estimate.setBackground(ripple(getColor(R.color.surface),dp(16)));
+        body.addView(estimate,-1,-2);
+        LinearLayout area=column();body.addView(area,-1,-2);
+        Runnable render=()->{
+            area.removeAllViews();LinearLayout parent=body;body=area;
+            if(projecting)new Forecast(this,area,a,list("schedule"),list("plan"));
+            else actualGrades(new ArrayList<>(a));
+            body=parent;
+        };
+        estimate.setOnCheckedChangeListener((v,on)->{
+            projecting=on;render.run();
+            if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+                area.setAlpha(.45f);area.setTranslationY(dp(8));area.animate().alpha(1).translationY(0).setDuration(200).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            }
+        });render.run();
+    }
+    private void rankOverview(){
+        int rank=data.settings.getInt("official-major-rank",0),total=data.settings.getInt("official-major-total",0);long stamp=data.settings.getLong("official-major-rank-time",0);
+        panel(getColor(R.color.surface),()->{
+            LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);LinearLayout content=column();line.addView(content,new LinearLayout.LayoutParams(0,-2,1));
+            content.addView(label("专业排名",15,MUTED,true));content.addView(label(rank>0&&total>=rank?rank+" / "+total:"— / —",27,INK,true));
+            if(stamp>0)content.addView(label("官方排名 · "+TIME.format(Instant.ofEpochMilli(stamp)),12,MUTED,false));
+            TextView button=touch(rank>0?"刷新排名":"查询排名",14,ACCENT,()->startActivityForResult(new Intent(this,RankActivity.class).putExtra("query",true),95));button.setBackground(ripple(getColor(R.color.tint),dp(20)));button.setPadding(dp(12),dp(8),dp(12),dp(8));line.addView(button,-2,-2);body.addView(line,-1,-2);
+        });
+    }
+    private void actualGrades(List<JSONObject> a){
+        space(12);
+        if(a.isEmpty()){link("获取成绩","同步教务",()->campusLogin(false));return;}
+        TreeSet<String> terms=new TreeSet<>(Comparator.reverseOrder());
+        for(JSONObject r:a)terms.add(semester(r.optString("term")));
+        List<String> choices=new ArrayList<>();choices.add("全部已同步学期");choices.addAll(terms);
+        link(termFilter.isEmpty()?choices.get(0):termFilter,"选择学期",()->DetailActivity.choose(this,"选择学期",90,choices.toArray(new String[0]),null,null));
+        
+        if(!termFilter.isEmpty())a.removeIf(r->!termFilter.equals(semester(r.optString("term"))));
+        panel(getColor(R.color.grade_tint),()->{
+            double credits=0,total=0;
+            for(JSONObject r:a){
+                double c=r.optDouble("credit",0),g=r.optDouble("gpa",-1);
+                if(c>0&&g>=0){credits+=c;total+=c*g;}
+            }
+            note("已同步课程加权绩点");
+            text(credits>0?String.format(Locale.ROOT,"%.2f",total/credits):"未提供",32,getColor(R.color.grade_blue),true);
+            note(a.size()+" 门课程   ·   计入绩点 "+num(credits)+" 学分");
+        });
+        for(int i=0;i<a.size();i+=2){
+            LinearLayout row=new LinearLayout(this);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(10);body.addView(row,rp);
+            for(int j=0;j<2;j++){
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(j==1)lp.leftMargin=dp(10);
+                if(i+j>=a.size()){row.addView(new View(this),lp);continue;}
+                JSONObject r=a.get(i+j);LinearLayout card=column();card.setBackground(ripple(getColor(R.color.surface),dp(22)));
+                card.setPadding(dp(12),dp(12),dp(12),dp(12));card.setMinimumHeight(dp(124));row.addView(card,lp);
+                TextView title=label(r.optString("name"),15,INK,true);title.setMinLines(2);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);card.addView(title);
+                card.addView(label(r.optString("grade","—"),26,getColor(R.color.grade_blue),true));
+                card.addView(label(r.optString("credit","—")+" 学分 · "+r.optString("gpa","—")+" 绩点",12,MUTED,false));
+                card.addView(label(semester(r.optString("term")),12,MUTED,false));
+                card.setOnClickListener(v->DetailActivity.lines(this,r.optString("name"),List.of("正式成绩  "+r.optString("grade","—"),"学分  "+r.optString("credit","—"),"绩点  "+r.optString("gpa","—"),"学期  "+semester(r.optString("term")))));
+            }
+        }
+    }
+    private void meter(double value,double goal,int color){
+        android.widget.ProgressBar bar=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(1000);bar.setProgress(goal>0?(int)Math.round(value*1000/goal):0);
+        bar.setProgressTintList(ColorStateList.valueOf(color));bar.setProgressBackgroundTintList(ColorStateList.valueOf(getColor(R.color.rule)));
+        body.addView(bar,new LinearLayout.LayoutParams(-1,dp(16)));
+    }
+    private record Studying(double total,Map<String,Double> perModule,int unknown,boolean hasSchedule,Set<String> activeNames){
+        double forTitles(Set<String> titles){double v=0;for(String title:titles)v+=perModule.getOrDefault(title,0d);return v;}
+    }
+    private Studying studyingCredits(){
+        Set<String> active=new LinkedHashSet<>(),published=new HashSet<>();
+        for(JSONObject row:list("schedule"))if(AcademicTerm.now().equals(Forecast.term(row))&&!row.optString("name").isBlank())active.add(row.optString("name").trim());
+        for(JSONObject row:list("grades"))if(AcademicTerm.now().equals(Forecast.term(row))&&ForecastPolicy.reported(row.optString("grade"),row.optDouble("gpa",-1),row.optString("studyStatus")))published.add(row.optString("name").trim());
+        Map<String,Double> byModule=new HashMap<>();double total=0;int unknown=0;Set<String> modules=new HashSet<>();for(JSONObject m:list("modules"))modules.add(m.optString("title").trim());
+        for(String name:active){if(published.contains(name))continue;
+            Map<String,JSONObject> candidates=new LinkedHashMap<>();
+            for(JSONObject r:list("plan"))if(name.equals(r.optString("name").trim())&&r.optDouble("credit",-1)>=0){
+                String mod=r.optString("module").trim();candidates.putIfAbsent(r.optString("code")+"|"+mod+"|"+r.optDouble("credit"),r);
+            }
+            if(candidates.size()!=1){
+                // Public USST common curriculum catalogue: 17810001, 创新思维与创业实践, 2 credits. Only when the current course is scheduled and its module is in this student plan.
+                if(candidates.isEmpty()&&name.equals("大学生创新实验技能培养")&&modules.contains("创新思维与创业实践")){total+=2;byModule.merge("创新思维与创业实践",2d,Double::sum);continue;}
+                unknown++;continue;}
+            JSONObject r=candidates.values().iterator().next();double credit=r.optDouble("credit");String module=r.optString("module").trim();
+            if(!Double.isFinite(credit)||credit<0||credit>30||module.isBlank()){unknown++;continue;}
+            total+=credit;byModule.merge(module,credit,Double::sum);
+        }
+        Set<String> current=new LinkedHashSet<>(active);current.removeAll(published);return new Studying(total,byModule,unknown,!active.isEmpty(),current);
+    }
+    private void creditMeter(double earned,double inStudy,double goal,int color){
+        View bar=new View(this){
+            final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c){
+                float w=getWidth(),h=getHeight(),radius=h/2f;
+                pen.setColor(getColor(R.color.rule));c.drawRoundRect(0,0,w,h,radius,radius,pen);
+                if(goal<=0)return;
+                float a=(float)Math.max(0,Math.min(1,earned/goal))*w,b=(float)Math.max(0,Math.min(1,(earned+inStudy)/goal))*w;
+                Path clip=new Path();clip.addRoundRect(0,0,w,h,radius,radius,Path.Direction.CW);c.save();c.clipPath(clip);
+                pen.setColor(Color.argb(92,Color.red(color),Color.green(color),Color.blue(color)));c.drawRect(0,0,b,h,pen);
+                pen.setColor(color);c.drawRect(0,0,a,h,pen);c.restore();
+            }
+        };bar.setContentDescription("深色已获学分，浅色在修学分");body.addView(bar,new LinearLayout.LayoutParams(-1,dp(12)));
+    }
+    private void credits(){
+        List<JSONObject> a=list("modules");
+        if(a.isEmpty()){note("需要从教务系统更新模块学分。");link("同步培养计划","校园认证",()->campusLogin(false));return;}
+        int base=a.stream().mapToInt(r->r.optInt("depth")).min().getAsInt();Studying studying=studyingCredits();
+        panel(getColor(R.color.mint),()->{
+            double have=0,goal=0,left=0;
+            for(JSONObject r:a)if(r.optInt("depth")==base){have+=r.optDouble("earned");goal+=r.optDouble("required");left+=r.optDouble("left");}
+            note("已获 + 本学期在修 / 培养计划要求");
+            text(num(have)+" + "+(studying.hasSchedule()?num(studying.total()):"—")+" / "+num(goal),29,getColor(R.color.secondary),true);
+            creditMeter(have,studying.total(),goal,getColor(R.color.secondary));
+            note("深色 已获学分   ·   浅色 在修学分");
+            text("已获缺口 "+num(left)+" 学分",15,INK,true);
+            if(studying.unknown()>0)note(studying.unknown()+" 门在修课程学分未匹配，暂未计入");
+        });
+        tabs(new String[]{"全部模块","只看未修满"},gaps?1:0,n->{gaps=n==1;show();});
+        int[] colors={getColor(R.color.module_blue),getColor(R.color.module_violet),getColor(R.color.secondary),getColor(R.color.exam_mark)};
+        int count=0;
+        for(int i=0;i<a.size();i++){
+            JSONObject r=a.get(i);if(r.optInt("depth")!=base||gaps&&r.optDouble("left")==0)continue;
+            int j=i+1;while(j<a.size()&&a.get(j).optInt("depth")>base)j++;
+            List<JSONObject> children=a.subList(i+1,j);
+            int color=colors[count++%4];
+            Set<String> titles=new HashSet<>();titles.add(r.optString("title").trim());for(JSONObject child:children)titles.add(child.optString("title").trim());
+            double inStudy=studying.forTitles(titles);
+            panel(getColor(R.color.surface),()->{
+                text(r.optString("title")+"   ›",17,INK,true);
+                double have=r.optDouble("earned"),goal=r.optDouble("required"),left=r.optDouble("left");
+                creditMeter(have,inStudy,goal,color);
+                text(num(have)+" + "+(studying.hasSchedule()?num(inStudy):"—")+" / "+num(goal)+" 学分",15,color,true);
+                note(left>0?"已获缺口 "+num(left)+" 学分":"已修满");
+                body.setOnClickListener(v->{
+                    try{
+                        JSONObject detail=new JSONObject();
+                        JSONArray plan=new JSONArray();
+                        for(JSONObject course:list("plan"))if(titles.contains(course.optString("module").trim()))plan.put(course);
+                        if(titles.contains("创新思维与创业实践")&&studying.activeNames().contains("大学生创新实验技能培养")&&list("plan").stream().noneMatch(course->course.optString("name").equals("大学生创新实验技能培养"))){plan.put(new JSONObject().put("name","大学生创新实验技能培养").put("code","17810001").put("credit",2).put("module","创新思维与创业实践").put("studyStatus","本学期在修").put("requirement","通识目录匹配"));}
+                        detail.put("top",r).put("children",new JSONArray(children)).put("plan",plan)
+                          .put("active",new JSONArray(studying.activeNames()))
+                          .put("studyingKnown",studying.hasSchedule())
+                          .put("studyingByModule",new JSONObject(studying.perModule()));
+                        DetailActivity.open(this,r.optString("title"),"module",detail);
+                    }catch(org.json.JSONException e){Operations.message(this,"读取模块失败，请重新同步");}
+                });
+            });
+        }
+        if(count==0)note("未发现有缺口的模块");
+        note("在修学分尚未获得；模块上限和正式认定以教务为准。");
+        space(12);
+        link("培养计划课程","按模块查看",()->{
+            Map<String,List<String>> courses=new TreeMap<>();
+            for(JSONObject row:list("plan")){
+                String group=row.optString("module");
+                if(group.isBlank())group=row.optString("requirement");
+                courses.computeIfAbsent(group,x->new ArrayList<>()).add(row.optString("name")+" · "+row.optString("credit")+" 学分");
+            }
+            List<String> details=new ArrayList<>();
+            courses.forEach((name,items)->details.add(name+"\n"+String.join("\n",items)));
+            DetailActivity.lines(this,"培养计划课程",details);
+        });
+    }
+    private void illustratedTitle(String title,int size,FeatureArt.Kind kind){
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(label(title,size,INK,true),new LinearLayout.LayoutParams(0,-2,1));
+        row.addView(new FeatureArt(this,kind,56),new LinearLayout.LayoutParams(dp(56),dp(56)));
+        body.addView(row,new LinearLayout.LayoutParams(-1,-2));
+    }
+    private void life(){
+        heading("生活");
+        panel(getColor(R.color.surface),()->{
+            illustratedTitle("校园一卡通",18,FeatureArt.Kind.CARD);
+            cardAmountView=label("",28,INK,true);body.addView(cardAmountView);cardUpdatedView=label("",14,MUTED,false);body.addView(cardUpdatedView);renderCardBalance();
+            action("校园卡充值",false,()->CampusServiceLinks.showRecharge(this));
+            spendingSummaryView=label("",17,INK,true);body.addView(spendingSummaryView);spendingUpdatedView=label("",12,MUTED,false);body.addView(spendingUpdatedView);renderSpending();action("消费明细",false,this::spendingDetails);
+        });
+        panel(getColor(R.color.surface),()->{
+            illustratedTitle("宿舍电费",18,FeatureArt.Kind.DORM);
+            dormLightingGroup=column();dormLightingTitle=label("剩余电量 · 剩余电费",14,MUTED,true);dormLightingGroup.addView(dormLightingTitle);dormLightingView=label("",22,INK,true);dormLightingGroup.addView(dormLightingView);body.addView(dormLightingGroup);
+            dormAirGroup=column();dormAirGroup.setPadding(0,dp(12),0,0);dormAirGroup.addView(label("空调",14,MUTED,true));dormAirView=label("",20,INK,true);dormAirGroup.addView(dormAirView);dormAirGroup.setVisibility(View.GONE);body.addView(dormAirGroup);
+            dormStampView=label("",12,MUTED,false);body.addView(dormStampView);renderDorm();
+        });
+        panel(getColor(R.color.surface),()->{
+            illustratedTitle("校园生活指南",18,FeatureArt.Kind.CARD);
+            link("食堂导览","查看",()->CampusLifeInfo.showDining(this));
+            link("空教室查询","查看",()->startActivity(new Intent(this,ClassroomLibraryActivity.class)));
+            link("专用及通宵自习室","查看",()->CampusLifeInfo.showStudy(this));
+            link("后勤生活通知","查看",()->CampusLifeInfo.showNotices(this));
+            link("全校公告搜索","查找",()->startActivity(new Intent(this,CampusAnnouncementActivity.class)));
+        });
+        refreshSpending();
+    }
+    private void togglePastDue() {
+        showPastDue = !showPastDue;
+        show();
+    }
+
+    private ArrayList<String> currentCourseNames(){
+        LinkedHashSet<String> names=new LinkedHashSet<>();
+        for(JSONObject row:list("schedule"))if(AcademicTerm.now().equals(Forecast.term(row))&&!row.optString("name").isBlank())names.add(row.optString("name").trim());
+        return new ArrayList<>(names);
+    }
+    private ArrayList<String> knownCourseNames(){
+        LinkedHashSet<String> names=new LinkedHashSet<>();
+        for(String key:new String[]{"schedule","grades","plan"})for(JSONObject row:list(key))if(!row.optString("name").isBlank())names.add(row.optString("name").trim());
+        return new ArrayList<>(names);
+    }
+    private boolean belongsTo(Item item, AcademicTerm term) {
+        Set<String> roster=CourseTermMatcher.names(currentCourseNames());
+        if(!roster.isEmpty())return roster.contains(CourseTermMatcher.name(item.course()))&&(item.term().isBlank()||item.term().equals(term.key()));
+        for(Iterator<String> it=pending().keys();it.hasNext();){String id=it.next();if(item.id().startsWith(id+"/")&&!data.settings.getBoolean(choice(id),true))return false;}
+        if (!item.term().isBlank()) return item.term().equals(term.key());
+        return term.equals(AcademicTerm.identify(item.course()));
+    }
+
+    private boolean pastDue(Item item, Instant now) {
+        return !item.notice() && (item.deadline() == null || !item.deadline().isAfter(now));
+    }
+
+    private void renderRows(List<Map.Entry<Source, Item>> rows) {
+        rows.sort(Comparator.comparing((Map.Entry<Source, Item> entry) ->
+                    entry.getValue().submission() == Submission.SUBMITTED)
+                .thenComparing(entry -> entry.getValue().deadline(), Comparator.nullsLast(Comparator.naturalOrder())));
+        for (Map.Entry<Source, Item> entry : rows) {
+            space(16);
+            displayItem(entry.getKey(), entry.getValue());
+        }
+    }
+
+    private void addFilter(LinearLayout filters, String text, boolean notices) {
+        TextView filter = label(text, 16, showNotices == notices ? ACCENT : MUTED, showNotices == notices);
+        filter.setGravity(Gravity.CENTER);
+        filter.setMinimumHeight(dp(48));
+        filter.setSelected(showNotices == notices);
+        filter.setBackground(ripple(showNotices == notices ? getColor(R.color.surface) : Color.TRANSPARENT, dp(8)));
+        filter.setFocusable(true);
+        filter.setOnClickListener(view -> {
+            if (showNotices != notices) {
+                showNotices = notices;
+                show();
+            }
+        });
+        filters.addView(filter, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
+    private void displayItem(Source source, Item item) {
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16),dp(14),dp(12),dp(14));row.setBackground(ripple(getColor(R.color.surface),dp(24)));
+        LinearLayout textColumn=column();row.addView(textColumn,new LinearLayout.LayoutParams(0,-2,1));
+        TextView course=label(name(source)+" · "+item.course().replaceFirst("[(]20[0-9]{2}-20[0-9]{2}-[12][)]-.*$",""),13,MUTED,false);
+        course.setMaxLines(2);course.setEllipsize(TextUtils.TruncateAt.END);textColumn.addView(course);
+        TextView title=label(item.title(),18,INK,true);title.setPadding(0,dp(5),0,dp(5));textColumn.addView(title);
+        if(!item.notice()){
+            boolean overdue=item.deadline()!=null&&item.deadline().isBefore(Instant.now())&&item.submission()==Submission.NOT_SUBMITTED;
+            String deadline=item.deadline()==null?"截止时间未知":"截止 "+TIME.format(item.deadline());
+            textColumn.addView(label(deadline+(overdue?" · 已逾期":""),13,overdue?getColor(R.color.warning):MUTED,false));
+            String state=switch(item.submission()){case SUBMITTED->"已提交";case NOT_SUBMITTED->"未提交";case UNKNOWN->"提交状态未知";};
+            textColumn.addView(label(state,13,switch(item.submission()){case SUBMITTED->getColor(R.color.secondary);case NOT_SUBMITTED->getColor(overdue?R.color.warning:R.color.exam_mark);case UNKNOWN->MUTED;},false));
+        }
+        TextView details=touch("详情",14,ACCENT,()->{if(!item.notice())AssignmentActivity.open(this,source,item);else DetailActivity.lines(this,item.title(),List.of(item.course(),"课程通知 · "+name(source)));});
+        details.setContentDescription(item.notice()?"通知详情":"作业详情");details.setPadding(dp(14),0,dp(14),0);details.setBackground(ripple(getColor(R.color.tint),dp(22)));
+        LinearLayout.LayoutParams btn=new LinearLayout.LayoutParams(-2,-2);btn.leftMargin=dp(10);row.addView(details,btn);
+        body.addView(row,new LinearLayout.LayoutParams(-1,-2));space(10);
+    }
+    private JSONObject pending(){
+        try{return new JSONObject(data.settings.getString("pending-"+AcademicTerm.now().key(),"{}"));}
+        catch(JSONException e){return new JSONObject();}
+    }
+    private String choice(String id){return "cx-choice-"+AcademicTerm.now().key()+"-"+id;}
+    private void confirmCourses(){
+        JSONObject map=pending();
+        ArrayList<String> ids=new ArrayList<>();map.keys().forEachRemaining(ids::add);
+        String[] titles=new String[ids.size()];boolean[] current=new boolean[ids.size()];
+        for(int i=0;i<titles.length;i++){
+            String id=ids.get(i);titles[i]=map.optString(id);current[i]=data.settings.getBoolean(choice(id),false);
+        }
+        DetailActivity.choose(this,"本学期课程",92,titles,current,ids.toArray(new String[0]));
+    }
+    private void connections() {
+        heading("账号管理");
+        rule();
+        body.addView(label("上海理工大学", 22, INK, true));
+        body.addView(label("教务与一网畅学支持共享校园认证；部分生活服务需要单独授权", 15, MUTED, false));
+        space(8);
+        if(Operations.enabled("registrar"))action("校园统一认证", true, () -> campusLogin(false));
+        space(20);
+        for (Source source : new Source[]{Source.USST, Source.CHAOXING}) {
+            rule();
+            Snapshot snapshot = data.sync.get(source);
+            body.addView(label(name(source), 22, INK, true));
+            if (source == Source.CHAOXING) body.addView(label(AcademicTerm.now().label(), 14, MUTED, false));
+            space(8);
+            body.addView(label(summary(snapshot), 15, MUTED, false));
+            if (snapshot.lastComplete() != null) {
+                body.addView(label("上次完整同步 " + TIME.format(snapshot.lastComplete()), 14, MUTED, false));
+            }
+            if (snapshot.detail() != null && !snapshot.detail().isBlank()) {
+                if (snapshot.outcome() == Outcome.PARTIAL) {
+                    space(8);
+                    action("查看未更新范围",false,()->DetailActivity.lines(this,"未更新范围",List.of(snapshot.detail())));
+                } else {
+                    body.addView(label(snapshot.detail(), 14, getColor(R.color.warning), false));
+                }
+            }
+            space(12);
+            if(!Operations.enabled(source.name())){note("平台维护中");continue;}
+            if (source == Source.CHAOXING) {
+                if(currentCourseNames().isEmpty()&&pending().length()>0)link("确认本学期课程","未标学期 "+pending().length()+" 门",this::confirmCourses);
+                String portalAction = snapshot.outcome() == Outcome.SIGN_IN_REQUIRED ? "重新登录"
+                    : linked(source) ? "重新连接学习通" : "连接" + name(source);
+                action(portalAction, false, () -> launch(source, false, false, null));
+            }
+            if(source==Source.USST&&snapshot.outcome()==Outcome.SIGN_IN_REQUIRED)action("重新授权一网畅学",false,()->launch(Source.USST,true,false,null));
+            if (linked(source)) {
+                space(8);
+                action("刷新任务", false, () -> launch(source, true, false, null));
+            }
+            space(24);
+        }
+    }
+
+    private void settings() {
+        heading("设置");
+        ReminderSettings.renderTimetable(this,body,data.settings,start(),()->{offset=0;updateAlarms();show();});
+        ReminderSettings.render(this,body,data.settings,()->{updateAlarms();show();},()->{if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},87);else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));});
+        String version;try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){version="未知";}final String currentVersion=version;
+        link("上理一下","版本 "+currentVersion,()->DetailActivity.lines(this,"关于 上理一下",List.of("上理一下 "+currentVersion+"\n上海理工大学非官方校园助手\n应用完全免费，原创代码按 GPL-3.0 开源。校园卡充值和其他官方服务费用依照服务提供方规则。")));
+        link("开源仓库","GitHub",()->CampusServiceLinks.openPublicLink(this,"https://github.com/baohuai318-ops/shangli-yixia"));
+        if(!getString(R.string.config_url).isEmpty())link("检查更新","",()->Operations.check(this,true));
+        link("清理校历和地图缓存","保留登录和学习记录",()->{
+            android.webkit.WebView cache=new android.webkit.WebView(this);
+            cache.clearCache(true);cache.destroy();
+            Toast.makeText(this,"已清理公开页面缓存",Toast.LENGTH_SHORT).show();
+        });
+        link("隐私政策","查看",()->PrivacyPolicy.show(this));
+        rule();
+        body.addView(label("服务地址", 20, INK, true));
+        space(12);
+        LinearLayout services = column();
+        GradientDrawable panel = new GradientDrawable();
+        panel.setColor(getColor(R.color.surface));
+        panel.setCornerRadius(dp(16));
+        services.setBackground(panel);
+        services.setPadding(dp(16), 0, dp(16), 0);
+        body.addView(services);
+        serviceRow(services, "本科教务系统", "jwgl.usst.edu.cn");
+        View divider = new View(this);
+        divider.setBackgroundColor(RULE);
+        services.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+        serviceRow(services, "统一认证", "ids6.usst.edu.cn");
+        space(20);
+        rule();
+        Switch background=new Switch(this);background.setText("后台自动更新");background.setTextSize(16);background.setPadding(0,dp(10),0,dp(10));
+        background.setChecked(data.settings.getBoolean("background-auto-update",false));
+        background.setOnCheckedChangeListener((button,on)->{
+            data.settings.edit().putBoolean("background-auto-update",on).putBoolean(GradeWatchJob.CONFIG,on).apply();if(on&&!Reminders.allowed(this)&&android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},87);updateAlarms();
+        });body.addView(background);
+        note("每小时检查作业、成绩和校园通知，系统休眠时可能延迟");
+        if(data.settings.getBoolean("background-auto-update",false)){
+            for(Source source:Source.values()){
+                long attempt=data.settings.getLong("background-last-attempt-"+source.name(),0),success=data.settings.getLong("background-last-success-"+source.name(),0);
+                if(attempt>0){int total=data.settings.getInt("background-total-courses-"+source.name(),0),ok=data.settings.getInt("background-success-courses-"+source.name(),0);
+                    note(name(source)+" · "+(ok==total&&total>0?"检查完成":ok>0?"部分更新":"本次未更新")+" · "+TIME.format(Instant.ofEpochMilli(attempt)));}
+            }
+            long notice=data.settings.getLong("background-last-notice-success",0);if(notice>0)note("一网畅学通知 · "+TIME.format(Instant.ofEpochMilli(notice)));
+            long grade=data.settings.getLong(GradeWatchJob.LAST_ATTEMPT,0);if(grade>0)note(data.settings.getString(GradeWatchJob.STATUS,"成绩检查")+" · "+TIME.format(Instant.ofEpochMilli(grade)));
+        }
+        space(24);
+        rule();
+        body.addView(label("本地数据", 22, INK, true));
+        space(12);
+        action("退出登录并清除数据",false,()->new AlertDialog.Builder(this)
+            .setTitle("退出并清除数据？")
+            .setMessage("清除 上理一下 内的全部登录会话、课表、作业草稿与本地缓存，不会删除学校服务器上的数据。下次打开需重新登录。")
+            .setNegativeButton("取消",null).setPositiveButton("退出并清除",(d,n)->{
+                suspendQuickRefresh();android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
+                if(manager==null||!manager.clearApplicationUserData()){quickSuspended=false;Operations.message(this,"未能清除，请在系统设置中重试");}
+            }).show());
+    }
+
+    private void serviceRow(LinearLayout group, String name, String domain) {
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(0, dp(16), 0, dp(16));
+        boolean stack = getResources().getConfiguration().screenWidthDp < 370
+                || getResources().getConfiguration().fontScale > 1.1f;
+        if (stack) row.setOrientation(LinearLayout.VERTICAL);
+        row.addView(label(name, 16, INK, false), new LinearLayout.LayoutParams(stack ? -1 : 0, -2, stack ? 0 : 1));
+        row.addView(label(domain, 15, MUTED, false));
+        group.addView(row);
+    }
+
+    private boolean linked(Source source) {
+        if (source == Source.USST && data.settings.contains("campus-connected"))
+            return data.settings.getBoolean("campus-connected", false);
+        return data.settings.getBoolean("linked-" + source, false);
+    }
+
+    private String name(Source source) {
+        return source == Source.USST ? "一网畅学" : "学习通";
+    }
+
+    private String summary(Snapshot snapshot) {
+        if (snapshot.outcome() == null) return "尚未同步";
+        return switch (snapshot.outcome()) {
+            case COMPLETE -> "同步完成";
+            case PARTIAL -> "部分内容未更新";
+            case FAILED -> "同步失败";
+            case SIGN_IN_REQUIRED -> "需要重新登录";
+        };
+    }
+
+    private static final java.util.concurrent.atomic.AtomicLong QUICK_GENERATION=new java.util.concurrent.atomic.AtomicLong();
+    private boolean quickRefreshing,quickSuspended;private int quickFinished,quickTotal,quickFailed,quickSources;
+    private final EnumMap<Source,Integer> quickSourceFailed=new EnumMap<>(Source.class);
+    private String stamp(long ms){if(ms<=0)return "未同步";return java.time.format.DateTimeFormatter.ofPattern("M/d HH:mm",Locale.SIMPLIFIED_CHINESE).withZone(AcademicTerm.SHANGHAI).format(Instant.ofEpochMilli(ms));}
+    private String taskFreshness(){
+        if(data==null)return "";ArrayList<String> parts=new ArrayList<>();
+        for(Source source:Source.values())if(linked(source)){long time=data.settings.getLong((showNotices?"notice-last-success-":"work-last-success-")+source.name(),0);
+            if(time==0&&data.sync.get(source).lastComplete()!=null)time=data.sync.get(source).lastComplete().toEpochMilli();
+            if(!showNotices){long bg=data.settings.getLong("background-last-success-"+source.name(),0);int all=data.settings.getInt("background-total-courses-"+source.name(),0),success=data.settings.getInt("background-success-courses-"+source.name(),0);if(all>0&&success==all)time=Math.max(time,bg);}
+            parts.add(name(source)+" "+stamp(time));}
+        return String.join("  ·  ",parts);
+    }
+    private void quickHome(){
+        if(selected!=0||activeScroll==null||isFinishing()||isDestroyed())return;
+        int y=activeScroll.getScrollY();ScrollView page=activeScroll;body.removeAllViews();home();addPress(body);page.post(()->page.scrollTo(0,y));
+    }
+    private long lastQuickStart;
+    private void askAssignmentNotifications(){
+        if(data==null||!resumed||!hasWindowFocus()||!linked(Source.USST)&&!linked(Source.CHAOXING)||data.settings.getBoolean("new-assignment-notification-asked",false))return;
+        data.settings.edit().putBoolean("new-assignment-notification-asked",true).apply();
+        if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0){
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},87);
+        }
+    }
+    private void suspendQuickRefresh(){
+        QUICK_GENERATION.incrementAndGet();quickSuspended=true;quickRefreshing=false;quickSources=quickTotal=quickFinished=quickFailed=0;quickSourceFailed.clear();
+        stopService(new Intent(this,SchoolWorkRefreshService.class));stopService(new Intent(this,CxWorkRefreshService.class));
+    }
+    private static boolean quickGenerationValid(long generation,Source source,android.content.SharedPreferences prefs){
+        if(generation!=QUICK_GENERATION.get())return false;
+        return source==Source.USST&&prefs.contains("campus-connected")?prefs.getBoolean("campus-connected",false):prefs.getBoolean("linked-"+source,false);
+    }
+    private boolean quickLive(long generation,Source source){return quickRefreshing&&!quickSuspended&&data!=null&&!isDestroyed()&&!isFinishing()&&quickGenerationValid(generation,source,data.settings);}
+    private void autoQuickRefresh(){
+        if(!resumed||data==null||quickSuspended||quickRefreshing||!refreshQueue.isEmpty()||System.currentTimeMillis()-lastQuickStart<20_000L)return;
+        if(!linked(Source.USST)&&!linked(Source.CHAOXING))return;
+        quickRefreshAll(false);
+    }
+    private void quickRefreshAll(){quickRefreshAll(true);}
+    private void quickRefreshAll(boolean manual){
+        if(quickSuspended||quickRefreshing||data==null)return;
+        EnumMap<Source,JSONArray> plans=new EnumMap<>(Source.class);quickTotal=quickFinished=quickFailed=0;quickSourceFailed.clear();
+        for(Source source:Source.values())if(linked(source)&&Operations.enabled(source.name())){
+            JSONArray r=data.workRoster(source);if(r.length()>0){plans.put(source,r);quickTotal+=r.length();}
+        }
+        if(plans.isEmpty()){if(manual)Toast.makeText(this,"请先在账号管理完成首次同步",Toast.LENGTH_SHORT).show();return;}
+        quickRefreshing=true;lastQuickStart=System.currentTimeMillis();quickSources=plans.size();quickHome();
+        long generation=QUICK_GENERATION.incrementAndGet();plans.forEach((source,roster)->quickBatch(source,roster,0,generation));
+    }
+    private void quickBatch(Source source,JSONArray roster,int offset,long generation){
+        if(!quickLive(generation,source))return;
+        if(offset>=roster.length()){
+            if(quickSourceFailed.getOrDefault(source,0)==0&&data!=null){android.content.SharedPreferences prefs=data.settings;Repository.IO.execute(()->{if(quickGenerationValid(generation,source,prefs))prefs.edit().putLong("work-last-success-"+source.name(),System.currentTimeMillis()).apply();});}
+            if(--quickSources<=0){quickRefreshing=false;quickHome();updateAlarms();if(quickFailed>0)Toast.makeText(this,"部分作业未更新，保留已有记录",Toast.LENGTH_SHORT).show();}
+            return;
+        }
+        JSONArray group=new JSONArray();int end=Math.min(offset+3,roster.length());
+        for(int j=offset;j<end;j++)group.put(roster.optJSONObject(j));
+        int[] found={0};boolean[] finished={false};String token=UUID.randomUUID().toString();Class<?> service=source==Source.USST?SchoolWorkRefreshService.class:CxWorkRefreshService.class;
+        android.os.ResultReceiver receiver=new android.os.ResultReceiver(handler){
+            @Override protected void onReceiveResult(int code,Bundle r){
+                if(r==null||finished[0]||!quickLive(generation,source)||!token.equals(r.getString("batchId")))return;
+                if(code==3){finished[0]=true;int absent=Math.max(0,end-offset-found[0]);quickFailed+=absent;quickFinished+=absent;quickSourceFailed.merge(source,absent,Integer::sum);quickBatch(source,roster,end,generation);return;}
+                if(!"course".equals(r.getString("event"))||found[0]>=end-offset)return;
+                found[0]++;quickFinished++;if(code!=1){quickFailed++;quickSourceFailed.merge(source,1,Integer::sum);}
+                String rows=r.getString("rows"),id=r.getString("id"),title=r.getString("course"),url=r.getString("url");
+                if((code==1||code==2)&&rows!=null&&id!=null&&title!=null&&url!=null){
+                    Repository.read(MainActivity.this,next->{if(quickGenerationValid(generation,source,next.settings))next.mergeCourseWork(source,id,title,url,rows,code==1,r.getString("canonicalUrl"));},()->{if(quickGenerationValid(generation,source,data.settings)){quickHome();updateAlarms();}});
+                }else quickHome();
+            }
+        };
+        try{startService(new Intent(this,service).putExtra("batchId",token).putExtra("courses",group.toString()).putExtra("receiver",receiver));}
+        catch(Exception e){finished[0]=true;quickFailed+=end-offset;quickFinished+=end-offset;quickSourceFailed.merge(source,end-offset,Integer::sum);quickBatch(source,roster,end,generation);return;}
+        handler.postDelayed(()->{if(finished[0]||!quickLive(generation,source))return;finished[0]=true;int absent=Math.max(0,end-offset-found[0]);quickFailed+=Math.max(1,absent);quickFinished+=absent;quickSourceFailed.merge(source,Math.max(1,absent),Integer::sum);stopService(new Intent(this,service));quickBatch(source,roster,end,generation);},22000L);
+    }
+
+    private void refreshAll() {
+        if (!refreshQueue.isEmpty()||quickRefreshing) return;
+        if(!showNotices){quickRefreshAll();return;}
+        workOnlyQueue=false;
+        for (Source source : Source.values()) {
+            if (linked(source)&&Operations.enabled(source.name())) refreshQueue.add(source);
+        }
+        refreshNext();
+    }
+
+    private void refreshNext() {
+        Source source = refreshQueue.poll();
+        if (source != null) launch(source, true, false, null,workOnlyQueue);
+    }
+
+    private void launch(Source source, boolean sync, boolean clear, String url) {launch(source,sync,clear,url,false);}
+    private void launch(Source source, boolean sync, boolean clear, String url,boolean workOnly) {
+        if(!clear&&!Operations.enabled(source.name())){Operations.message(this,"平台维护中");refreshNext();return;}
+        suspendQuickRefresh();Class<?> platform = source == Source.USST ? PlatformActivity.School.class : PlatformActivity.Chaoxing.class;
+        Intent intent = new Intent(this, platform).putExtra("rules",Operations.rules()).putExtra("sync", sync).putExtra("clear", clear).putExtra("workOnly",workOnly);
+        if (url != null) intent.putExtra("url", url);
+        if(!clear&&source==Source.CHAOXING){
+            intent.putStringArrayListExtra("currentCourseNames",currentCourseNames()).putStringArrayListExtra("knownCourseNames",knownCourseNames());
+            if(!sync){intent.putExtra("syncAfterLogin",true);data.settings.edit().putBoolean("cx-onboarding-offered",true).remove("cx-onboarding-pending").apply();}
+            ArrayList<String> yes=new ArrayList<>(),no=new ArrayList<>();
+            pending().keys().forEachRemaining(id->{if(data.settings.contains(choice(id)))
+                (data.settings.getBoolean(choice(id),false)?yes:no).add(id);});
+            intent.putStringArrayListExtra("accepted",yes).putStringArrayListExtra("ignored",no);
+        }
+        startActivityForResult(intent, (clear ? 20 : 10) + source.ordinal());
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent intent) {
+        super.onActivityResult(request, result, intent);
+        if(request==95){
+            if(result==RESULT_OK&&intent!=null&&data!=null&&data.settings.getBoolean("campus-connected",false)){int rank=intent.getIntExtra("rank",0),total=intent.getIntExtra("total",0);long stamp=intent.getLongExtra("time",0);if(rank>0&&total>=rank&&stamp>0){data.settings.edit().putInt("official-major-rank",rank).putInt("official-major-total",total).putLong("official-major-rank-time",stamp).apply();show();}}return;
+        }
+        if(request==94){
+            if(result==RESULT_OK&&intent!=null)try{
+                Source source=Source.valueOf(intent.getStringExtra("taskSource"));String id=intent.getStringExtra("taskIdentity"),raw=intent.getStringExtra("taskStatus");
+                Submission state=Set.of("已交","已提交","已交付","Submitted").contains(raw)?Submission.SUBMITTED:Set.of("未交","未提交","Not submitted").contains(raw)?Submission.NOT_SUBMITTED:Submission.UNKNOWN;
+                if(state!=Submission.UNKNOWN)Repository.read(this,next->next.updateOne(source,id,raw,state),()->{show();updateAlarms();});
+            }catch(Exception ignored){}
+            return;
+        }
+        if(request==93){if(result==RESULT_OK&&intent!=null&&data!=null){String amount=intent.getStringExtra("amount");String prefix="electric".equals(intent.getStringExtra("service"))?"campus-power-":"campus-card-";if(amount!=null&&amount.matches("[0-9]{1,7}(?:[.][0-9]{1,3})?")){data.settings.edit().putString(prefix+"balance",amount).putLong(prefix+"time",intent.getLongExtra("time",System.currentTimeMillis())).apply();show();}}return;}
+        if(request>=90&&request<=92){
+            if(result!=RESULT_OK||intent==null)return;
+            Runnable apply=()->{
+                int n=intent.getIntExtra("index",0);
+                if(request==90){termFilter=n==0?"":intent.getStringExtra("option");show();}
+                if(request==91)setLead(n);
+                if(request==92){
+                    String[] ids=intent.getStringArrayExtra("ids");boolean[] picks=intent.getBooleanArrayExtra("active");
+                    android.content.SharedPreferences.Editor edit=data.settings.edit();
+                    for(int i=0;i<ids.length;i++)edit.putBoolean(choice(ids[i]),picks[i]);
+                    edit.apply();launch(Source.CHAOXING,true,false,null);
+                }
+            };
+            if(data!=null)apply.run();else Repository.read(this,d->{},apply);
+            return;
+        }
+        if(request!=30&&request!=31&&request!=10&&request!=11&&request!=20&&request!=21)return;
+        suspendQuickRefresh();
+        Repository.read(this,next->{
+            if(request==31){
+                if(result==RESULT_OK){stopService(new Intent(this,CardRefreshService.class));stopService(new Intent(this,CardSpendingService.class));stopService(new Intent(this,DormRefreshService.class));spendingUpdating=false;spendingRequested=0;dormUpdating=false;dormRequested=0;cardUpdating=false;cardRefreshRequested=0;next.clear(Source.USST);next.settings.edit().putBoolean("campus-connected",false).remove("display-name").remove("campus-student-name").remove("campus-verified-name").remove("campus-card-balance").remove("campus-card-time").remove("campus-spending").remove("campus-dorm-reading").remove("official-major-rank").remove("official-major-total").remove("official-major-rank-time").remove("campus-power-balance").remove("campus-power-time").apply();getSharedPreferences("campus-services",0).edit().clear().apply();}
+            }else if(request==30){
+                if(result==RESULT_OK||result==RegistrarActivity.AUTHENTICATED){
+                    boolean first=!next.settings.getBoolean("campus-connected",false)&&!next.settings.getBoolean("linked-CHAOXING",false)&&!next.settings.getBoolean("cx-onboarding-offered",false);
+                    var editor=next.settings.edit().putBoolean("campus-connected",true).remove("campus-spending").remove("campus-dorm-reading").remove("official-major-rank").remove("official-major-total").remove("official-major-rank-time");spendingRequested=0;dormRequested=0;
+                    if(first)editor.putBoolean("cx-onboarding-pending",true);
+                    editor.apply();
+                }
+            }else{
+                Source source=Source.values()[request%10];
+                if(request>=20&&result==RESULT_OK){
+                    next.clear(source);
+                    if(source==Source.USST)next.settings.edit().putBoolean("campus-connected",false).apply();
+                }else if(request<20&&result==RESULT_OK){
+                    next.accept(source);
+                    Outcome o=next.sync.get(source).outcome();
+                    if(o==Outcome.COMPLETE||o==Outcome.PARTIAL)next.settings.edit().putBoolean("linked-"+source,true).apply();
+                }else if(request<20&&result==PlatformActivity.LOGIN_SEEN)next.settings.edit().putBoolean("linked-"+source,true).apply();
+                else if(request<20&&result==RESULT_FIRST_USER)next.error(source);
+            }
+        },()->{
+            quickSuspended=false;
+            if(request==30&&(result==RESULT_OK||result==RegistrarActivity.AUTHENTICATED)){selected=0;showPastDue=false;}
+            if(result==RESULT_CANCELED)refreshQueue.clear();
+            if(request>=20&&request!=30&&result==RESULT_OK)Toast.makeText(this,"本地数据已清除",Toast.LENGTH_SHORT).show();
+            int y=activeScroll==null||request==30?0:activeScroll.getScrollY();
+            if(selected==0&&request<20&&activeScroll!=null){
+                body.removeAllViews();home();addPress(body);
+            }else{animated=false;show();}
+            ScrollView target=activeScroll;target.post(()->target.scrollTo(0,y));
+            if(request==30&&result==RESULT_OK)launch(Source.USST,true,false,null);
+            else if((request==11||request==30)&&data.settings.getBoolean("cx-onboarding-pending",false))maybeOfferLearning();
+            else if(request<30)refreshNext();
+        });
+    }
+    private void maybeOfferLearning(){
+        if(data==null||!data.settings.getBoolean("cx-onboarding-pending",false)||isFinishing()||isDestroyed())return;
+        data.settings.edit().remove("cx-onboarding-pending").putBoolean("cx-onboarding-offered",true).apply();
+        if(linked(Source.CHAOXING))return;
+        new AlertDialog.Builder(this).setTitle("同步学习通数据？")
+            .setMessage("同步当前学期的作业与通知。也可以跳过，以后在『我的』→账号管理进行绑定。")
+            .setNegativeButton("跳过",null).setPositiveButton("登录学习通",(d,n)->launch(Source.CHAOXING,false,false,null)).show();
+    }
+    private void heading(String text) {
+        TextView heading = label(text, 32, INK, true);
+        heading.setAccessibilityHeading(true);
+        body.addView(heading);
+        space(16);
+    }
+
+    private void rule() {
+        View line = new View(this);
+        line.setBackgroundColor(RULE);
+        body.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
+        space(16);
+    }
+
+    private void action(String name, boolean primary, Runnable onClick) {
+        android.widget.Button view = new android.widget.Button(this);
+        view.setText(name);
+        view.setAllCaps(false);
+        view.setTextSize(16);
+        view.setTextColor(primary ? getColor(R.color.on_primary) : ACCENT);
+        view.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
+        view.setMinimumHeight(dp(52));
+        view.setPadding(dp(16), dp(12), dp(16), dp(12));
+        view.setStateListAnimator(null);
+        view.setElevation(0);
+        view.setBackgroundTintList(null);
+        view.setBackground(ripple(primary ? getColor(R.color.accent) : getColor(R.color.surface),dp(26)));
+        view.setOnClickListener(clicked -> onClick.run());
+        LinearLayout.LayoutParams buttonParams=new LinearLayout.LayoutParams(-1,-2);buttonParams.topMargin=dp(6);buttonParams.bottomMargin=dp(2);body.addView(view,buttonParams);
+    }
+
+    private RippleDrawable ripple(int fill, int radius) {
+        GradientDrawable surface = new GradientDrawable();
+        surface.setColor(fill);
+        surface.setCornerRadius(radius);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(getColor(R.color.surface));
+        mask.setCornerRadius(radius);
+        return new RippleDrawable(ColorStateList.valueOf(0x186b5963), surface, mask);
+    }
+
+    private void space(int height) {
+        body.addView(new View(this), new LinearLayout.LayoutParams(1, dp(height)));
+    }
+
+    private LinearLayout column() {
+        LinearLayout result = new LinearLayout(this);
+        result.setOrientation(LinearLayout.VERTICAL);
+        return result;
+    }
+
+    private TextView label(String text, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        Chrome.type(view,size);
+        view.setTextColor(color);
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
+    }
+
+    private int dp(int value) {
+        int token=switch(value){case 4->R.dimen.gap_4;case 8->R.dimen.gap_8;case 12->R.dimen.gap_12;case 16->R.dimen.gap_16;case 20->R.dimen.gap_20;default->0;};
+        if(token!=0)return getResources().getDimensionPixelSize(token);
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private final class Icon extends android.widget.ImageView {
+        Icon(int index,int color){
+            super(MainActivity.this);
+            setImageResource(new int[]{R.drawable.nav_0,R.drawable.nav_1,R.drawable.nav_2,R.drawable.nav_3,R.drawable.nav_4}[index]);
+            setColorFilter(color);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+    }
+}

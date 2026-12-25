@@ -1,0 +1,403 @@
+package org.unione.app;
+
+import android.app.Activity;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.AtomicFile;
+import android.webkit.*;
+import android.widget.*;
+import org.json.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.ArrayList;
+
+public final class RegistrarActivity extends Activity {
+    private static final String ENTRY = "https://jwgl.usst.edu.cn/sso/jziotlogin";
+    static final String CACHE = "registrar-data.json";
+    private CampusSignIn campusSignIn;
+    private WebView web;
+    private TextView status;
+    private Button read;
+    private Button back;
+    private LinearLayout root;
+    private Button retry;
+    private boolean readReady;
+    static final int AUTHENTICATED = RESULT_FIRST_USER + 2;
+    private boolean authenticated;
+    private String menuUrl;
+    private ProgressBar progress;
+    private FoxPanel fox;
+    private boolean navigationFailed;
+    private boolean syncing;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private static final List<String> KINDS = List.of("schedule", "exams", "grades", "plan");
+    private static final List<String> NAMES = List.of("课表", "考试", "成绩", "培养计划");
+    private final List<String> missing = new ArrayList<>();
+    private int savedSections;
+    private int retriedSection = -1;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        CampusSignIn.prepareProfile();
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout bar = new LinearLayout(this);
+        back = new Button(this);
+        back.setBackgroundResource(android.R.drawable.list_selector_background);
+        back.setTextColor(getColor(R.color.accent));
+        back.setStateListAnimator(null);
+        back.setText(getIntent().getBooleanExtra("startup", false) ? "稍后登录" : "返回");
+        back.setOnClickListener(v -> finish());
+        read = new Button(this);
+        read.setText("同步教务");
+        read.setEnabled(false);
+        read.setVisibility(android.view.View.GONE);
+        read.setOnClickListener(v -> syncRegistrar());
+        retry = new Button(this);
+        retry.setText("重新认证");
+        retry.setVisibility(android.view.View.GONE);
+        retry.setOnClickListener(v -> {
+            retry.setEnabled(false);
+            status.setText("正在重新打开学校认证…");
+            CookieManager.getInstance().removeAllCookies(ignored -> {
+                CookieManager.getInstance().flush();
+                retry.setEnabled(true);
+                open();
+            });
+        });
+        bar.addView(back);
+        bar.addView(read, new LinearLayout.LayoutParams(0, -2, 1));
+        bar.addView(retry);
+        root.addView(bar);
+        status = new TextView(this);
+        int inset = (int)(16 * getResources().getDisplayMetrics().density);
+        status.setPadding(inset + inset / 2, 0, inset, inset / 2);
+        status.setText("请在学校官方页面登录。");
+        root.addView(status);
+        progress = new SoftProgress(this);
+        progress.setIndeterminate(true);
+        if(fox!=null)fox.active(false); progress.setVisibility(android.view.View.GONE);
+        root.addView(progress);
+        campusSignIn = new CampusSignIn(this, root, () -> campusSignIn.submit(web, status));
+        Chrome.install(this,root);
+        fox=new FoxPanel(this,"正在同步本科教务",status,progress);
+        attachWebView();
+        if (getIntent().getBooleanExtra("clear", false)) {
+            CookieManager.getInstance().removeAllCookies(ignored -> {
+                WebStorage.getInstance().deleteAllData();
+                if (web != null) web.clearCache(true);
+                CookieManager.getInstance().flush();
+                Repository.IO.execute(()->{
+                    store().delete();
+                    runOnUiThread(()->{setResult(RESULT_OK);finish();});
+                });
+            });
+        } else open();
+    }
+
+    private void attachWebView() {
+        web = new WebView(this);
+        Chrome.progress(root,web);
+        web.setVisibility(android.view.View.INVISIBLE);
+        root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setBuiltInZoomControls(true);
+        settings.setDisplayZoomControls(false);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (!request.isForMainFrame()) return false;
+                Uri target = request.getUrl();
+                String path = routePath(target);
+                if ("http".equals(target.getScheme()) && target.getUserInfo() == null
+                        && "GET".equals(request.getMethod()) && path != null
+                        && (("ehall.usst.edu.cn".equals(target.getHost()) && path.startsWith("/amp-auth-adapter/"))
+                            || "jwgl.usst.edu.cn".equals(target.getHost()))) {
+                    view.loadUrl(target.buildUpon().scheme("https").build().toString());
+                    return true;
+                }
+                if (allowed(target)) return false;
+                setUnavailable("学校统一认证跳转未完成，请重试。");
+                return true;
+            }
+
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                if (!CampusSignIn.officialForm(url)) view.setAlpha(0f);
+                view.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);
+            }
+
+            @Override public void onPageFinished(WebView view, String url) {
+                if (navigationFailed) return;
+                if (CampusSignIn.officialForm(url)) {
+                    syncing = false;
+                    if(fox!=null)fox.active(false); progress.setVisibility(android.view.View.GONE);
+                    view.setAlpha(1f); view.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO); view.setOnTouchListener(null); campusSignIn.arrive(view, status);
+                    return;
+                }
+                if(isRegistrar(Uri.parse(url)))campusSignIn.hide(view);
+                view.setAlpha(0f); view.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS); view.setOnTouchListener((v,event)->true);
+                Uri page = Uri.parse(url);
+                String path = routePath(page);
+                boolean registrar = isRegistrar(page) && path != null && path.startsWith("/jwglxt")
+                        && !path.contains("login");
+                view.getSettings().setJavaScriptCanOpenWindowsAutomatically(registrar);
+                if (syncing) return;
+                readReady = registrar;
+                read.setEnabled(registrar);
+                read.setVisibility(android.view.View.GONE);
+                if (registrar) {
+                    
+                    if (!authenticated && path.contains("/xtgl/index_initMenu")) {
+                        authenticated = true;
+                        menuUrl = url;
+                        setResult(AUTHENTICATED);
+                        back.setText("返回");
+                    }
+                    CookieManager.getInstance().flush();
+                    if (authenticated) {
+                        status.setText("正在准备教务数据…");
+                        fox.active(true); progress.setVisibility(android.view.View.VISIBLE);
+                        handler.postDelayed(RegistrarActivity.this::syncRegistrar, 2500);
+                    }
+                } else {
+                    status.setText("正在确认校园登录…"); handler.postDelayed(()->{if(!authenticated && url.equals(view.getUrl())) setUnavailable("未进入本科教务，请重新认证。");},9000);
+                }
+            }
+
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame()) setUnavailable("官方教务页面暂时不可达，请重试。");
+            }
+
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request,
+                                                       WebResourceResponse error) {
+                if (request.isForMainFrame()) setUnavailable("教务页面返回错误，请重试。");
+            }
+
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (view != web) return true;
+                root.removeView(view);
+                web = null;
+                view.destroy();
+                setUnavailable("教务页面显示中断，请重试。");
+                return true;
+            }
+        });
+    }
+
+    private void open() {
+        if (web == null) attachWebView();
+        campusSignIn.prepare(web);
+        navigationFailed = false;
+        readReady = false;
+        read.setEnabled(false);
+        read.setVisibility(android.view.View.GONE);
+        retry.setVisibility(android.view.View.GONE);
+        status.setText("正在打开学校统一认证…");
+        web.loadUrl(ENTRY);
+    }
+
+    private void setUnavailable(String message) {
+        campusSignIn.hide(web);
+        syncing = false;
+        if(fox!=null)fox.active(false); progress.setVisibility(android.view.View.GONE);
+        navigationFailed = true;
+        retry.setVisibility(android.view.View.VISIBLE);
+        readReady = false;
+        read.setEnabled(false);
+        read.setVisibility(android.view.View.GONE);
+        status.setText(message);
+    }
+
+    private static boolean allowed(Uri uri) {
+        String host = uri.getHost();
+        return "https".equals(uri.getScheme()) && uri.getUserInfo() == null
+                && ("jwgl.usst.edu.cn".equals(host) || "ehall.usst.edu.cn".equals(host)
+                || "ids6.usst.edu.cn".equals(host));
+    }
+
+    private static String routePath(Uri uri) {
+        String path = uri.getPath();
+        return path == null ? "" : path.replaceAll(";[^/]*", "");
+    }
+
+    private static boolean isRegistrar(Uri uri) {
+        return allowed(uri) && "jwgl.usst.edu.cn".equals(uri.getHost());
+    }
+
+    private AtomicFile store() {
+        return new AtomicFile(new File(getFilesDir(), CACHE));
+    }
+
+    private void syncRegistrar() {
+        if (web == null || !readReady || syncing) return;
+        syncing = true;
+        fox.active(true); progress.setVisibility(android.view.View.VISIBLE);
+        read.setVisibility(android.view.View.GONE);
+        missing.clear();
+        savedSections = 0;
+        retriedSection = -1;
+        status.setTextSize(20); status.setTextColor(getColor(R.color.ink)); status.setGravity(android.view.Gravity.CENTER);
+        int pad=(int)(24*getResources().getDisplayMetrics().density); status.setPadding(pad,pad*2,pad,pad);
+        progress.setIndeterminate(false); progress.setMax(KINDS.size());
+        read.setEnabled(false);
+        syncSection(0, 0, false, false);
+    }
+
+    private void syncSection(int index, int attempt, boolean opened, boolean queried) {
+        if (!syncing || web == null) return;
+        if (index == KINDS.size()) {
+            syncing = false;
+            if(fox!=null)fox.active(false); progress.setVisibility(android.view.View.GONE);
+            read.setVisibility(android.view.View.VISIBLE);
+            read.setEnabled(readReady);
+            if (savedSections > 0) setResult(RESULT_OK);
+            if (missing.isEmpty()) {
+                finish();
+                return;
+            }
+            status.setText(missing.isEmpty() ? "教务同步完成"
+                    : (savedSections > 0 ? "部分内容未更新：" : "教务同步失败：")
+                    + String.join("、", missing) + "。已有数据已保留。");
+            return;
+        }
+        String kind = KINDS.get(index); progress.setProgress(index,true);
+        if (attempt == 0 && menuUrl != null && !menuUrl.equals(web.getUrl())) {
+            web.loadUrl(menuUrl);
+            handler.postDelayed(() -> syncSection(index, 1, false, false), 900);
+            return;
+        }
+        status.setText("正在同步" + NAMES.get(index) + "…  " + (index + 1) + " / " + KINDS.size());
+        if (attempt >= 28) {
+            if (retriedSection != index && menuUrl != null) {
+                retriedSection = index;
+                web.loadUrl(menuUrl);
+                handler.postDelayed(() -> syncSection(index, 1, false, false), 1400);
+                return;
+            }
+            missing.add(NAMES.get(index));
+            syncSection(index + 1, 0, false, false);
+            return;
+        }
+        String url = web.getUrl();
+        if (url == null || !isRegistrar(Uri.parse(url)) || web.getProgress() < 100) {
+            handler.postDelayed(() -> syncSection(index, attempt + 1, opened, queried), 550);
+            return;
+        }
+        web.evaluateJavascript(Operations.apply(RegistrarTables.scriptFor(kind),getIntent().getStringExtra("rules")==null?"{}":getIntent().getStringExtra("rules")), value -> {
+            if (!syncing || web == null) return;
+            Repository.IO.execute(()->{
+                boolean accepted=accept(kind,value);
+                runOnUiThread(()->{
+                    if(!syncing||web==null||isDestroyed()||isFinishing())return;
+            if (accepted) {
+                savedSections++;
+                syncSection(index + 1, 0, false, false);
+                return;
+            }
+            if (!opened) {
+                web.evaluateJavascript(RegistrarTables.navigation(kind), action -> {
+                        handler.postDelayed(() -> syncSection(index, attempt + 1,
+                                "\"opened\"".equals(action), false), 550); });
+            } else if (!queried && attempt >= 3) {
+                web.evaluateJavascript(RegistrarTables.QUERY, action ->
+                        handler.postDelayed(() -> syncSection(index, attempt + 1, true, true), 550));
+            } else {
+                handler.postDelayed(() -> syncSection(index, attempt + 1, true, queried), 550);
+            }
+                });
+            });
+        });
+    }
+
+    private boolean accept(String kind, String value) {
+        if (value == null || "null".equals(value)) return false;
+        try {
+                JSONObject capture = new JSONObject(value);
+                JSONArray rows = capture.getJSONArray("rows");
+                if (!kind.equals(capture.getString("kind"))) return false;
+                boolean knownEmpty=rows.length()==0&&capture.optBoolean("empty")&&capture.optBoolean("complete")&&AcademicTerm.identify(capture.optString("term"))!=null;
+                if(rows.length()==0&&!knownEmpty)return false;
+                AtomicFile file = store();
+                JSONObject data = file.getBaseFile().exists()
+                        ? new JSONObject(new String(file.readFully(), StandardCharsets.UTF_8)) : new JSONObject();
+                String studentName=capture.optString("studentName");if(studentName.matches("[一-龥·]{2,8}"))data.put("studentName",studentName);
+                if (capture.has("modules") && capture.getJSONArray("modules").length()>0)
+                    data.put("modules",capture.getJSONArray("modules"));
+                data.put(kind, merge(kind,data.optJSONArray(kind),rows,capture.optBoolean("complete"),capture.optString("term")));
+                if(capture.optBoolean("complete")||knownEmpty)data.put("updated-"+kind,System.currentTimeMillis());
+                FileOutputStream output = file.startWrite();
+                try {
+                    output.write(data.toString().getBytes(StandardCharsets.UTF_8));
+                    file.finishWrite(output);
+                } catch (IOException error) {
+                    file.failWrite(output);
+                    throw error;
+                }
+                return true;
+            } catch (IOException | JSONException e) {
+                return false;
+            }
+    }
+
+    static JSONArray merge(String kind, JSONArray previous, JSONArray incoming) throws JSONException {return merge(kind,previous,incoming,false,"");}
+    private static AcademicTerm rowTerm(String kind,JSONObject row){
+        AcademicTerm t=Forecast.term(row);if(t==null&&kind.equals("exams")){java.time.Instant time=ExamTime.read(row.optString("time"));if(time!=null)t=AcademicTerm.at(time.atZone(AcademicTerm.SHANGHAI).toLocalDate());}return t;
+    }
+    static JSONArray merge(String kind,JSONArray previous,JSONArray incoming,boolean complete,String emptyTerm)throws JSONException{
+        LinkedHashMap<String, JSONObject> records = new LinkedHashMap<>();
+        java.util.Set<AcademicTerm> replace=new java.util.HashSet<>();
+        if(complete&&(kind.equals("schedule")||kind.equals("exams"))){
+            boolean known=true;for(int i=0;i<incoming.length();i++){AcademicTerm t=rowTerm(kind,incoming.getJSONObject(i));if(t==null){known=false;break;}replace.add(t);}
+            if(!known)replace.clear();
+            if(incoming.length()==0){AcademicTerm t=AcademicTerm.identify(emptyTerm);if(t!=null)replace.add(t);}
+        }
+        for (JSONArray group : new JSONArray[]{previous, incoming}) {
+            if (group == null) continue;
+            for (int index = 0; index < group.length(); index++) {
+                JSONObject row = group.getJSONObject(index);
+                if(group==previous&&replace.contains(rowTerm(kind,row)))continue;
+                String key = row.optString("code").isBlank() ? row.getString("name") : row.optString("code");
+                if (!kind.equals("plan")) key += "/" + row.optString("term");
+                if (kind.equals("exams")) key += "/" + row.optString("time");
+                if (kind.equals("schedule")) key += "/" + row.optString("meeting") + "/" + row.optString("room");
+                if (kind.equals("plan")) key += "/" + row.optString("requirement");
+                records.put(key, row);
+            }
+        }
+        return new JSONArray(records.values());
+    }
+
+    @Override public void onBackPressed() {
+        finish();
+    }
+
+    @Override protected void onDestroy() {
+        syncing = false;
+        handler.removeCallbacksAndMessages(null);
+        if (web != null) {
+            web.stopLoading();
+            web.destroy();
+        }
+        super.onDestroy();
+    }
+}
+
+
+
+
+
+
+

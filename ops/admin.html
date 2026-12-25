@@ -1,0 +1,56 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UniOne · 运维控制台</title>
+<style>
+:root{--red:#a8334d;--paper:#faf5f7;--text:#30232c;--muted:#71606b;--line:#e9e0e3;--pink:#fbe5e9}
+*{box-sizing:border-box}body{background:var(--paper);color:var(--text);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;margin:0}
+header{max-width:1080px;margin:30px auto 12px;padding:0 18px}h1,h2,p{margin:0}h1{font-size:34px;letter-spacing:-1px}h2{font-size:19px;margin-bottom:14px}header p,small,.hint{color:var(--muted)}
+main{max-width:1080px;margin:auto;padding:12px 18px 45px;display:grid;grid-template-columns:1.1fr 1fr;gap:16px}.card{padding:22px;border:1px solid var(--line);border-radius:24px;background:#fff;box-shadow:0 8px 28px #62203409;min-width:0}.span{grid-column:1/-1}
+label{display:block;margin:12px 0 4px;font-weight:600}input:not([type=checkbox]),textarea,select{font:inherit;border:1px solid var(--line);background:#fcfafb;color:var(--text);border-radius:12px;padding:10px 12px;width:100%}textarea{min-height:100px;resize:vertical}button{font:inherit;border:0;padding:11px 17px;border-radius:16px;background:var(--red);color:white;cursor:pointer;margin:8px 4px 0 0}button.secondary{background:var(--pink);color:var(--red)}button:disabled{opacity:.4;cursor:not-allowed}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}input[type=checkbox]{accent-color:var(--red)}#message{white-space:pre-wrap;color:var(--red);font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f8f4f6;border-radius:12px;padding:14px;max-height:260px;overflow:auto}
+@media(max-width:750px){main{grid-template-columns:1fr}.span{grid-column:auto}} 
+</style>
+<header><h1>UniOne <span style="color:var(--red)">运维</span></h1><p>本地安全控制台 · 生成签名公告、功能开关和版本更新配置</p></header>
+<main>
+<section class="card"><h2>发布公告</h2><label for="title">公告标题</label><input id="title" maxlength="70" placeholder="例如：新版本开放试用"><label for="body">正文</label><textarea id="body" maxlength="1500" placeholder="输入希望同学看到的内容"></textarea>
+<label><input id="popup" type="checkbox" checked> 下次打开 App 时弹出</label><button id="add">加入公告列表</button><button class="secondary" id="clearAnn">清除待发布公告</button><div id="history" class="hint">尚未加入公告。</div></section>
+<section class="card"><h2>版本更新</h2><div class="grid"><div><label for="version">版本名</label><input id="version" value="0.6.2"></div><div><label for="code">版本号</label><input id="code" type="number" min="1" value="8"></div></div><label for="apk">正式签名 APK（仅在本地计算哈希）</label><input id="apk" type="file" accept=".apk"><label for="url">APK 的 HTTPS 下载地址</label><input id="url" placeholder="https://你的域名/UniOne.apk"><p class="hint">校验文件、包名、版本与签名后才允许安装。安装需用户确认。</p></section>
+<section class="card"><h2>功能管理</h2><label><input id="registrar" type="checkbox" checked> 教务同步</label><label><input id="usst" type="checkbox" checked> 一网畅学</label><label><input id="cx" type="checkbox" checked> 学习通</label><div class="grid"><div><label for="revision">配置版本（每次递增）</label><input id="revision" type="number" min="1" value="1"></div><div><label for="days">有效天数</label><input id="days" type="number" min="1" max="90" value="30"></div></div><label for="old">导入上一版配置（可选）</label><input type="file" id="old" accept=".json"><small>导入后将保留历史公告并递增版本号。</small></section>
+<section class="card"><h2>签名与发布</h2><p class="hint">先生成或导入专用运维私钥。私钥仅留在本地，不发给 App 用户，也不上传服务器。</p><button id="generate" class="secondary">首次生成密钥</button><label for="pem">导入已有 PKCS#8 私钥 PEM</label><input type="file" id="pem" accept=".pem,.key,.txt"><div id="keyInfo" class="hint">尚未导入密钥。</div>
+<button id="export" disabled>生成 config.json 和 config.json.sig</button><p id="message"></p></section>
+<section class="card span"><h2>匿名使用概况</h2><p class="hint">独立的云端统计面板仅展示用户自愿开启的匿名安装活跃量、近五分钟在线量与版本分布，不记录校园账号、课程或成绩。请勿将运维签名私钥输入云端面板。</p>
+<label for="statsUrl">已部署的统计面板 HTTPS 地址</label><input id="statsUrl" type="url" placeholder="https://你的统计服务域名/"><button id="openStats" type="button">打开统计面板</button><p id="statsHint" class="hint">未配置线上统计服务时，不能获取实际使用数据。</p></section>
+<section class="card span"><h2>发布前预览</h2><pre id="preview">配置预览将在生成时显示。</pre><p class="hint">将导出的两个签名文件发布到你控制的 HTTPS 静态目录，并将公钥与完整 config.json 地址填入项目配置。控制台不会擅自上传任何文件。未配置真实托管地址之前，手机端不能远程接收。</p></section>
+</main>
+<script>
+'use strict';
+const $=s=>document.getElementById(s),encoder=new TextEncoder();
+let key=null, announcements=[],latest=null;
+const algorithm={name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'};
+function bytesToB64(bytes){let s='';for(const b of bytes)s+=String.fromCharCode(b);return btoa(s)}
+function fromB64(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
+function pem(type,b){return '-----BEGIN '+type+'-----\n'+bytesToB64(new Uint8Array(b)).match(/.{1,64}/g).join('\n')+'\n-----END '+type+'-----\n'}
+function save(name,text,type='text/plain'){const u=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+function say(s){$('message').textContent=s}
+function showAnn(){const h=$('history');h.replaceChildren();if(!announcements.length){h.textContent='尚未加入公告。';return}announcements.forEach(a=>{const p=document.createElement('p');p.textContent=a.title;h.append(p)})}
+$('add').onclick=()=>{const title=$('title').value.trim(),content=$('body').value.trim();if(!title||!content){say('请填写公告标题和正文');return}announcements.push({id:crypto.randomUUID(),title,content,popup:$('popup').checked});$('title').value='';$('body').value='';showAnn();say('公告已加入待签名配置。')};
+$('clearAnn').onclick=()=>{if(confirm('清除当前待发布公告列表？')){announcements=[];showAnn()}};
+$('old').onchange=async()=>{try{const c=JSON.parse(await $('old').files[0].text());$('revision').value=Math.max(1,Number(c.revision||0)+1);announcements=Array.isArray(c.announcements)?c.announcements.filter(x=>x&&typeof x.title==='string'&&typeof x.content==='string'):c.announcement?.id?[c.announcement]:[];latest=c.latestVersion||null;if(latest){$('version').value=latest.name;$('code').value=latest.code;$('url').value=latest.url||''}$('registrar').checked=c.featureFlags?.registrar!==false;$('usst').checked=c.featureFlags?.USST!==false;$('cx').checked=c.featureFlags?.CHAOXING!==false;showAnn();say('已导入配置。请确认后重新签名。')}catch(e){say('配置读取失败。')}};
+$('generate').onclick=async()=>{if(!confirm('生成新的运维签名密钥？已有发布版必须继续使用原签名密钥。'))return;try{const pair=await crypto.subtle.generateKey({...algorithm,modulusLength:3072,publicExponent:new Uint8Array([1,0,1])},true,['sign','verify']);key=pair.privateKey;const privateBytes=await crypto.subtle.exportKey('pkcs8',pair.privateKey),publicBytes=await crypto.subtle.exportKey('spki',pair.publicKey);save('UniOne-operations-private.pem',pem('PRIVATE KEY',privateBytes));save('UniOne-operations-public-base64.txt',bytesToB64(new Uint8Array(publicBytes)));$('keyInfo').textContent='已生成密钥，请妥善保管下载的私钥。';$('export').disabled=false;say('密钥生成成功。不得上传私钥。')}catch(e){say('密钥生成失败：'+e.message)}};
+$('pem').onchange=async()=>{try{const content=await $('pem').files[0].text();const raw=content.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,'');key=await crypto.subtle.importKey('pkcs8',fromB64(raw),algorithm,false,['sign']);$('keyInfo').textContent='运维私钥已在本地载入。';$('export').disabled=false;say('可签名发布配置。')}catch(e){say('无法导入密钥；请选择正确 PKCS#8 私钥。')}};
+$('export').onclick=async()=>{try{
+    if(!key)throw new Error('请先载入密钥');
+    const revision=Number($('revision').value),days=Number($('days').value);
+    if(!Number.isSafeInteger(revision)||revision<1||!Number.isInteger(days)||days<1||days>90)throw new Error('版本号或有效期无效');
+    const config={revision,expires:Math.floor(Date.now()/1000)+days*86400,announcements,announcement:announcements.at(-1)||null,
+      featureFlags:{registrar:$('registrar').checked,USST:$('usst').checked,CHAOXING:$('cx').checked},selectors:{}};
+    const url=$('url').value.trim(),code=Number($('code').value),name=$('version').value.trim(),file=$('apk').files[0];
+    if(url||file){const u=new URL(url);if(u.protocol!=='https:'||u.username||u.password||u.hash||!Number.isInteger(code)||code<=0||!name)throw new Error('更新地址或版本号无效');
+        if(file){const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());latest={code,name,url,sha256:Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')}}
+        else if(!latest||latest.url!==url||latest.code!==code||latest.name!==name||!/^[a-f0-9]{64}$/i.test(latest.sha256||''))throw new Error('请选同一版本的正式签名 APK 以计算 SHA-256');
+        config.latestVersion=latest;
+    }
+    const json=JSON.stringify(config,null,2);
+    const signature=await crypto.subtle.sign(algorithm,key,encoder.encode(json));$('preview').textContent=json;
+    save('config.json',json,'application/json');save('config.json.sig',bytesToB64(new Uint8Array(signature)));
+    say('签名完成。将 config.json 和 config.json.sig 原样发布到 HTTPS 目录。');
+}catch(e){say(e.message||'生成配置失败')}};
+$('openStats').addEventListener('click',()=>{try{const u=new URL($('statsUrl').value.trim());if(u.protocol!=='https:'||u.username||u.password||u.hash)throw new Error();window.open(u.href,'_blank','noopener,noreferrer');$('statsHint').textContent='已打开独立统计面板。'}catch{$('statsHint').textContent='请先填写有效的 HTTPS 统计面板地址。'}});
+</script></html>

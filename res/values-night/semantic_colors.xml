@@ -1,0 +1,17 @@
+<resources>
+    <color name="course_blue">#294667</color>
+    <color name="course_green">#244A3D</color>
+    <color name="course_violet">#44375F</color>
+    <color name="course_gold">#554626</color>
+    <color name="course_aqua">#254F54</color>
+    <color name="course_peach">#634334</color>
+    <color name="course_rose">#5B3B53</color>
+    <color name="course_lime">#3D4D2B</color>
+    <color name="course_periwinkle">#343C64</color>
+    <color name="course_cyan">#254B5E</color>
+    <color name="calendar_active">#263442</color>
+    <color name="exam_tint">#4B3B21</color>
+    <color name="exam_mark">#FFD695</color>
+    <color name="module_violet">#C7B5F4</color>
+    <color name="module_blue">#A4D0FB</color>
+</resources>

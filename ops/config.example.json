@@ -1,0 +1,21 @@
+{
+  "revision": 1,
+  "expires": 0,
+  "announcement": {
+    "id": "",
+    "title": "",
+    "content": "",
+    "popup": false
+  },
+  "featureFlags": {
+    "registrar": true,
+    "USST": true,
+    "CHAOXING": true
+  },
+  "latestVersion": {
+    "code": 8,
+    "name": "0.6.2",
+    "url": "", "sha256": ""
+  },
+  "selectors": {}
+}
