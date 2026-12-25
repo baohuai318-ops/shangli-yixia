@@ -1,6 +1,6 @@
 {
-  "revision": 1,
-  "expires": 1829745127,
+  "revision": 2,
+  "expires": 1829745622,
   "announcement": {
     "id": "release-068",
     "title": "欢迎使用上理一下",
@@ -15,8 +15,8 @@
   "latestVersion": {
     "code": 14,
     "name": "0.6.8",
-    "url": "",
-    "sha256": ""
+    "url": "https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/shangli-yixia-0.6.8.apk",
+    "sha256": "015914e8600fca27470ac6dc6cc1aa8876ec821c62e9843dfba6bb28f04ba906"
   },
   "selectors": {}
 }
