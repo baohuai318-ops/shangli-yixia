@@ -109,7 +109,9 @@ public final class CxWorkRefreshService extends Service {
     private static String identityParam(Uri u,String... names){try{for(String name:names){String id=u.getQueryParameter(name);if(id!=null&&!id.isEmpty())return id;}return "";}catch(Exception e){return "";}}
     private static boolean legacyPage(Job job,Uri u){return validLegacyOrigin(job.url)&&job.origin.equals(u);}
     private static boolean coursePage(Job job,Uri u){
-        if(!validCourse(u)||!job.origin.getHost().equals(u.getHost()))return false;
+        if(!validCourse(u))return false;
+        if(validLegacyOrigin(job.url)&&CxDirectWorkList.courseReadRedirect(job.url,u.toString()))return true;
+        if(!job.origin.getHost().equals(u.getHost()))return false;
         if(validLegacyOrigin(job.url))return legacyRedirectMatches(job.url,u.toString());
         if(job.origin.equals(u))return true;
         String id=identityParam(job.origin,"courseid","courseId"),clazz=identityParam(job.origin,"clazzid","clazzId","classId");

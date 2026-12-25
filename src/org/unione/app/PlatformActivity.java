@@ -497,7 +497,7 @@ public class PlatformActivity extends Activity {
             case "schoolWork", "schoolNotices", "cxCourses", "cxWork", "cxNotices" ->
                     path.equals(Uri.parse(page.url()).getPath());
             case "cxHome" -> "i.chaoxing.com".equals(current.getHost()) && path.equals("/base");
-            case "cxCourse", "cxNoticeCourse", "cxWorkFrame" -> {Uri expected=Uri.parse(page.url());String currentUrl=current.toString();var identity=CxDirectWorkList.courseIdentity(page.url());yield CxWorkRefreshService.validCourse(current)&&Objects.equals(expected.getHost(),current.getHost())&&(page.url().equals(currentUrl)||CxWorkRefreshService.legacyRedirectMatches(page.url(),currentUrl)||identity!=null&&identity.equals(CxDirectWorkList.courseIdentity(currentUrl)));}
+            case "cxCourse", "cxNoticeCourse", "cxWorkFrame" -> {Uri expected=Uri.parse(page.url());String currentUrl=current.toString();var identity=CxDirectWorkList.courseIdentity(page.url());yield CxWorkRefreshService.validCourse(current)&&(CxWorkRefreshService.validLegacyOrigin(page.url())&&CxDirectWorkList.courseReadRedirect(page.url(),currentUrl)||Objects.equals(expected.getHost(),current.getHost())&&(page.url().equals(currentUrl)||CxWorkRefreshService.legacyRedirectMatches(page.url(),currentUrl)||identity!=null&&identity.equals(CxDirectWorkList.courseIdentity(currentUrl))));}
             default -> false;
         };
     }

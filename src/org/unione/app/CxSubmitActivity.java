@@ -71,7 +71,9 @@ public final class CxSubmitActivity extends Activity {
     }
     private boolean official(Uri u){return u!=null&&CxWorkRefreshService.official(u)&&u.getFragment()==null;}
     private boolean course(Uri u){
-        if(!official(u)||!CxWorkRefreshService.validAuthorizedOrigin(u)||!Objects.equals(sourceUri.getHost(),u.getHost()))return false;
+        if(!official(u)||!CxWorkRefreshService.validAuthorizedOrigin(u))return false;
+        if(CxWorkRefreshService.validLegacyOrigin(source)&&CxDirectWorkList.courseReadRedirect(source,u.toString()))return true;
+        if(!Objects.equals(sourceUri.getHost(),u.getHost()))return false;
         if(sourceUri.equals(u))return true;
         if(CxWorkRefreshService.legacyRedirectMatches(source,u.toString()))return true;
         return CxWorkRefreshService.validCourse(u)&&courseId.equals(param(u,"courseid","courseId"))&&
