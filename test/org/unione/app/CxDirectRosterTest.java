@@ -12,7 +12,43 @@ public final class CxDirectRosterTest {
     }
     static String body(JSONObject... channels)throws Exception{return new JSONObject().put("result",1).put("channelList",new JSONArray(Arrays.asList(channels))).toString();}
     static long deadline(){return System.nanoTime()+10_000_000_000L;}
+    static String todo(String cid,String clazz,String title,String extra){
+        return "<li data='https://mooc1-api.chaoxing.com/mooc-ans/android/mtaskmsgspecial?taskrefId=10&amp;courseId="+cid+"&amp;clazzId="+clazz+"&amp;type=work'><div role='option'><p>Test</p><span>\u672a\u4ea4</span><span>"+title+"</span></div><span class='time'>"+extra+"</span></li>";
+    }
+    static void aliases()throws Exception{
+        var now=java.time.Instant.parse("2026-12-26T03:00:00Z");var current=new AcademicTerm(2026,1);
+        var base=CxDirectRoster.parse(body(channel("11","22","33","Old classroom label"),channel("44","55","66","Another old label")),null);
+        var trace=new CxDirectRoster.Trace();
+        String claimed="Current English",deadline="\u5269\u4f59 375\u5c0f\u65f6 21\u5206\u949f";
+        String item=todo("33","11","\u3010"+claimed+"\u3011",deadline);
+        var result=CxDirectRoster.applyAliases(base,item,now,List.of(claimed),current,trace);
+        ok(result.rows().getJSONObject(0).getString("title").equals(claimed)&&trace.summary().contains("aliasApplied=1"),"verified alias applies");
+        ok(result.rows().getJSONObject(0).getString("url").equals(base.rows().getJSONObject(0).getString("url"))&&result.rows().length()==base.rows().length(),"alias preserves identity and roster count");
+        ok(CxDirectRoster.applyAliases(base,todo("33","99",claimed,deadline),now,List.of(claimed),current,new CxDirectRoster.Trace())==base,"wrong class rejected");
+        ok(CxDirectRoster.applyAliases(base,todo("99","11",claimed,deadline),now,List.of(claimed),current,new CxDirectRoster.Trace())==base,"wrong course rejected");
+        ok(CxDirectRoster.applyAliases(base,item,now,List.of("English"),current,new CxDirectRoster.Trace())==base,"substring rejected");
+        ok(CxDirectRoster.applyAliases(base,todo("33","11","Current...",""+deadline),now,List.of(claimed),current,new CxDirectRoster.Trace())==base,"truncated title rejected");
+        String titled=todo("33","11","Current...",deadline).replace("<span>Current...</span>","<span title='\u300aCurrent English\u300b'>Current...</span>");
+        ok(CxDirectRoster.applyAliases(base,titled,now,List.of(claimed),current,new CxDirectRoster.Trace()).rows().getJSONObject(0).getString("title").equals(claimed),"full official title recovers truncated visible course");
+        String wrapped=todo("33","11","\u300a"+claimed+"\u300b",deadline);
+        ok(CxDirectRoster.applyAliases(base,wrapped,now,List.of(claimed),current,new CxDirectRoster.Trace()).rows().getJSONObject(0).getString("title").equals(claimed),"book-title wrapper exact");
+        String inconsistent=todo("33","11",claimed,deadline).replace("<span>"+claimed+"</span>","<span title='Different'>"+claimed+"</span>");
+        ok(CxDirectRoster.applyAliases(base,inconsistent,now,List.of(claimed),current,new CxDirectRoster.Trace())==base,"conflicting nontruncated metadata rejected");
+        var directTrace=new CxDirectRoster.Trace();
+        var directBase=CxDirectRoster.parse(body(channel("11","22","33",claimed)),null);
+        CxDirectRoster.applyAliases(directBase,wrapped,now,List.of(claimed),current,directTrace);
+        ok(directTrace.summary().contains("rosterTitleWhitelistRows=1"),"direct roster match count only");
+        ok(CxDirectRoster.applyAliases(base,item+todo("66","44",claimed,deadline),now,List.of(claimed),current,new CxDirectRoster.Trace())==base,"duplicate claims rejected");
+        ok(CxDirectRoster.applyAliases(base,item,now,List.of(claimed),new AcademicTerm(2025,1),new CxDirectRoster.Trace())==base,"wrong term rejected");
+        ok(CxDirectRoster.applyAliases(base,todo("33","11",claimed,"2024-12-26"),now,List.of(claimed),current,new CxDirectRoster.Trace())==base,"no active deadline rejected");
+        var established=CxDirectRoster.parse(body(channel("11","22","33","Old classroom label"),channel("44","55","66",claimed)),null);
+        ok(CxDirectRoster.applyAliases(established,item,now,List.of(claimed),current,new CxDirectRoster.Trace())==established,"never overwrite established current label");
+        var old=channel("11","22","33","Old classroom label");old.put("semesterName","2025-2026-1");
+        var historical=CxDirectRoster.parse(body(old),null);
+        ok(CxDirectRoster.applyAliases(historical,item,now,List.of(claimed),current,new CxDirectRoster.Trace())==historical,"explicit past course rejected");
+    }
     public static void main(String[] args)throws Exception{
+        aliases();
         String raw=body(channel("11","22","33","概率论"),channel(44,55,66,"常微分方程"),channel("77","88","99","C程序设计"),channel("111","222","333","交互综合英语"));
         var result=CxDirectRoster.parse(raw,null);JSONArray rows=result.rows();
         ok(!result.partial()&&rows.length()==4,"four explicit channels");
@@ -44,6 +80,9 @@ public final class CxDirectRosterTest {
         ok(CxDirectRoster.fetch(deadline(),u->"UID=123",null,(u,c,d)->new CxDirectRoster.Response(302,raw))==null,"redirect rejected");
         cookies[0]=0;ok(CxDirectRoster.fetch(deadline(),u->"UID=123; fid=9; sid="+(++cookies[0]),null,(u,c,d)->new CxDirectRoster.Response(200,raw))!=null,"same provider UID with rotating session cookie accepts roster");
         ok(CxDirectRoster.fetch(deadline(),u->"cookie\r\nbad",null,(u,c,d)->{throw new AssertionError("no network");})==null,"header injection rejected");
-        System.out.println(count+" native CX roster identity/session/shape assertions passed");
+        var mislabeled=CxDirectRoster.fetch(deadline(),u->"UID=123",null,(u,c,d)->new CxDirectRoster.Response(200,raw,"html"));
+        ok(mislabeled!=null&&mislabeled.rows().length()==4,"HTML MIME verified JSON object accepted");
+        try{CxDirectRoster.fetch(deadline(),u->"UID=123",null,(u,c,d)->new CxDirectRoster.Response(200,"<html><input type='password'></html>","html"));throw new AssertionError("html login");}catch(java.io.IOException expected){ok(true,"HTML login body rejected");}
+        try{CxDirectRoster.parse(raw+"<html>",null);throw new AssertionError("trailing HTML");}catch(java.io.IOException expected){ok(true,"trailing HTML rejected");}        System.out.println(count+" native CX roster identity/session/shape assertions passed");
     }
 }

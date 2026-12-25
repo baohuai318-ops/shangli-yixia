@@ -71,6 +71,7 @@ public class MainActivity extends Activity {
         Chrome.install(this,brandSplash());
         Repository.read(this,d->{},()->{
             show();
+            if(CampusOwnerGate.blocked(this))return;
             if(saved==null)Operations.foreground(this);handler.postDelayed(()->{if(data!=null&&hasWindowFocus())maybeBackgroundPrompt();},1800);
             if(saved==null&&!data.settings.getBoolean("campus-connected",false))campusLogin(true);else {refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();scheduleRefresh();handler.postDelayed(this::askAssignmentNotifications,1200);}
         });
@@ -86,8 +87,9 @@ public class MainActivity extends Activity {
     }
 
     private void campusLogin(boolean startup) {
+        if("changed".equals(CampusOwnerGate.state(this))){showOwnerGate();return;}
         if(!Operations.enabled("registrar")){Operations.message(this,"教务系统维护中");return;}
-        suspendQuickRefresh();TaskBackgroundJob.cancel(this,Source.USST);startActivityForResult(new Intent(this, RegistrarActivity.class).putExtra("rules",Operations.rules()).putExtra("startup", startup), 30);
+        suspendQuickRefresh();CampusOwnerGate.suspend(this);stopPrivateServices();startActivityForResult(new Intent(this, RegistrarActivity.class).putExtra("rules",Operations.rules()).putExtra("startup", startup), 30);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -110,8 +112,25 @@ public class MainActivity extends Activity {
         show();
     }
 
+    private void stopPrivateServices(){
+        stopService(new Intent(this,CardRefreshService.class));stopService(new Intent(this,CardSpendingService.class));stopService(new Intent(this,DormRefreshService.class));
+        cardUpdating=false;spendingUpdating=false;dormUpdating=false;cardRefreshRequested=spendingRequested=dormRequested=0;
+    }
+    private void showOwnerGate(){
+        if(isFinishing()||isDestroyed())return;
+        suspendQuickRefresh();CampusOwnerGate.suspend(this);stopPrivateServices();activeScroll=null;
+        if(data!=null)Reminders.scheduleTyped(this,data.settings,List.of());
+        LinearLayout box=column();box.setPadding(dp(24),dp(44),dp(24),dp(24));box.setGravity(Gravity.CENTER_VERTICAL);box.setBackgroundColor(PAPER);
+        boolean changed="changed".equals(CampusOwnerGate.state(this));
+        box.addView(label(changed?"检测到不同校园账号":"请确认校园身份",25,INK,true));spaceIf(box,12);
+        box.addView(label(changed?"为防止不同账号的数据混合，需要先退出并清除本地数据，再使用新账号登录。":"校园身份暂未确认。私有课程和成绩已暂时隐藏，请重新完成统一认证。",16,MUTED,false));spaceIf(box,24);
+        if(!changed){TextView retry=touch("重新确认校园账号",16,ACCENT,()->campusLogin(false));box.addView(retry);spaceIf(box,16);}
+        TextView reset=touch("退出并清除数据",16,ACCENT,()->new AlertDialog.Builder(this).setTitle("退出并清除数据？").setMessage("将清除本机登录状态、缓存及草稿，不影响学校服务器上的数据。").setNegativeButton("取消",null).setPositiveButton("清除",(d,n)->{Telemetry.choose(this,false);android.app.ActivityManager m=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);if(m==null||!m.clearApplicationUserData())Operations.message(this,"请在系统设置中清除应用数据");}).show());box.addView(reset);
+        Chrome.install(this,box);
+    }
     private void show() {
         if(data==null)return;
+        if(CampusOwnerGate.blocked(this)){showOwnerGate();return;}
         android.widget.FrameLayout root=new android.widget.FrameLayout(this); root.setClipChildren(false);root.setClipToPadding(selected==4&&sub==2);
         root.setBackgroundColor(PAPER);
         ScrollView scroll = new ScrollView(this);
@@ -218,6 +237,7 @@ public class MainActivity extends Activity {
     }
     private final Runnable tick=new Runnable(){
         public void run(){
+            if(CampusOwnerGate.blocked(MainActivity.this)){showOwnerGate();return;}
             if(resumed)Operations.foreground(MainActivity.this);
             if(activeScroll!=null&&selected==0&&!showPastDue&&lastMinute!=System.currentTimeMillis()/60000){
                 int y=activeScroll.getScrollY();ScrollView page=activeScroll;
@@ -228,7 +248,7 @@ public class MainActivity extends Activity {
         }
     };
     @Override protected void onResume() {
-        super.onResume(); resumed=true;handler.post(attendanceTick);Telemetry.start(this);if(data==null)return;Operations.foreground(this);tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();animated=false;show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
+        super.onResume(); resumed=true;if(CampusOwnerGate.blocked(this)){CampusOwnerGate.suspend(this);stopPrivateServices();if(data!=null)showOwnerGate();return;}handler.post(attendanceTick);Telemetry.start(this);if(data==null)return;Operations.foreground(this);tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();animated=false;show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
         scheduleRefresh();
     }
 
@@ -244,7 +264,7 @@ public class MainActivity extends Activity {
 
     private boolean backgroundPrompting;
     private void maybeBackgroundPrompt(){
-        if(data==null||!resumed||isFinishing()||isDestroyed()||!hasWindowFocus()||backgroundPrompting||!data.settings.getBoolean("campus-connected",false)||data.settings.getBoolean("background-update-asked",false))return;
+        if(CampusOwnerGate.blocked(this)||data==null||!resumed||isFinishing()||isDestroyed()||!hasWindowFocus()||backgroundPrompting||!data.settings.getBoolean("campus-connected",false)||data.settings.getBoolean("background-update-asked",false))return;
         if(data.settings.getBoolean("background-auto-update",false)){data.settings.edit().putBoolean("background-update-asked",true).apply();return;}
         backgroundPrompting=true;
         Runnable skip=()->data.settings.edit().putBoolean("background-update-asked",true).apply();
@@ -254,12 +274,12 @@ public class MainActivity extends Activity {
     }
 
     private void refreshCardOnOpen(){
-        if(data==null||!resumed||cardUpdating||!data.settings.getBoolean("campus-connected",false))return;
+        if(CampusOwnerGate.blocked(this)||data==null||!resumed||cardUpdating||!data.settings.getBoolean("campus-connected",false))return;
         long now=System.currentTimeMillis();if(now-cardRefreshRequested<45000)return;
         cardRefreshRequested=now;cardUpdating=true;cardFailed=false;renderCardBalance();
         android.os.ResultReceiver r=new android.os.ResultReceiver(handler){
             @Override protected void onReceiveResult(int code,Bundle result){
-                cardUpdating=false;if(isDestroyed()||data==null||!data.settings.getBoolean("campus-connected",false))return;
+                cardUpdating=false;if(isDestroyed()||data==null||CampusOwnerGate.blocked(MainActivity.this)||!data.settings.getBoolean("campus-connected",false))return;
                 String amount=result==null?"":result.getString("amount","");
                 if(code==1&&amount.matches("[0-9]{1,7}(?:[.][0-9]{1,2})?")){String prior=displayName();var editor=data.settings.edit().putString("campus-card-balance",amount).putLong("campus-card-time",result.getLong("time",System.currentTimeMillis()));String name=result.getString("studentName","");if(name.matches("[一-龥·]{2,8}"))editor.putString("campus-verified-name",name);editor.apply();if(selected==0&&!prior.equals(displayName()))show();}else cardFailed=true;
                 renderCardBalance();
@@ -279,11 +299,11 @@ public class MainActivity extends Activity {
     }
     private JSONObject spendingSnapshot(){try{return new JSONObject(data.settings.getString("campus-spending","{}"));}catch(Exception e){return new JSONObject();}}
     private void refreshSpending(){
-        if(data==null||!resumed||spendingUpdating||!data.settings.getBoolean("campus-connected",false))return;
+        if(CampusOwnerGate.blocked(this)||data==null||!resumed||spendingUpdating||!data.settings.getBoolean("campus-connected",false))return;
         long now=System.currentTimeMillis();if(now-spendingRequested<45000)return;
         spendingRequested=now;spendingUpdating=true;spendingFailed=false;renderSpending();
         android.os.ResultReceiver receiver=new android.os.ResultReceiver(handler){@Override protected void onReceiveResult(int code,Bundle result){
-            spendingUpdating=false;if(isDestroyed()||data==null||!data.settings.getBoolean("campus-connected",false))return;
+            spendingUpdating=false;if(isDestroyed()||data==null||CampusOwnerGate.blocked(MainActivity.this)||!data.settings.getBoolean("campus-connected",false))return;
             if(code==1&&result!=null){try{JSONObject j=new JSONObject(result.getString("json","{}"));if(j.optLong("time")<=0||j.optJSONArray("rows")==null)throw new JSONException("incomplete");data.settings.edit().putString("campus-spending",j.toString()).apply();}catch(Exception e){spendingFailed=true;}}else spendingFailed=true;
             renderSpending();
         }};
@@ -308,10 +328,10 @@ public class MainActivity extends Activity {
     }
     private JSONObject dormSnapshot(){try{return new JSONObject(data.settings.getString("campus-dorm-reading","{}"));}catch(Exception ignored){return new JSONObject();}}
     private void refreshDorm(){
-        if(data==null||!resumed||dormUpdating||!data.settings.getBoolean("campus-connected",false))return;
+        if(CampusOwnerGate.blocked(this)||data==null||!resumed||dormUpdating||!data.settings.getBoolean("campus-connected",false))return;
         long now=System.currentTimeMillis();if(now-dormRequested<45000)return;dormRequested=now;dormUpdating=true;dormFailed=false;renderDorm();
         android.os.ResultReceiver receiver=new android.os.ResultReceiver(handler){@Override protected void onReceiveResult(int code,Bundle b){
-            dormUpdating=false;if(isDestroyed()||data==null||!data.settings.getBoolean("campus-connected",false))return;
+            dormUpdating=false;if(isDestroyed()||data==null||CampusOwnerGate.blocked(MainActivity.this)||!data.settings.getBoolean("campus-connected",false))return;
             if(code==1&&b!=null){try{JSONObject d=new JSONObject().put("time",b.getLong("time")).put("hasLighting",b.getBoolean("hasLighting")).put("lightingAvailable",b.getBoolean("lightingAvailable")).put("hasAir",b.getBoolean("hasAir")).put("airAvailable",b.getBoolean("airAvailable"));
                 for(String key:new String[]{"lightingKwh","lightingMoney","airKwh","airMoney"}){String val=b.getString(key,"");if(val.matches("-?[0-9]{1,8}(?:[.][0-9]{1,4})?"))d.put(key,val);}
                 if(d.optLong("time")<=0)throw new JSONException("missing time");data.settings.edit().putString("campus-dorm-reading",d.toString()).apply();
@@ -335,7 +355,7 @@ public class MainActivity extends Activity {
     }
     private void scheduleRefresh() {
         handler.removeCallbacks(periodic);
-        if(resumed&&data!=null)handler.postDelayed(periodic,3*60_000L);
+        if(resumed&&data!=null&&!CampusOwnerGate.blocked(this))handler.postDelayed(periodic,3*60_000L);
     }
 
     private void statusChips(AcademicTerm term){
@@ -560,7 +580,7 @@ public class MainActivity extends Activity {
         if(n==87&&data!=null){updateAlarms();show();}
     }
     private void updateAlarms(){
-        if(data==null)return;data.settings.edit().putBoolean(GradeWatchJob.CONFIG,data.settings.getBoolean("background-auto-update",false)).apply();for(Source source:Source.values())TaskBackgroundJob.schedule(this,source,data.workRoster(source),data.settings.getBoolean("background-auto-update",false)&&linked(source)&&Reminders.allowed(this)&&Operations.enabled(source.name()));
+        if(data==null)return;if(CampusOwnerGate.blocked(this)){CampusOwnerGate.suspend(this);Reminders.scheduleTyped(this,data.settings,List.of());return;}data.settings.edit().putBoolean(GradeWatchJob.CONFIG,data.settings.getBoolean("background-auto-update",false)).apply();for(Source source:Source.values())TaskBackgroundJob.schedule(this,source,data.workRoster(source),data.settings.getBoolean("background-auto-update",false)&&linked(source)&&Reminders.allowed(this)&&Operations.enabled(source.name()));
         GradeWatchJob.schedule(this,data.settings.getBoolean("background-auto-update",false)&&linked(Source.USST)&&Reminders.allowed(this));
         LifeNoticeJob.schedule(this,data.settings.getBoolean("background-auto-update",false)&&Reminders.systemAllowed(this));
         List<Reminders.Event> events=new ArrayList<>();
@@ -1233,6 +1253,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean linked(Source source) {
+        if(CampusOwnerGate.blocked(this))return false;
         if (source == Source.USST && data.settings.contains("campus-connected"))
             return data.settings.getBoolean("campus-connected", false);
         return data.settings.getBoolean("linked-" + source, false);
@@ -1265,6 +1286,7 @@ public class MainActivity extends Activity {
         return String.join("  ·  ",parts);
     }
     private void quickHome(){
+        if(CampusOwnerGate.blocked(this)){showOwnerGate();return;}
         if(selected!=0||activeScroll==null||isFinishing()||isDestroyed())return;
         int y=activeScroll.getScrollY();ScrollView page=activeScroll;body.removeAllViews();home();addPress(body);page.post(()->page.scrollTo(0,y));
     }
@@ -1345,6 +1367,7 @@ public class MainActivity extends Activity {
 
     private void launch(Source source, boolean sync, boolean clear, String url) {launch(source,sync,clear,url,false);}
     private void launch(Source source, boolean sync, boolean clear, String url,boolean workOnly) {
+        if(CampusOwnerGate.blocked(this)){showOwnerGate();return;}
         if(!clear&&!Operations.enabled(source.name())){Operations.message(this,"平台维护中");refreshNext();return;}
         suspendQuickRefresh();if(!sync||clear)TaskBackgroundJob.cancel(this,source);if(source==Source.CHAOXING&&!sync&&!clear)CxNativeDrafts.clearAll(this);Class<?> platform = source == Source.USST ? PlatformActivity.School.class : PlatformActivity.Chaoxing.class;
         Intent intent = new Intent(this, platform).putExtra("rules",Operations.rules()).putExtra("sync", sync).putExtra("clear", clear).putExtra("workOnly",workOnly);
@@ -1397,9 +1420,9 @@ public class MainActivity extends Activity {
             if(request==31){
                 if(result==RESULT_OK){stopService(new Intent(this,CardRefreshService.class));stopService(new Intent(this,CardSpendingService.class));stopService(new Intent(this,DormRefreshService.class));spendingUpdating=false;spendingRequested=0;dormUpdating=false;dormRequested=0;cardUpdating=false;cardRefreshRequested=0;next.clear(Source.USST);next.settings.edit().putBoolean("campus-connected",false).remove("display-name").remove("campus-student-name").remove("campus-verified-name").remove("campus-card-balance").remove("campus-card-time").remove("campus-spending").remove("campus-dorm-reading").remove("official-major-rank").remove("official-major-total").remove("official-major-rank-time").remove("official-major-rank-basis").remove("official-major-rank-term").remove("official-major-rank-stat-time").remove("campus-power-balance").remove("campus-power-time").apply();getSharedPreferences("campus-services",0).edit().clear().apply();}
             }else if(request==30){
-                if(result==RESULT_OK||result==RegistrarActivity.AUTHENTICATED){
+                if((result==RESULT_OK||result==RegistrarActivity.AUTHENTICATED)&&intent!=null&&!intent.getBooleanExtra("ownerUnknown",false)&&!intent.getBooleanExtra("ownerChanged",false)&&intent.getStringExtra("verifiedOwner")!=null&&intent.getStringExtra("verifiedOwner").matches("[0-9a-f]{64}")){
                     boolean first=!next.settings.getBoolean("campus-connected",false)&&!next.settings.getBoolean("linked-CHAOXING",false)&&!next.settings.getBoolean("cx-onboarding-offered",false);
-                    var editor=next.settings.edit().putBoolean("campus-connected",true).remove("campus-spending").remove("campus-dorm-reading").remove("official-major-rank").remove("official-major-total").remove("official-major-rank-time").remove("official-major-rank-basis").remove("official-major-rank-term").remove("official-major-rank-stat-time");spendingRequested=0;dormRequested=0;
+                    var editor=next.settings.edit().putString("campus-owner",intent.getStringExtra("verifiedOwner")).putBoolean("campus-connected",true).remove("campus-spending").remove("campus-dorm-reading").remove("official-major-rank").remove("official-major-total").remove("official-major-rank-time").remove("official-major-rank-basis").remove("official-major-rank-term").remove("official-major-rank-stat-time");spendingRequested=0;dormRequested=0;
                     if(first)editor.putBoolean("cx-onboarding-pending",true);
                     editor.apply();
                 }
@@ -1417,6 +1440,7 @@ public class MainActivity extends Activity {
             }
         },()->{
             quickSuspended=false;
+            if(CampusOwnerGate.blocked(this)){showOwnerGate();return;}
             if(request==30&&(result==RESULT_OK||result==RegistrarActivity.AUTHENTICATED)){selected=0;showPastDue=false;}
             if(result==RESULT_CANCELED)refreshQueue.clear();
             if(request>=20&&request!=30&&result==RESULT_OK)Toast.makeText(this,"本地数据已清除",Toast.LENGTH_SHORT).show();
@@ -1425,7 +1449,7 @@ public class MainActivity extends Activity {
                 body.removeAllViews();home();addPress(body);
             }else{animated=false;show();}
             ScrollView target=activeScroll;target.post(()->target.scrollTo(0,y));
-            if(request==30&&result==RESULT_OK)launch(Source.USST,true,false,null);
+            if(request==30&&result==RESULT_OK&&data.settings.getBoolean("campus-connected",false))launch(Source.USST,true,false,null);
             else if((request==11||request==30)&&data.settings.getBoolean("cx-onboarding-pending",false))maybeOfferLearning();
             else if(request<30)refreshNext();
         });

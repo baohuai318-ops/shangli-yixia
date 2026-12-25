@@ -103,7 +103,7 @@ public abstract class TaskBackgroundJob extends JobService {
     }
 
     @Override public boolean onStartJob(JobParameters parameters){
-        if(active!=null)return false;
+        if(active!=null||CampusOwnerGate.blocked(this))return false;
         source=this instanceof School?Source.USST:Source.CHAOXING;
         JSONObject p=read(file(this,source,"plan"));
         if(p==null||!AcademicTerm.now().key().equals(p.optString("term")))return false;
@@ -153,7 +153,7 @@ public abstract class TaskBackgroundJob extends JobService {
         launching=false;maybeFinish();
     }
     private boolean current(){
-        if(active==null||plan==null||!AcademicTerm.now().key().equals(plan.optString("term")))return false;
+        if(CampusOwnerGate.blocked(this)||active==null||plan==null||!AcademicTerm.now().key().equals(plan.optString("term")))return false;
         try{if(source==Source.CHAOXING&&!CxNativeDrafts.current(this,jobScope))return false;if(source==Source.USST&&witnessUrl!=null&&witnessCookie!=null&&!SchoolDirectHomework.sameSession(witnessUrl,witnessCookie))return false;}catch(RuntimeException unavailable){return false;}
         long now=SystemClock.elapsedRealtime();if(planCheckedAt!=0&&now-planCheckedAt<1000)return planStillCurrent;planCheckedAt=now;
         JSONObject latest=read(file(this,source,"plan"));planStillCurrent=latest!=null&&plan.optString("generation").equals(latest.optString("generation"));return planStillCurrent;
@@ -403,7 +403,7 @@ public abstract class TaskBackgroundJob extends JobService {
             Context app=context.getApplicationContext();PendingResult pending=goAsync();
             Repository.IO.execute(()->{try{deliver(app,s);}finally{pending.finish();}});
         }
-        private static void deliver(Context c,Source s){
+        private static void deliver(Context c,Source s){if(CampusOwnerGate.blocked(c))return;
             AtomicFile resultFile=file(c,s,"result");JSONObject result=read(resultFile),plan=read(file(c,s,"plan"));
             if(result==null||plan==null||s==Source.CHAOXING&&!CxNativeDrafts.current(c,plan.optString("scope"))||!AcademicTerm.now().key().equals(result.optString("term"))
                     ||!result.optString("generation").equals(plan.optString("generation"))){resultFile.delete();return;}

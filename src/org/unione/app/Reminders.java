@@ -95,7 +95,7 @@ public final class Reminders extends BroadcastReceiver {
             .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build();
         m.notify(text.hashCode(),n);
     }
-    @Override public void onReceive(Context c,Intent intent){
+    @Override public void onReceive(Context c,Intent intent){if(CampusOwnerGate.blocked(c))return;
         long until=intent.getLongExtra("until",0);if(until<=System.currentTimeMillis())return;
         SharedPreferences p=c.getSharedPreferences("platforms",0);
         String raw=intent.getStringExtra("kind");

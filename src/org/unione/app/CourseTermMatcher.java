@@ -17,7 +17,15 @@ final class CourseTermMatcher {
             if(cp==0x3010)cp='[';else if(cp==0x3011)cp=']';
             out.appendCodePoint(cp);
         });
-        return Normalizer.normalize(out.toString(), Normalizer.Form.NFC);
+        String n=Normalizer.normalize(out.toString(), Normalizer.Form.NFC);
+        // Only remove an explicit, wholly bracketed official semester label.
+        // Course-number suffixes such as (1)/(2) and ordinary names stay exact.
+        String label="(?:[0-9]{4}|[0-9]{2})[-—–/](?:[0-9]{4}|[0-9]{2})(?:[-—–/][12]|(?:学年)?第?[一二12]学期)";
+        java.util.regex.Matcher suffix=java.util.regex.Pattern.compile("^(.+?)[\\(\\[]("+label+")[\\)\\]]$").matcher(n);
+        if(suffix.matches()&&AcademicTerm.identify(suffix.group(2))!=null)return suffix.group(1);
+        java.util.regex.Matcher prefix=java.util.regex.Pattern.compile("^[\\(\\[]("+label+")[\\)\\]](.+)$").matcher(n);
+        if(prefix.matches()&&AcademicTerm.identify(prefix.group(1))!=null)return prefix.group(2);
+        return n;
     }
     static Set<String> names(Collection<String> raw){
         Set<String> set=new HashSet<>();if(raw!=null)for(String value:raw){String n=name(value);if(!n.isEmpty())set.add(n);}return set;
@@ -28,7 +36,7 @@ final class CourseTermMatcher {
         Set<String> roster=names(currentNames),known=names(knownNames);
         Set<String> yes=accepted==null?Set.of():new HashSet<>(accepted),no=ignored==null?Set.of():new HashSet<>(ignored);
         Map<String,Set<String>> byName=new HashMap<>();
-        for(Course c:courses)byName.computeIfAbsent(name(c.title),k->new HashSet<>()).add(c.id);
+        for(Course c:courses)if(c.explicitTerm==null||c.explicitTerm.equals(current))byName.computeIfAbsent(name(c.title),k->new HashSet<>()).add(c.id);
         Map<String,Decision> result=new LinkedHashMap<>();
         for(Course c:courses){
             String n=name(c.title);Decision decision;
@@ -37,7 +45,7 @@ final class CourseTermMatcher {
             else if(roster.isEmpty()){
                 decision=yes.contains(c.id)&&!no.contains(c.id)?Decision.MANUAL_ACCEPT:no.contains(c.id)?Decision.MANUAL_IGNORE:Decision.NEED_REGISTRAR;
             }else if(!roster.contains(n))decision=known.contains(n)?Decision.HISTORICAL_MATCH:Decision.UNMATCHED;
-            else if(byName.get(n).size()>1)decision=Decision.AMBIGUOUS;
+            else if(byName.getOrDefault(n,Set.of()).size()>1)decision=Decision.AMBIGUOUS;
             else if(!platformListComplete)decision=Decision.INCOMPLETE_ROSTER;
             else decision=Decision.CURRENT_MATCH;
             result.put(c.id,decision);

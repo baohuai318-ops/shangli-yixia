@@ -90,7 +90,7 @@ public final class GradeWatchJob extends JobService {
     }
 
     private boolean current(){
-        if(active==null||plan==null||!AcademicTerm.now().key().equals(plan.optString("term")))return false;
+        if(CampusOwnerGate.blocked(this)||active==null||plan==null||!AcademicTerm.now().key().equals(plan.optString("term")))return false;
         JSONObject latest=read(file(this,"plan"));
         JSONObject account=read(file(this,"account"));
         return latest!=null&&account!=null&&account.optString("token").equals(plan.optString("account"))&&latest.optString("generation").equals(plan.optString("generation"));
@@ -106,7 +106,7 @@ public final class GradeWatchJob extends JobService {
     }
 
     @Override public boolean onStartJob(JobParameters params){
-        if(active!=null||hasVisibleActivity()||!Reminders.allowed(this))return false;
+        if(CampusOwnerGate.blocked(this)||active!=null||hasVisibleActivity()||!Reminders.allowed(this))return false;
         JSONObject next=read(file(this,"plan"));
         if(next==null||!AcademicTerm.now().key().equals(next.optString("term"))||next.optString("generation").isBlank())return false;
         active=params;plan=next;opened=false;queried=false;menuConfirmed=false;waitingPage=false;
@@ -302,7 +302,7 @@ public final class GradeWatchJob extends JobService {
             Context app=c.getApplicationContext();PendingResult pending=goAsync();
             Repository.IO.execute(()->{try{accept(app);}finally{pending.finish();}});
         }
-        private static void accept(Context c){
+        private static void accept(Context c){if(CampusOwnerGate.blocked(c))return;
             AtomicFile f=file(c,"result");JSONObject result=read(f),plan=read(file(c,"plan")),account=read(file(c,"account"));
             try{
                 SharedPreferences p=prefs(c);

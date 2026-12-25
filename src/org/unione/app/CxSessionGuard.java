@@ -54,6 +54,12 @@ final class CxSessionGuard {
         return (before.uid==null||dest.uid==null||before.uid.equals(dest.uid))
                 &&(before.fid==null||dest.fid==null||before.fid.equals(dest.fid));
     }
+    /** Compare provider identity from an official response to our verified
+     * signed-in account. Never return the account identifier itself. */
+    static boolean matchesUid(Snapshot snapshot,String candidate){
+        return snapshot!=null&&snapshot.uid!=null&&candidate!=null&&candidate.matches("[0-9]{1,32}")
+                &&snapshot.uid.equals(hash(candidate));
+    }
     private static String hash(String value){
         try{byte[] digest=MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
             StringBuilder out=new StringBuilder(64);for(byte b:digest){int v=b&255;out.append(Character.forDigit(v>>>4,16)).append(Character.forDigit(v&15,16));}return out.toString();

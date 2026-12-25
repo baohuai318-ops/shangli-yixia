@@ -19,19 +19,25 @@ import java.util.function.Consumer;
  */
 final class CxDirectWorkFetch {
     private CxDirectWorkFetch(){}
-    record Response(int status,String location,String html,Instant serverDate){
-        Response(int status,String location,String html){this(status,location,html,null);}
+    record Response(int status,String location,String html,Instant serverDate,String contentCategory,boolean dateHeader){
+        Response(int status,String location,String html){this(status,location,html,null,html==null?"none":"html",false);}
+        Response(int status,String location,String html,Instant serverDate){this(status,location,html,serverDate,html==null?"none":"html",serverDate!=null);}
     }
     interface Transport{Response get(String url,String cookie,String userAgent,String referer,long deadline)throws IOException;}
     static final class Trace {
         private volatile String route="none",stage="not-started";
         private volatile int requests;
-        private final StringBuilder history=new StringBuilder();
+        private final StringBuilder history=new StringBuilder(),shapes=new StringBuilder();
         synchronized void note(String route,String stage){this.route=route;this.stage=stage;
             if(history.length()<420){if(history.length()>0)history.append(",");history.append(route).append(":").append(stage);}}
         private void attempted(){requests++;}
+        synchronized void response(String route,String phase,Response r){
+            if(r!=null&&shapes.length()<1600)shapes.append(route).append(":").append(phase).append(":http=").append(r.status>=100&&r.status<=599?r.status:0)
+                .append(":type=").append(r.contentCategory).append(":dateHeader=").append(r.dateHeader).append(":dateVerified=").append(r.serverDate!=null).append(";");
+        }
+        synchronized void shape(String phase,CxDirectWorkList.Shape shape){if(shapes.length()<1600)shapes.append(phase).append("{").append(shape.summary()).append("};");}
         /** These are fixed enum-like categories and a count, never data/URLs/cookies. */
-        synchronized String summary(){return "nativeStage="+stage+" variant="+route+" requests="+requests+" stages="+history;}
+        synchronized String summary(){return "nativeStage="+stage+" variant="+route+" requests="+requests+" stages="+history+" shapes="+shapes;}
     }
     private record Key(CxDirectWorkList.Identity identity,String sessionHash){}
     private record Cached(String listUrl,String listCookieHash,long expires){}
@@ -122,7 +128,9 @@ final class CxDirectWorkFetch {
         if(page==null)return null;
         if(page.status==429){trace.note(route,"rate-limited");return null;}
         if(page.status!=200){trace.note(route,redirect(page.status)?"list-redirect-blocked":"list-http");return null;}
-        CxDirectWorkList.ParseCheck checked=CxDirectWorkList.parseChecked(source,list,page.html,page.serverDate);
+        CxDirectWorkList.Shape shape=new CxDirectWorkList.Shape();
+        CxDirectWorkList.ParseCheck checked=CxDirectWorkList.parseChecked(source,list,page.html,page.serverDate,shape);
+        trace.shape("course-list",shape);
         trace.note(route,checked.result()==null?"list-reject-"+checked.reject():"success");return checked.result();
     }
     private static CxDirectWorkList.ListResult supplement(String source,CxDirectWorkList.ListResult base,long deadline,Function<String,String> cookies,String ua,Trace trace,Transport transport){
@@ -130,9 +138,16 @@ final class CxDirectWorkFetch {
         if(!missing)return base;
         Response page=readGlobal(deadline,cookies,ua,trace,transport);if(page==null)return base;
         try{
-            CxDirectWorkList.ListResult enriched=CxDirectWorkList.enrichGlobal(source,base,page.html,page.serverDate);
+            CxDirectWorkList.Shape shape=new CxDirectWorkList.Shape();
+            CxDirectWorkList.ListResult enriched=CxDirectWorkList.enrichGlobal(source,base,page.html,page.serverDate,shape);
+            trace.shape("global-list",shape);
             trace.note("global",enriched.rows().equals(base.rows())?"no-matched-deadline":"deadline-enriched");return enriched;
         }catch(RuntimeException invalid){trace.note("global","parse-unavailable");return base;}
+    }
+    static Response readGlobalForRoster(long deadline,Function<String,String> cookies,Trace trace){
+        String initial=validCookie(cookies.apply(CxDirectWorkList.GLOBAL_WORK));if(initial==null)return null;
+        Response result=readGlobal(deadline,cookies,null,trace,CxDirectWorkFetch::get);
+        return result!=null&&CxSessionGuard.sameAccount(initial,validCookie(cookies.apply(CxDirectWorkList.GLOBAL_WORK)))?result:null;
     }
     private static Response readGlobal(long deadline,Function<String,String> cookies,String ua,Trace trace,Transport transport){
         // Reserve one optional global read even when a verified course list needed
@@ -152,7 +167,7 @@ final class CxDirectWorkFetch {
             if(previous==null){trace.attempted();trace.note("global","request");GLOBAL_IO.execute(fresh);}
             else trace.note("global","shared");
             long ms=(globalDeadline-System.nanoTime())/1_000_000L;if(ms<1)return null;
-            Response page=task.get(ms,TimeUnit.MILLISECONDS);
+            Response page=task.get(ms,TimeUnit.MILLISECONDS);trace.response("global","list",page);
             if(page==null||page.status!=200){trace.note("global","unavailable");return null;}
             return page;
         }catch(Exception failed){trace.note("global","read-unavailable");return null;}
@@ -212,11 +227,19 @@ final class CxDirectWorkFetch {
         String cookie=validCookie(cookies.apply(url));
         if(cookie==null){trace.note(route,stage+"-no-cookie");return null;}
         trace.note(route,stage+"-request");trace.attempted();
-        Response response=transport.get(url,cookie,agent,referer,deadline);
+        Response response=transport.get(url,cookie,agent,referer,deadline);trace.response(route,stage,response);
         if(response==null)trace.note(route,stage+"-unsupported-response");
         return response;
     }
-    private static Response get(String url,String cookie,String userAgent,String referer,long deadline)throws IOException{
+    private static String contentCategory(String type){
+        if(type==null)return "missing";
+        String t=type.toLowerCase(Locale.ROOT);
+        if(t.contains("text/html")||t.contains("application/xhtml+xml"))return "html";
+        if(t.contains("json"))return "json";
+        if(t.contains("javascript"))return "javascript";
+        if(t.startsWith("text/plain"))return "plain";
+        return "other";
+    }    private static Response get(String url,String cookie,String userAgent,String referer,long deadline)throws IOException{
         long requestStart=System.currentTimeMillis();
         HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
         try{
@@ -230,10 +253,12 @@ final class CxDirectWorkFetch {
             if(userAgent!=null&&!userAgent.isBlank()&&!userAgent.contains("\r")&&!userAgent.contains("\n"))
                 c.setRequestProperty("User-Agent",userAgent);
             int status=c.getResponseCode();
-            Instant serverDate=verifiedServerDate(c.getHeaderField("Date"),c.getHeaderField("Age"),requestStart,System.currentTimeMillis());
-            if(redirect(status))return new Response(status,c.getHeaderField("Location"),null);
-            if(status!=200)return new Response(status,null,null);
-            String type=c.getContentType();if(type==null||!type.toLowerCase(Locale.ROOT).contains("text/html")&&!type.toLowerCase(Locale.ROOT).contains("application/xhtml+xml"))return null;
+            String dateHeader=c.getHeaderField("Date");
+            Instant serverDate=verifiedServerDate(dateHeader,c.getHeaderField("Age"),requestStart,System.currentTimeMillis());
+            String type=c.getContentType(),category=contentCategory(type);
+            if(redirect(status))return new Response(status,c.getHeaderField("Location"),null,serverDate,category,dateHeader!=null);
+            if(status!=200)return new Response(status,null,null,serverDate,category,dateHeader!=null);
+            if(!"html".equals(category))return new Response(status,null,null,serverDate,category,dateHeader!=null);
             long length=c.getContentLengthLong();if(length>CxDirectWorkList.MAX_HTML)return null;
             try(InputStream in=c.getInputStream();ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
                 byte[] buffer=new byte[8192];int n;
@@ -251,7 +276,7 @@ final class CxDirectWorkFetch {
                     charset=Charset.forName(name);
                 }
                 String html=charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes.toByteArray())).toString();
-                return new Response(status,null,html,serverDate);
+                return new Response(status,null,html,serverDate,category,dateHeader!=null);
             }
         }finally{c.disconnect();}
     }

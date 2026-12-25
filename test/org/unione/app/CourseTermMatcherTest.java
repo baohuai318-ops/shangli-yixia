@@ -14,7 +14,7 @@ public final class CourseTermMatcherTest {
         var roster=List.of("C程序设计","概率论","常微分方程","数学实验(上)");
         var known=List.of("高等代数","C程序设计");
         var found=CourseTermMatcher.classify(courses,current,roster,known,List.of("old","unknown","one"),List.of("o","explicit"),true);
-        eq(found,"c",AMBIGUOUS);eq(found,"p",CURRENT_MATCH);eq(found,"o",CURRENT_MATCH);
+        eq(found,"c",CURRENT_MATCH);eq(found,"p",CURRENT_MATCH);eq(found,"o",CURRENT_MATCH);
         eq(found,"old",HISTORICAL_MATCH);eq(found,"unknown",UNMATCHED);eq(found,"one",AMBIGUOUS);eq(found,"two",AMBIGUOUS);
         eq(found,"explicit",UNMATCHED);eq(found,"past",EXPLICIT_OTHER);
         found=CourseTermMatcher.classify(List.of(row("c","Ｃ程序设计"),row("p","概率　论"),row("o","常微分方程")),current,roster,known,null,null,true);
@@ -28,6 +28,9 @@ public final class CourseTermMatcherTest {
         check(!CourseTermMatcher.name("数字分析").equals(CourseTermMatcher.name("数值分析")));
         check(!CourseTermMatcher.name("数学分析(1)").equals(CourseTermMatcher.name("数学分析(2)")));
         check(CourseTermMatcher.name("Ｃ程序设计").equals(CourseTermMatcher.name("C程序设计")));
+        check(CourseTermMatcher.name("交互综合英语（2026-2027-1）").equals("交互综合英语"));
+        check(CourseTermMatcher.name("[2026-2027-1]交互综合英语").equals("交互综合英语"));
+        check(!CourseTermMatcher.name("数学分析(2026-2028-1)").equals("数学分析"));
         System.out.println("CourseTermMatcherTest PASS: exact roster, duplicates, explicit terms, old/unknown skip, absent registrar, incomplete listing, conservative normalization");
     }
 }

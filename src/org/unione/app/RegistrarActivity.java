@@ -27,7 +27,7 @@ public final class RegistrarActivity extends Activity {
     private Button retry;
     private boolean readReady;
     static final int AUTHENTICATED = RESULT_FIRST_USER + 2;
-    private boolean authenticated;
+    private boolean authenticated; private boolean ownerChanged,ownerUnknown,ownerMigrated; private volatile String verifiedOwner="",ownerSession="";
     private String menuUrl;
     private ProgressBar progress;
     private FoxPanel fox;
@@ -65,7 +65,7 @@ public final class RegistrarActivity extends Activity {
         retry.setText("重新认证");
         retry.setVisibility(android.view.View.GONE);
         retry.setOnClickListener(v -> {
-            retry.setEnabled(false);
+            markOwnerPending();retry.setEnabled(false);
             status.setText("正在重新打开学校认证…");
             CookieManager.getInstance().removeAllCookies(ignored -> {
                 CookieManager.getInstance().flush();
@@ -86,7 +86,7 @@ public final class RegistrarActivity extends Activity {
         progress.setIndeterminate(true);
         if(fox!=null)fox.active(false); progress.setVisibility(android.view.View.GONE);
         root.addView(progress);
-        campusSignIn = new CampusSignIn(this, root, () -> campusSignIn.submit(web, status));
+        campusSignIn = new CampusSignIn(this, root, () -> {markOwnerPending();campusSignIn.submit(web, status);});
         Chrome.install(this,root);
         fox=new FoxPanel(this,"正在同步本科教务",status,progress);
         attachWebView();
@@ -167,7 +167,7 @@ public final class RegistrarActivity extends Activity {
                     if (!authenticated && path.contains("/xtgl/index_initMenu")) {
                         authenticated = true;
                         menuUrl = url;
-                        setResult(AUTHENTICATED);
+                        markOwnerPending();
                         back.setText("返回");
                     }
                     CookieManager.getInstance().flush();
@@ -205,7 +205,7 @@ public final class RegistrarActivity extends Activity {
         if (web == null) attachWebView();
         campusSignIn.prepare(web);
         navigationFailed = false;
-        authenticated=false;menuUrl=null;
+        authenticated=false;menuUrl=null;verifiedOwner="";ownerSession="";nativeGeneration++;
         readReady = false;
         read.setEnabled(false);
         read.setVisibility(android.view.View.GONE);
@@ -215,6 +215,7 @@ public final class RegistrarActivity extends Activity {
     }
 
     private void setUnavailable(String message) {
+        if(!verifiedOwner.isEmpty()&&!ownedSession())markOwnerPending();
         campusSignIn.hide(web);
         syncing = false;
         if(fox!=null)fox.active(false); progress.setVisibility(android.view.View.GONE);
@@ -259,7 +260,100 @@ public final class RegistrarActivity extends Activity {
         progress.setIndeterminate(false); progress.setMax(KINDS.size());
         read.setEnabled(false);
         nativeSaved.clear();directPlan=false;planTried=false;directPlanFailed=false;nativePlanTried=false;
-        syncNative();
+        verifyOwnerBeforeSync();
+    }
+
+    static AtomicFile ownerTransition(android.content.Context c){return new AtomicFile(new File(c.getNoBackupFilesDir(),"registrar-owner-transition.json"));}
+    static JSONObject readOwnerTransition(android.content.Context c){
+        try{return new JSONObject(new String(ownerTransition(c).readFully(),StandardCharsets.UTF_8));}catch(Exception ignored){return new JSONObject();}
+    }
+    private boolean writeOwnerTransition(String state,String proof){
+        AtomicFile f=ownerTransition(this);FileOutputStream os=null;
+        try{JSONObject data=new JSONObject().put("state",state);if(proof!=null&&!proof.isBlank())data.put("verifiedOwner",proof);
+            os=f.startWrite();os.write(data.toString().getBytes(StandardCharsets.UTF_8));f.finishWrite(os);return true;
+        }catch(Exception e){if(os!=null)f.failWrite(os);return false;}
+    }
+    private void markOwnerPending(){
+        ownerUnknown=true; if(!java.util.Set.of("changed","migrated").contains(readOwnerTransition(this).optString("state")))writeOwnerTransition("pending","");
+        setResult(RESULT_CANCELED,ownerResult());
+    }
+    private android.content.Intent ownerResult(){
+        return new android.content.Intent().putExtra("ownerChanged",ownerChanged).putExtra("ownerUnknown",ownerUnknown).putExtra("ownerMigrated",ownerMigrated).putExtra("verifiedOwner",verifiedOwner);
+    }
+    static boolean sameOwner(String persisted,String proved){
+        return persisted!=null&&proved!=null&&persisted.matches("[a-f0-9]{64}")&&persisted.equals(proved);
+    }
+    static String ownerFingerprint(String id,String salt)throws Exception{
+        if(id==null||!id.matches("[0-9]{5,20}")||salt==null||salt.isBlank())throw new IOException("owner");
+        byte[] value=java.security.MessageDigest.getInstance("SHA-256").digest((salt+"#"+id).getBytes(StandardCharsets.UTF_8));
+        StringBuilder b=new StringBuilder();for(byte n:value)b.append(String.format(java.util.Locale.ROOT,"%02x",n&255));return b.toString();
+    }
+    private static String profileOwner(CookieManager jar,String baseline,String ua)throws Exception{
+        String url=RegistrarPlanDirect.PROFILE;if(!RegistrarDirect.sessionSame(jar::getCookie,baseline))throw new IOException("session");
+        String cookie=jar.getCookie(url);if(cookie==null||cookie.isBlank()||cookie.contains("\r")||cookie.contains("\n"))throw new IOException("session");
+        javax.net.ssl.HttpsURLConnection conn=(javax.net.ssl.HttpsURLConnection)new java.net.URL(url).openConnection();
+        try{
+            conn.setInstanceFollowRedirects(false);conn.setUseCaches(false);conn.setConnectTimeout(3500);conn.setReadTimeout(4500);
+            conn.setRequestProperty("Cookie",cookie);conn.setRequestProperty("User-Agent",ua);conn.setRequestProperty("Accept","text/html");
+            if(conn.getResponseCode()!=200)throw new IOException("profile");
+            try(InputStream in=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] buf=new byte[8192];int n;long limit=System.nanoTime()+5_000_000_000L;
+                while((n=in.read(buf))!=-1){if(Thread.currentThread().isInterrupted()||System.nanoTime()>limit||out.size()+n>4*1024*1024)throw new IOException("profile");out.write(buf,0,n);}
+                if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)||!java.util.Objects.equals(cookie,jar.getCookie(url)))throw new IOException("session");
+                return RegistrarPlanDirect.ownId(out.toString(StandardCharsets.UTF_8.name()));
+            }
+        }finally{conn.disconnect();}
+    }
+    static boolean verifyExistingOwner(android.content.Context c,String proof,String baseline,String userAgent){
+        try{
+            AtomicFile saltFile=new AtomicFile(new File(c.getNoBackupFilesDir(),"registrar-owner-salt"));
+            String salt=new String(saltFile.readFully(),StandardCharsets.UTF_8);
+            return sameOwner(proof,ownerFingerprint(profileOwner(CookieManager.getInstance(),baseline,userAgent),salt));
+        }catch(Exception e){return false;}
+    }
+    private boolean ownedSession(){
+        return !verifiedOwner.isEmpty()&&RegistrarDirect.sessionSame(CookieManager.getInstance()::getCookie,ownerSession);
+    }
+    private void verifyOwnerBeforeSync(){
+        final int t=++nativeGeneration;final CookieManager jar=CookieManager.getInstance();final String baseline=jar.getCookie(RegistrarDirect.MENU),ua=web.getSettings().getUserAgentString();
+        markOwnerPending();
+        nativeCalls.add(directIO.submit(()->{
+            String owner="";try{
+                String id=profileOwner(jar,baseline,ua);
+                // Locally generated salt; no account identifier is logged or retained.
+                AtomicFile saltFile=new AtomicFile(new File(getNoBackupFilesDir(),"registrar-owner-salt"));
+                String salt;
+                if(saltFile.getBaseFile().exists())salt=new String(saltFile.readFully(),StandardCharsets.UTF_8);
+                else{salt=java.util.UUID.randomUUID().toString();FileOutputStream os=saltFile.startWrite();try{os.write(salt.getBytes(StandardCharsets.UTF_8));saltFile.finishWrite(os);}catch(Exception e){saltFile.failWrite(os);throw e;}}
+                owner=ownerFingerprint(id,salt);
+            }catch(Exception ignored){}
+            final String proof=owner;
+            handler.post(()->{
+                if(t!=nativeGeneration||!syncing||isFinishing()||isDestroyed())return;
+                if(proof.isEmpty()||!RegistrarDirect.sessionSame(jar::getCookie,baseline)){setUnavailable("无法确认当前教务账号，请重试认证。");return;}
+                Repository.IO.execute(()->{
+                    boolean changed=false,migrated=false,ok=false;
+                    try{
+                        AtomicFile f=store();JSONObject data=f.getBaseFile().exists()?new JSONObject(new String(f.readFully(),StandardCharsets.UTF_8)):new JSONObject();
+                        boolean hadData=data.length()>0;String prior=data.optString("verifiedOwner"),transition=readOwnerTransition(this).optString("state");
+                        changed="changed".equals(transition)||(prior.matches("[a-f0-9]{64}")&&!sameOwner(prior,proof));
+                        migrated=!changed&&((hadData&&!prior.matches("[a-f0-9]{64}"))||"migrated".equals(transition));
+                        if(changed){if(!writeOwnerTransition("changed",proof))throw new IOException("transition");}
+                        else{if(migrated){if(!writeOwnerTransition("migrated",proof))throw new IOException("transition");if(!prior.matches("[a-f0-9]{64}"))data=new JSONObject();}
+                        data.put("verifiedOwner",proof);
+                        if(!RegistrarDirect.sessionSame(jar::getCookie,baseline))throw new IOException("session");
+                        FileOutputStream os=f.startWrite();try{os.write(data.toString().getBytes(StandardCharsets.UTF_8));if(!RegistrarDirect.sessionSame(jar::getCookie,baseline))throw new IOException("session");f.finishWrite(os);ok=true;}catch(Exception e){f.failWrite(os);}}
+                    }catch(Exception ignored){}
+                    final boolean reset=changed,legacy=migrated,accepted=ok;
+                    handler.post(()->{
+                        if(t!=nativeGeneration||!syncing||isFinishing()||isDestroyed())return;
+                        if(reset){ownerChanged=true;ownerUnknown=false;setResult(RESULT_CANCELED,ownerResult());setUnavailable("检测到不同的校园账号。请返回应用设置，退出并清除数据后重新登录。");return;}if(!accepted||!RegistrarDirect.sessionSame(jar::getCookie,baseline)){setUnavailable("无法确认当前教务账号，请重试认证。");return;}
+                        ownerMigrated|=legacy;ownerUnknown=false;verifiedOwner=proof;ownerSession=baseline;if(!ownerMigrated&&"pending".equals(readOwnerTransition(this).optString("state")))ownerTransition(this).delete();
+                        setResult(AUTHENTICATED,ownerResult());syncNative();
+                    });
+                });
+            });
+        }));
     }
 
     /** The three read-only JSON queries share only the current official authenticated
@@ -328,7 +422,7 @@ public final class RegistrarActivity extends Activity {
             if(fox!=null)fox.active(false); progress.setVisibility(android.view.View.GONE);
             read.setVisibility(android.view.View.VISIBLE);
             read.setEnabled(readReady);
-            if (savedSections > 0) setResult(RESULT_OK);
+            if (savedSections > 0) setResult(RESULT_OK,ownerResult());
             if (missing.isEmpty()) {
                 finish();
                 return;
@@ -398,9 +492,9 @@ public final class RegistrarActivity extends Activity {
         });
     }
 
-    private boolean accept(String kind,String value){return accept(kind,value,()->true);}
+    private boolean accept(String kind,String value){return accept(kind,value,this::ownedSession);}
     private boolean accept(String kind,String value,java.util.function.BooleanSupplier validSession){
-        if(!validSession.getAsBoolean())return false;
+        if(!ownedSession()||!validSession.getAsBoolean())return false;
         if (value == null || "null".equals(value)) return false;
         try {
                 JSONObject capture = new JSONObject(value);
@@ -412,16 +506,16 @@ public final class RegistrarActivity extends Activity {
                 AtomicFile file = store();
                 JSONObject data = file.getBaseFile().exists()
                         ? new JSONObject(new String(file.readFully(), StandardCharsets.UTF_8)) : new JSONObject();
-                String studentName=capture.optString("studentName");if(studentName.matches("[一-龥·]{2,8}"))data.put("studentName",studentName);
+                if(!sameOwner(data.optString("verifiedOwner"),verifiedOwner))return false;String studentName=capture.optString("studentName");if(studentName.matches("[一-龥·]{2,8}"))data.put("studentName",studentName);
                 if (capture.has("modules") && capture.getJSONArray("modules").length()>0)
                     data.put("modules",capture.getJSONArray("modules"));
                 data.put(kind, merge(kind,data.optJSONArray(kind),rows,capture.optBoolean("complete"),capture.optString("term")));
                 if(capture.optBoolean("complete")||knownEmpty)data.put("updated-"+kind,System.currentTimeMillis());
-                if(!validSession.getAsBoolean())return false;
+                if(!ownedSession()||!validSession.getAsBoolean())return false;
                 FileOutputStream output = file.startWrite();
                 try {
                     output.write(data.toString().getBytes(StandardCharsets.UTF_8));
-                    if(!validSession.getAsBoolean()){file.failWrite(output);return false;}
+                    if(!ownedSession()||!validSession.getAsBoolean()){file.failWrite(output);return false;}
                     file.finishWrite(output);
                 } catch (IOException error) {
                     file.failWrite(output);

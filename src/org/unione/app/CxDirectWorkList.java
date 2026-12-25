@@ -78,9 +78,9 @@ final class CxDirectWorkList {
         String q="courseid="+i.course+"&clazzid="+i.clazz;
         LinkedHashMap<String,Candidate> out=new LinkedHashMap<>();
         for(Candidate c:List.of(
+                new Candidate("saved",source),
                 new Candidate("middle1","https://mooc1-1.chaoxing.com/mooc-ans/visit/stucoursemiddle?"+q+"&vc=1&cpi="+i.cpi+"&ismooc2=1&v=2"),
                 new Candidate("studentcourse",studentCourse(source)),
-                new Candidate("saved",source),
                 new Candidate("middle2","https://mooc1.chaoxing.com/visit/stucoursemiddle?"+q+"&vc=1&cpi="+i.cpi))){
             if(i.equals(courseIdentity(c.url)))out.putIfAbsent(c.url,c);
         }
@@ -170,13 +170,43 @@ final class CxDirectWorkList {
         }
         return found;
     }
-    record ParseCheck(ListResult result,String reject){}
+    /** Local diagnostic shape only, no payload strings, URLs, identifiers or values. */
+    static final class Shape {
+        int rows,dataRows,strongMatches,idMatches,titleMatches,relativeText,exactText,typedTime,known,estimated,unknown;
+        final Set<String> paths=new TreeSet<>(),keys=new TreeSet<>();
+        final Map<String,Integer> rejected=new TreeMap<>();
+        int otherKeys;
+        private void reject(String code){rejected.merge(code,1,Integer::sum);}
+        private void observeUrl(String raw){
+            if(raw==null||raw.isBlank())return;dataRows++;
+            try{URI u=URI.create(GLOBAL_WORK).resolve(raw);String path=u.getRawPath();
+                paths.add("/mooc-ans/android/mtaskmsgspecial".equals(path)?"mobile-task":TASK_PATHS.contains(path)||"/work/task".equals(path)?"desktop-task":"other");
+                Set<String> allowed=Set.of("taskrefid","msgid","courseid","userid","clazzid","classid","cpi","type","enc_task","enc","workid","ut","pageheader","v","vc","ismooc2","mooc2","source","from","status","isnew","openc");
+                if(u.getRawQuery()!=null)for(String field:u.getRawQuery().split("&")){
+                    int at=field.indexOf('=');String k=urlDecode(at<0?field:field.substring(0,at)).toLowerCase(Locale.ROOT);
+                    if(allowed.contains(k))keys.add(k);else otherKeys++;
+                }
+            }catch(RuntimeException invalid){paths.add("invalid");}
+        }
+        void deadlines(Collection<String> typed,Collection<String> time,Collection<String> text,CxDirectWorkDeadline.Value value){
+            boolean relative=false,absolute=false;
+            List<String> all=new ArrayList<>();all.addAll(typed);all.addAll(time);all.addAll(text);
+            for(String s:all)if(s!=null){relative|=s.contains("剩余");absolute|=Pattern.compile("20\\d{2}[-/.年]\\d{1,2}[-/.月]\\d{1,2}").matcher(s).find();}
+            if(relative)relativeText++;if(absolute)exactText++;if(!typed.isEmpty())typedTime++;
+            if(value.date().isBlank())unknown++;else if(value.estimated())estimated++;else known++;
+        }
+        String summary(){return "rows="+rows+" dataRows="+dataRows+" strong="+strongMatches+" idMatch="+idMatches+" titleMatch="+titleMatches+
+                " remainingShape="+relativeText+" exactShape="+exactText+" typedShape="+typedTime+
+                " exactDeadline="+known+" estimatedDeadline="+estimated+" unknownDeadline="+unknown+
+                " dataPath="+String.join(",",paths)+" dataKeys="+String.join(",",keys)+" otherKeys="+otherKeys+" reject="+rejected;}
+    }    record ParseCheck(ListResult result,String reject){}
     private static ParseCheck reject(String reason){return new ParseCheck(null,reason);}
     private static ParseCheck accept(ListResult result){return new ParseCheck(result,"ok");}
     static ListResult parse(String source,String responseUrl,String html){return parseChecked(source,responseUrl,html).result;}
     static ListResult parse(String source,String responseUrl,String html,java.time.Instant responseDate){return parseChecked(source,responseUrl,html,responseDate).result;}
     static ParseCheck parseChecked(String source,String responseUrl,String html){return parseChecked(source,responseUrl,html,null);}
-    static ParseCheck parseChecked(String source,String responseUrl,String html,java.time.Instant responseDate){
+    static ParseCheck parseChecked(String source,String responseUrl,String html,java.time.Instant responseDate){return parseChecked(source,responseUrl,html,responseDate,new Shape());}
+    static ParseCheck parseChecked(String source,String responseUrl,String html,java.time.Instant responseDate,Shape shape){
         if(!listUrl(source,responseUrl))return reject("list-route");
         if(html==null||html.length()>MAX_HTML)return reject("body-limit");
         Element root=tree(html);if(root==null)return reject("html-tree");
@@ -220,6 +250,7 @@ final class CxDirectWorkList {
             }
             return reject("no-confirmed-rows");
         }
+        shape.rows=entries.size();
         List<Row> rows=new ArrayList<>();Set<String> ids=new HashSet<>(),taskIds=new HashSet<>();
         for(Element li:entries){
             if(!li.closed||li.ambiguous||li.parent==null||li.parent!=root&&!li.parent.closed)return reject("row-incomplete");
@@ -237,7 +268,7 @@ final class CxDirectWorkList {
                     if(status==null||status.isBlank())status=labelStatus;
                 }
             }
-            String data=li.a.get("data"),task=taskId(source,responseUrl,data);
+            String data=li.a.get("data"),task=taskId(source,responseUrl,data);shape.observeUrl(data);
             boolean hasData=data!=null&&!data.isBlank();
             List<Element> taskLinks=li.find(e->"a".equals(e.name)&&!e.hidden()&&taskId(source,responseUrl,e.a.get("href"))!=null);
             Set<String> linkIds=new HashSet<>();for(Element link:taskLinks)linkIds.add(taskId(source,responseUrl,link.a.get("href")));
@@ -255,11 +286,12 @@ final class CxDirectWorkList {
             if(status==null||status.isBlank()||status.length()>80)return reject("status-missing");
             String id=task!=null&&hasData&&exactWorkId(responseUrl,data)?task:title;
             if(!ids.add(id))return reject("row-id-duplicate");
-            CxDirectWorkDeadline.Value due=deadline(li,responseDate);
+            CxDirectWorkDeadline.Value due=deadline(li,responseDate,shape);
             rows.add(new Row(id,title,status,due.date(),due.estimated()));
         }
         return accept(new ListResult(List.copyOf(rows),false));
-    }    private static CxDirectWorkDeadline.Value deadline(Element row,java.time.Instant responseDate){
+    }    private static CxDirectWorkDeadline.Value deadline(Element row,java.time.Instant responseDate){return deadline(row,responseDate,null);}
+    private static CxDirectWorkDeadline.Value deadline(Element row,java.time.Instant responseDate,Shape shape){
         List<String> typed=new ArrayList<>(),times=new ArrayList<>(),texts=new ArrayList<>();
         List<Element> elements=new ArrayList<>();elements.add(row);elements.addAll(row.find(e->true));
         for(Element e:elements){
@@ -278,53 +310,207 @@ final class CxDirectWorkList {
             }
         }
         texts.add(row.deadlineText());
-        return CxDirectWorkDeadline.extract(typed,times,texts,responseDate);
+        CxDirectWorkDeadline.Value due=CxDirectWorkDeadline.extract(typed,times,texts,responseDate);
+        if(shape!=null)shape.deadlines(typed,times,texts,due);
+        return due;
     }
     static final String GLOBAL_WORK="https://mooc1-api.chaoxing.com/work/stu-work";
-    private record GlobalIdentity(String work, boolean strong){}
-    private static GlobalIdentity globalIdentity(String source,String raw){
-        Identity i=courseIdentity(source);if(i==null||raw==null||raw.length()>4096)return null;
+    private record GlobalIdentity(String work, boolean strong,boolean mobileReference){}
+    private static GlobalIdentity globalIdentity(String source,String raw){return globalIdentity(source,raw,null);}
+    private static GlobalIdentity globalIdentity(String source,String raw,Shape shape){
+        Identity i=courseIdentity(source);if(i==null||raw==null||raw.length()>4096){if(shape!=null)shape.reject("missing-data");return null;}
+        if(shape!=null)shape.observeUrl(raw);
         try{
             URI u=URI.create(GLOBAL_WORK).resolve(raw);
-            if(!"https".equals(u.getScheme())||u.getRawUserInfo()!=null||u.getRawFragment()!=null||u.getHost()==null||(u.getPort()!=-1&&u.getPort()!=443))return null;
+            if(!"https".equals(u.getScheme())||u.getRawUserInfo()!=null||u.getRawFragment()!=null||u.getHost()==null||(u.getPort()!=-1&&u.getPort()!=443)){if(shape!=null)shape.reject("origin");return null;}
             String host=u.getHost().toLowerCase(Locale.ROOT),path=u.getRawPath();
             boolean mobile=host.equals("mooc1-api.chaoxing.com")&&"/mooc-ans/android/mtaskmsgspecial".equals(path);
-            if(!mobile&&!(HOSTS.contains(host)&&(TASK_PATHS.contains(path)||"/work/task".equals(path))))return null;
-            Map<String,String> q=query(u);if(q==null||!i.course.equals(q.get("courseid")))return null;
-            if((q.containsKey("classid")||q.containsKey("clazzid"))&&!i.clazz.equals(clazz(q)))return null;
-            if(q.containsKey("cpi")&&!i.cpi.equals(q.get("cpi")))return null;
+            if(!mobile&&!(HOSTS.contains(host)&&(TASK_PATHS.contains(path)||"/work/task".equals(path)))){if(shape!=null)shape.reject("path");return null;}
+            Map<String,String> q=query(u);if(q==null){if(shape!=null)shape.reject("query");return null;}
+            if(!i.course.equals(q.get("courseid"))){if(shape!=null)shape.reject(q.containsKey("courseid")?"course-mismatch":"course-missing");return null;}
+            if((q.containsKey("classid")||q.containsKey("clazzid"))&&!i.clazz.equals(clazz(q))){if(shape!=null)shape.reject("class-mismatch");return null;}
+            if(q.containsKey("cpi")&&!i.cpi.equals(q.get("cpi"))){if(shape!=null)shape.reject("cpi-mismatch");return null;}
             String work=mobile?q.get("taskrefid"):q.get("workid");
-            if(!numeric(work)||mobile&&!"work".equals(q.get("type")))return null;
-            return new GlobalIdentity(work,i.clazz.equals(clazz(q))||i.cpi.equals(q.get("cpi")));
-        }catch(RuntimeException bad){return null;}
+            if(!numeric(work)||mobile&&!"work".equals(q.get("type"))){if(shape!=null)shape.reject("work-id-or-type");return null;}
+            boolean strong=i.clazz.equals(clazz(q))||i.cpi.equals(q.get("cpi"));
+            if(shape!=null&&strong)shape.strongMatches++;
+            return new GlobalIdentity(work,strong,mobile);
+        }catch(RuntimeException bad){if(shape!=null)shape.reject("malformed");return null;}
+    }    private static String globalTitle(Element li){
+        String title=firstText(li,"overHidden2","title","item-title");
+        if(title==null){List<Element> options=li.find(e->"option".equals(e.a.get("role")));
+            if(options.size()==1){List<Element> p=options.get(0).find(e->"p".equals(e.name)&&!e.visuallyHidden());if(p.size()==1)title=p.get(0).deadlineText();}}
+        List<Element> aria=new ArrayList<>();aria.add(li);aria.addAll(li.find(e->e.a.containsKey("aria-label")&&!e.visuallyHidden()));
+        String explicit=null;
+        for(Element e:aria){
+            Matcher match=Pattern.compile("作业名称\\s*[:：]?\\s*(.+?)\\s*作业状态").matcher(e.a.getOrDefault("aria-label",""));
+            if(match.find()){String t=match.group(1).trim();if(explicit!=null&&!normalize(explicit).equals(normalize(t)))return null;explicit=t;}
+        }
+        if(explicit!=null){
+            if(title!=null&&!title.isBlank()&&!title.endsWith("...")&&!title.endsWith("…")&&!normalize(title).equals(normalize(explicit)))return null;
+            title=explicit;
+        }
+        return title==null||title.isBlank()||title.length()>500||title.endsWith("...")||title.endsWith("…")?null:title;
+    }
+    /** Current-term alias evidence from actual mobile todo rows. Reference uses the
+     * second option span/course-name/aria-label; never use truncated or fuzzy names.
+     * Only fresh active assignments and an exact enrolled course+class identity
+     * may provide alias proof. Never creates a roster entry. */
+    static Map<Identity,Set<String>> activeGlobalCourseNames(Collection<String> sources,String html,java.time.Instant serverDate){
+        Map<Identity,Set<String>> result=new LinkedHashMap<>();
+        if(html==null||html.length()>MAX_HTML||serverDate==null)return result;
+        Element root=tree(html);if(root==null)return result;
+        for(Element li:root.find(e->"li".equals(e.name)&&!e.visuallyHidden()&&e.closed&&!e.ambiguous)){
+            var due=deadline(li,serverDate,null);
+            if(due.date().isBlank())continue;
+            try{if(!java.time.LocalDateTime.parse(due.date(),java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm"))
+                    .atZone(CxDirectWorkDeadline.SHANGHAI).toInstant().isAfter(serverDate))continue;}
+            catch(RuntimeException invalid){continue;}
+            String courseName=globalCourseName(li);
+            if(courseName==null)continue;
+            String raw=li.a.get("data");
+            if(raw==null||raw.isBlank()){
+                List<Element> links=li.find(e->"a".equals(e.name)&&!e.visuallyHidden()&&e.a.containsKey("href"));
+                if(links.size()!=1)continue;raw=links.get(0).a.get("href");
+            }
+            for(String source:sources){
+                Identity identity=courseIdentity(source);
+                GlobalIdentity g=globalIdentity(source,raw);
+                if(identity==null||g==null||!g.mobileReference||!g.strong)continue;
+                try{Map<String,String> q=query(URI.create(GLOBAL_WORK).resolve(raw));
+                    if(q==null||!identity.clazz.equals(clazz(q)))continue;
+                }catch(RuntimeException invalid){continue;}
+                result.computeIfAbsent(identity,k->new LinkedHashSet<>()).add(courseName);
+            }
+        }
+        return result;
+    }
+    record AliasDiagnostics(int futureRows,int mobileIdentityRows,int matchedRosterRows,
+                            int labelRows,int exactWhitelistRows,int unmatchedWhitelistRows,
+                            int noRosterIdentityRows,int duplicateRosterIdentityRows,int ownUserRows,int unmatchedOwnUserRows,int rosterCpiMatchesUid,int rosterTitleWhitelistRows){}
+    /** Aggregate route/label evidence only, never exposes a course or account ID. */
+    static AliasDiagnostics aliasDiagnostics(Map<String,String> sourcedTitles,Collection<String> whitelist,String html,java.time.Instant serverDate,CxSessionGuard.Snapshot session){
+        int future=0,mobileRows=0,matched=0,labels=0,white=0,whiteUnmatched=0,absent=0,ambiguous=0,own=0,ownUnmatched=0,cpiMatches=0,rosterWhite=0;
+        Collection<String> sources=sourcedTitles.keySet();
+        for(String source:sources){Identity id=courseIdentity(source);if(id!=null&&CxSessionGuard.matchesUid(session,id.cpi))cpiMatches++;}
+        if(html==null||html.length()>MAX_HTML||serverDate==null)return new AliasDiagnostics(0,0,0,0,0,0,0,0,0,0,cpiMatches,0);
+        Element root=tree(html);if(root==null)return new AliasDiagnostics(0,0,0,0,0,0,0,0,0,0,cpiMatches,0);
+        Set<String> names=CourseTermMatcher.names(whitelist);
+        for(Element li:root.find(e->"li".equals(e.name)&&!e.visuallyHidden()&&e.closed&&!e.ambiguous)){
+            var due=deadline(li,serverDate,null);if(due.date().isBlank())continue;
+            try{if(!java.time.LocalDateTime.parse(due.date(),java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm"))
+                .atZone(CxDirectWorkDeadline.SHANGHAI).toInstant().isAfter(serverDate))continue;}
+            catch(RuntimeException invalid){continue;}
+            future++;
+            String raw=li.a.get("data");
+            if(raw==null||raw.isBlank()){
+                List<Element> links=li.find(e->"a".equals(e.name)&&!e.visuallyHidden()&&e.a.containsKey("href"));
+                if(links.size()==1)raw=links.get(0).a.get("href");
+            }
+            String courseName=globalCourseName(li);boolean whitelistMatch=false;
+            if(courseName!=null){labels++;whitelistMatch=names.contains(CourseTermMatcher.name(courseName));if(whitelistMatch)white++;}
+            Map<String,String> q=null;
+            try{
+                URI u=URI.create(GLOBAL_WORK).resolve(raw);
+                if("https".equals(u.getScheme())&&"mooc1-api.chaoxing.com".equals(u.getHost())
+                        &&"/mooc-ans/android/mtaskmsgspecial".equals(u.getRawPath())&&u.getRawUserInfo()==null&&u.getRawFragment()==null
+                        &&(u.getPort()==-1||u.getPort()==443))q=query(u);
+            }catch(RuntimeException invalid){}
+            if(q==null||!numeric(q.get("courseid"))||!numeric(clazz(q))||!numeric(q.get("taskrefid"))||!"work".equals(q.get("type"))){
+                if(whitelistMatch)whiteUnmatched++;
+                continue;
+            }
+            mobileRows++;boolean ownUser=CxSessionGuard.matchesUid(session,q.get("userid"));if(ownUser)own++;Set<Identity> matches=new HashSet<>();
+            for(String source:sources){
+                Identity id=courseIdentity(source);
+                if(id!=null&&id.course.equals(q.get("courseid"))&&id.clazz.equals(clazz(q))
+                    &&(!q.containsKey("cpi")||id.cpi.equals(q.get("cpi"))))matches.add(id);
+            }
+            if(matches.size()==1){
+                matched++;Identity id=matches.iterator().next();
+                Set<String> directNames=new HashSet<>();
+                for(String source:sources)if(id.equals(courseIdentity(source)))directNames.add(CourseTermMatcher.name(sourcedTitles.get(source)));
+                if(directNames.size()==1&&names.contains(directNames.iterator().next()))rosterWhite++;
+            }
+            else{if(matches.isEmpty())absent++;else ambiguous++;
+                if(whitelistMatch)whiteUnmatched++;if(ownUser)ownUnmatched++;
+            }
+        }
+        return new AliasDiagnostics(future,mobileRows,matched,labels,white,whiteUnmatched,absent,ambiguous,own,ownUnmatched,cpiMatches,rosterWhite);
+    }
+    private static String cleanCourseLabel(String raw){
+        if(raw==null)return null;String value=raw.trim();
+        for(int i=0;i<2;i++){
+            if((value.startsWith("\u3010")&&value.endsWith("\u3011"))||
+               (value.startsWith("\u300a")&&value.endsWith("\u300b")))value=value.substring(1,value.length()-1).trim();
+            else break;
+        }
+        if(value.isBlank()||value.length()>500||value.contains("...")||value.contains("\u2026"))return null;
+        return value;
+    }
+    private static void addCourseLabel(Set<String> names,Element el){
+        String visible=cleanCourseLabel(el.deadlineText()),full=cleanCourseLabel(el.a.get("title"));
+        if(visible!=null)names.add(visible);
+        if(full!=null)names.add(full); // conflicting full labels are rejected below
+    }
+    private static String globalCourseName(Element li){
+        Set<String> names=new LinkedHashSet<>();
+        List<Element> options=li.find(e->"option".equals(e.a.get("role"))&&!e.visuallyHidden());
+        if(options.size()==1){
+            Element option=options.get(0);
+            List<Element> spans=option.find(e->"span".equals(e.name)&&e.parent==option&&!e.visuallyHidden());
+            if(spans.size()>=2&&statusLabel(spans.get(0).deadlineText())){
+                addCourseLabel(names,spans.get(1));
+            }
+        }
+        for(Element e:li.find(x->!x.visuallyHidden()&&(x.has("course-name")||x.has("course")))){
+            addCourseLabel(names,e);
+        }
+        List<Element> aria=new ArrayList<>();aria.add(li);aria.addAll(li.find(e->e.a.containsKey("aria-label")&&!e.visuallyHidden()));
+        for(Element e:aria){
+            Matcher m=Pattern.compile("\u4f5c\u4e1a\u72b6\u6001\\s*[:\uff1a]?\\s*(.*?)\\s*\u8bfe\u7a0b(?:\u540d\u79f0)?\\s*[:\uff1a]?\\s*(.+)$").matcher(e.a.getOrDefault("aria-label",""));
+            if(m.find()&&statusLabel(m.group(1).trim())){
+                String n=cleanCourseLabel(m.group(2));if(n!=null)names.add(n);
+            }
+        }
+        if(names.isEmpty())return null;
+        String first=names.iterator().next(),key=CourseTermMatcher.name(first);
+        for(String n:names)if(!key.equals(CourseTermMatcher.name(n)))return null;
+        return first;
     }
     /** Enrich only verified assignments in a currently matched course. This never
      * creates a new assignment/status or declares a global list complete. */
-    static ListResult enrichGlobal(String source,ListResult known,String html,java.time.Instant serverDate){
+    static ListResult enrichGlobal(String source,ListResult known,String html,java.time.Instant serverDate){return enrichGlobal(source,known,html,serverDate,new Shape());}
+    static ListResult enrichGlobal(String source,ListResult known,String html,java.time.Instant serverDate,Shape shape){
         if(known==null||known.rows().isEmpty()||html==null||html.length()>MAX_HTML)return known;
         Element root=tree(html);if(root==null)return known;
         Map<String,Row> ids=new HashMap<>(),titles=new HashMap<>();Set<String> duplicateTitles=new HashSet<>();
         for(Row row:known.rows()){
             if(numeric(row.id()))ids.put(row.id(),row);
-            if(titles.put(row.title(),row)!=null)duplicateTitles.add(row.title());
+            String key=normalize(row.title());if(titles.put(key,row)!=null)duplicateTitles.add(key);
         }
         Map<String,CxDirectWorkDeadline.Value> dates=new HashMap<>();Set<String> ambiguous=new HashSet<>();
         for(Element li:root.find(e->"li".equals(e.name)&&!e.visuallyHidden()&&e.closed)){
-            GlobalIdentity identity=globalIdentity(source,li.a.get("data"));
-            if(identity==null){List<Element> links=li.find(e->"a".equals(e.name)&&globalIdentity(source,e.a.get("href"))!=null);
-                if(links.size()==1)identity=globalIdentity(source,links.get(0).a.get("href"));}
+            shape.rows++;
+            String raw=li.a.get("data");
+            if(raw==null||raw.isBlank()){List<Element> links=li.find(e->"a".equals(e.name)&&globalIdentity(source,e.a.get("href"))!=null);if(links.size()==1)raw=links.get(0).a.get("href");}
+            GlobalIdentity identity=globalIdentity(source,raw,shape);
+            CxDirectWorkDeadline.Value due=deadline(li,serverDate,shape);
             if(identity==null||li.ambiguous)continue;
-            Row match=ids.get(identity.work);
-            // A title identity has no provider work ID, so require stronger
-            // course/class binding and exact unique title, not a substring.
+            Row match=ids.get(identity.work);if(match!=null)shape.idMatches++;
+            // Reference mobile /mtaskmsgspecial uses taskrefId, which may be
+            // distinct from the desktop workId namespace. Deadline-only matching
+            // is allowed by exact unique normalized title AND exact course with
+            // class/cpi evidence. A mismatched desktop workId is never relaxed.
             if(match==null&&identity.strong){
-                String title=firstText(li,"overHidden2","title","item-title");
-                if(title==null){List<Element> options=li.find(e->"option".equals(e.a.get("role")));
-                    if(options.size()==1){List<Element> p=options.get(0).find(e->"p".equals(e.name)&&!e.visuallyHidden());if(p.size()==1)title=p.get(0).deadlineText();}}
-                if(title!=null&&!duplicateTitles.contains(title)){Row byTitle=titles.get(title);if(byTitle!=null&&!numeric(byTitle.id()))match=byTitle;}
+                String title=globalTitle(li);
+                String key=title==null?"":normalize(title);
+                if(!key.isBlank()&&!duplicateTitles.contains(key)){Row byTitle=titles.get(key);
+                    if(byTitle!=null&&(identity.mobileReference||!numeric(byTitle.id()))){match=byTitle;shape.titleMatches++;}}
             }
-            if(match==null||!match.date().isBlank()&&!match.deadlineEstimated())continue;
-            CxDirectWorkDeadline.Value due=deadline(li,serverDate);if(due.date().isBlank())continue;
+            if(match==null){shape.reject("known-work-unmatched");continue;}
+            if(!match.date().isBlank()&&!match.deadlineEstimated())continue;
+            if(due.date().isBlank())continue;
             CxDirectWorkDeadline.Value previous=dates.putIfAbsent(match.id(),due);
             if(previous!=null&&!previous.equals(due))ambiguous.add(match.id());
         }

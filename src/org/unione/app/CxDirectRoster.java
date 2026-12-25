@@ -3,6 +3,7 @@ package org.unione.app;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONException;
+import org.json.JSONTokener;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -19,18 +20,112 @@ final class CxDirectRoster {
     private static final int MAX_BYTES=2_000_000,MAX_CHANNELS=1000,MAX_ROWS=2000;
     private CxDirectRoster(){}
     record Result(JSONArray rows,boolean partial){}
-    record Response(int status,String body){}
+    record Response(int status,String body,String contentCategory){Response(int status,String body){this(status,body,body==null?"none":"json");}}
+    static final class Trace{
+        private volatile int status;
+        private volatile String content="none",shape="not-started",leading="none";
+        private volatile CxDirectWorkList.AliasDiagnostics aliasDiag;private volatile String aliasState="not-started";private volatile int aliasApplied,aliasProof;
+        private volatile boolean loginMarker;private volatile int recognizedRows;
+        private volatile int malformedChannels,missingCpi,missingClass,missingCourseData,invalidRows,conflicts;
+        String summary(){return "http="+status+" type="+content+" shape="+shape+" malformedChannels="+malformedChannels+
+                " leading="+leading+" loginMarker="+loginMarker+" recognizedRows="+recognizedRows+
+                " missingCpi="+missingCpi+" missingClass="+missingClass+" missingCourseData="+missingCourseData+
+                " invalidRows="+invalidRows+" conflicts="+conflicts+" aliasState="+aliasState+" aliasProof="+aliasProof+" aliasApplied="+aliasApplied+" aliasDiag="+aliasDiag;}
+    }
     interface Transport { Response get(String url,String cookie,long deadline)throws IOException; }
     static Result fetch(long deadline,Function<String,String> cookies,JSONArray previous)throws Exception{
-        return fetch(deadline,cookies,previous,CxDirectRoster::get);
+        return fetch(deadline,cookies,previous,new Trace(),CxDirectRoster::get);
+    }
+    static Result fetch(long deadline,Function<String,String> cookies,JSONArray previous,Trace trace)throws Exception{
+        return fetch(deadline,cookies,previous,trace,CxDirectRoster::get);
     }
     static Result fetch(long deadline,Function<String,String> cookies,JSONArray previous,Transport transport)throws Exception{
+        return fetch(deadline,cookies,previous,new Trace(),transport);
+    }
+    static Result fetch(long deadline,Function<String,String> cookies,JSONArray previous,Trace trace,Transport transport)throws Exception{
         remaining(deadline);
-        String cookie=validCookie(cookies.apply(URL));if(cookie==null)return null;
-        Response response=transport.get(URL,cookie,deadline);
-        if(response==null||response.status()!=200||!CxSessionGuard.sameAccount(cookie,validCookie(cookies.apply(URL))))return null;
+        String cookie=validCookie(cookies.apply(URL));if(cookie==null){trace.shape="no-session";return null;}
+        Response response;
+        try{response=transport.get(URL,cookie,deadline);}catch(IOException unavailable){trace.shape="network-or-deadline";throw unavailable;}
+        if(response==null){trace.shape="unsupported-response";return null;}
+        trace.status=response.status();trace.content=response.contentCategory();
+        if(response.status()!=200){trace.shape="http-rejected";return null;}
+        if(!CxSessionGuard.sameAccount(cookie,validCookie(cookies.apply(URL)))){trace.shape="session-changed";return null;}
         remaining(deadline);
-        return parse(response.body(),previous);
+        try{return parse(response.body(),previous,trace);}catch(Exception invalid){if("not-started".equals(trace.shape))trace.shape="invalid-response";throw invalid;}
+    }
+    /** Optional authenticated alias correction, based on the official mobile
+     * todo course name, exact enrolled course/class and a verified active due date.
+     * Nothing is inserted: retain native roster IDs, URLs, and term evidence. */
+    static Result fetchAliases(Result base,long deadline,Function<String,String> cookies,
+            Collection<String> currentNames,AcademicTerm current,Trace trace){
+        if(base==null||base.partial()||currentNames==null||current==null||base.rows().length()==0)return base;
+        String initial=validCookie(cookies.apply(URL));if(initial==null)return base;
+        Set<String> wanted=CourseTermMatcher.names(currentNames);
+        Set<String> present=new HashSet<>();
+        for(int i=0;i<base.rows().length();i++){
+            JSONObject r=base.rows().optJSONObject(i);if(r!=null)present.add(CourseTermMatcher.name(r.optString("title")));
+        }
+        if(present.containsAll(wanted))return base;
+        try{
+            CxDirectWorkFetch.Response reply=CxDirectWorkFetch.readGlobalForRoster(deadline,cookies,new CxDirectWorkFetch.Trace());
+            if(reply==null||reply.html()==null||reply.serverDate()==null){trace.aliasState="unavailable";return base;}
+            if(!CxSessionGuard.sameAccount(initial,validCookie(cookies.apply(URL)))){trace.aliasState="session-changed";return base;}
+            return applyAliases(base,reply.html(),reply.serverDate(),currentNames,current,trace,CxSessionGuard.capture(initial));
+        }catch(Exception invalid){trace.aliasState="invalid";return base;}
+    }
+    static Result applyAliases(Result base,String html,java.time.Instant serverDate,
+            Collection<String> currentNames,AcademicTerm current,Trace trace)throws JSONException{
+        return applyAliases(base,html,serverDate,currentNames,current,trace,null);
+    }
+    static Result applyAliases(Result base,String html,java.time.Instant serverDate,
+            Collection<String> currentNames,AcademicTerm current,Trace trace,CxSessionGuard.Snapshot session)throws JSONException{
+        if(base==null||base.partial()||current==null||serverDate==null)return base;
+        if(!current.equals(AcademicTerm.at(serverDate.atZone(AcademicTerm.SHANGHAI).toLocalDate())))return base;
+        Map<String,String> whitelist=new HashMap<>();
+        if(currentNames!=null)for(String name:currentNames){
+            String n=CourseTermMatcher.name(name);
+            if(!n.isBlank())whitelist.putIfAbsent(n,name);
+        }
+        List<String> sources=new ArrayList<>();Map<String,String> allSources=new LinkedHashMap<>();
+        Map<String,Set<String>> byName=new HashMap<>();
+        for(int i=0;i<base.rows().length();i++){
+            JSONObject row=base.rows().optJSONObject(i);if(row==null)return base;
+            String title=row.optString("title"),url=row.optString("url");
+            allSources.put(url,title);AcademicTerm explicit=AcademicTerm.identify(row.optString("termEvidence",title));
+            if(explicit!=null&&!explicit.equals(current))continue;
+            sources.add(url);byName.computeIfAbsent(CourseTermMatcher.name(title),k->new LinkedHashSet<>()).add(url);
+        }
+        trace.aliasDiag=CxDirectWorkList.aliasDiagnostics(allSources,currentNames,html,serverDate,session);
+        Map<CxDirectWorkList.Identity,Set<String>> proof=CxDirectWorkList.activeGlobalCourseNames(sources,html,serverDate);
+        trace.aliasState="read";trace.aliasProof=proof.size();
+        Map<String,Set<String>> claims=new HashMap<>();Map<String,String> proposed=new HashMap<>();
+        for(String url:sources){
+            CxDirectWorkList.Identity identity=CxDirectWorkList.courseIdentity(url);
+            Set<String> names=proof.getOrDefault(identity,Set.of());
+            Set<String> normalized=new LinkedHashSet<>();
+            for(String name:names){
+                AcademicTerm term=AcademicTerm.identify(name);
+                if(term!=null&&!term.equals(current)){normalized.add("");continue;}
+                normalized.add(CourseTermMatcher.name(name));
+            }
+            if(normalized.size()!=1)continue;
+            String n=normalized.iterator().next();
+            if(!whitelist.containsKey(n))continue;
+            claims.computeIfAbsent(n,k->new LinkedHashSet<>()).add(url);
+            proposed.put(url,n);
+        }
+        JSONArray out=new JSONArray();
+        for(int i=0;i<base.rows().length();i++){
+            JSONObject row=base.rows().getJSONObject(i);String url=row.optString("url"),n=proposed.get(url);
+            String existing=CourseTermMatcher.name(row.optString("title"));
+            if(n!=null&&!n.equals(existing)&&!whitelist.containsKey(existing)
+                &&claims.getOrDefault(n,Set.of()).size()==1&&byName.getOrDefault(n,Set.of()).isEmpty()){
+                JSONObject corrected=new JSONObject(row.toString());corrected.put("title",whitelist.get(n));
+                out.put(corrected);trace.aliasApplied++;
+            }else out.put(row);
+        }
+        return trace.aliasApplied==0?base:new Result(out,false);
     }
     private static String validCookie(String cookie){return cookie==null||cookie.isBlank()||cookie.length()>16384||cookie.contains("\r")||cookie.contains("\n")?null:cookie;}
     private static int remaining(long deadline)throws InterruptedIOException{
@@ -46,9 +141,9 @@ final class CxDirectRoster {
             c.setConnectTimeout(remaining(deadline));c.setReadTimeout(remaining(deadline));
             c.setRequestProperty("Accept","application/json, text/javascript, */*; q=0.01");
             c.setRequestProperty("Cache-Control","no-cache");c.setRequestProperty("Cookie",cookie);
-            int status=c.getResponseCode();if(status!=200)return new Response(status,null);
-            String content=c.getContentType();if(content==null)return null;
-            String type=content.toLowerCase(Locale.ROOT);if(!(type.contains("json")||type.contains("javascript")||type.startsWith("text/plain")))return null;
+            int status=c.getResponseCode();String content=c.getContentType(),category=contentCategory(content);
+            if(status!=200)return new Response(status,null,category);
+            if(!Set.of("json","javascript","plain","html").contains(category))return new Response(status,null,category);
             if(c.getContentLengthLong()>MAX_BYTES)return null;
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] buffer=new byte[8192];
@@ -56,11 +151,15 @@ final class CxDirectRoster {
                     remaining(deadline);if(out.size()+n>MAX_BYTES)return null;out.write(buffer,0,n);
                 }
                 return new Response(status,StandardCharsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-                        .decode(java.nio.ByteBuffer.wrap(out.toByteArray())).toString());
+                        .decode(java.nio.ByteBuffer.wrap(out.toByteArray())).toString(),category);
             }
         }finally{c.disconnect();}
     }
-    private static String numeric(Object v){
+    private static String contentCategory(String type){
+        if(type==null)return "missing";String t=type.toLowerCase(Locale.ROOT);
+        if(t.contains("json"))return "json";if(t.contains("javascript"))return "javascript";
+        if(t.startsWith("text/plain"))return "plain";if(t.contains("html"))return "html";return "other";
+    }    private static String numeric(Object v){
         if(!(v instanceof String)&&!(v instanceof Number))return "";
         String s=v.toString();return s.matches("[0-9]{1,32}")?s:"";
     }
@@ -84,29 +183,41 @@ final class CxDirectRoster {
         for(var key:bad)map.remove(key);
         return map;
     }
-    static Result parse(String raw,JSONArray previous)throws Exception{
-        if(raw==null||raw.isBlank()||raw.length()>MAX_BYTES)throw new IOException("invalid roster body");
-        JSONObject body=new JSONObject(raw);Object status=body.opt("result");
-        if(!"1".equals(numeric(status)))throw new IOException("roster success not confirmed");
-        JSONArray channels=body.optJSONArray("channelList");if(channels==null||channels.length()>MAX_CHANNELS)throw new IOException("invalid roster channels");
+    static Result parse(String raw,JSONArray previous)throws Exception{return parse(raw,previous,new Trace());}
+    static Result parse(String raw,JSONArray previous,Trace trace)throws Exception{
+        if(raw==null||raw.isBlank()||raw.length()>MAX_BYTES){trace.shape="body-unavailable";throw new IOException("invalid roster body");}
+        String trimmed=raw.trim();if(!trimmed.isEmpty()&&trimmed.charAt(0)==0xfeff)trimmed=trimmed.substring(1).trim();
+        if(trimmed.startsWith("{"))trace.leading="json-object";
+        else if(trimmed.startsWith("<")){
+            trace.leading="html";String lower=trimmed.toLowerCase(Locale.ROOT);
+            trace.loginMarker=lower.contains("passport2.chaoxing.com")||lower.contains("password")&&lower.contains("<input")||lower.contains("统一身份认证");
+            trace.shape=trace.loginMarker?"html-login":"html-not-json";throw new IOException("roster is HTML, not JSON");
+        }else{trace.leading="other";trace.shape="not-json-object";throw new IOException("roster is not JSON object");}
+        // Strict object and no trailing non-whitespace; MIME can be HTML but only
+        // the actual verified JSON object shape may pass.
+        JSONTokener tokener=new JSONTokener(trimmed);Object parsed=tokener.nextValue();
+        if(!(parsed instanceof JSONObject body)||tokener.nextClean()!=0){trace.shape="json-not-single-object";throw new IOException("roster JSON trailing or invalid");}
+        Object status=body.opt("result");
+        if(!"1".equals(numeric(status))){trace.shape="result-not-confirmed";throw new IOException("roster success not confirmed");}
+        JSONArray channels=body.optJSONArray("channelList");if(channels==null||channels.length()>MAX_CHANNELS){trace.shape="channels-unrecognized";throw new IOException("invalid roster channels");}
         Map<CxDirectWorkList.Identity,JSONObject> old=known(previous),rows=new LinkedHashMap<>();
         Set<CxDirectWorkList.Identity> conflicts=new HashSet<>();
         Map<String,CxDirectWorkList.Identity> assignedIds=new HashMap<>();
         boolean partial=false;
         for(int i=0;i<channels.length();i++){
             JSONObject channel=channels.optJSONObject(i),content=channel==null?null:channel.optJSONObject("content");
-            if(content==null){partial=true;continue;}
+            if(content==null){partial=true;trace.malformedChannels++;continue;}
             String clazz=numeric(content.opt("id")),cpi=numeric(channel.opt("cpi"));
             JSONObject course=content.optJSONObject("course");JSONArray data=course==null?null:course.optJSONArray("data");
             // The reference falls back to guessed course IDs for malformed
             // channels. Do not do so; missing IDs/cpi mean this row is unverified.
-            if(clazz.isEmpty()||cpi.isEmpty()||data==null||data.length()==0){partial=true;continue;}
+            if(clazz.isEmpty()||cpi.isEmpty()||data==null||data.length()==0){partial=true;if(clazz.isEmpty())trace.missingClass++;if(cpi.isEmpty())trace.missingCpi++;if(data==null||data.length()==0)trace.missingCourseData++;continue;}
             for(int n=0;n<data.length();n++){
                 if(rows.size()>=MAX_ROWS)throw new IOException("roster row limit");
                 JSONObject item=data.optJSONObject(n);
-                if(item==null){partial=true;continue;}
+                if(item==null){partial=true;trace.invalidRows++;continue;}
                 String id=numeric(item.opt("id")),title=text(item.opt("name"));
-                if(id.isEmpty()||title.isBlank()){partial=true;continue;}
+                if(id.isEmpty()||title.isBlank()){partial=true;trace.invalidRows++;continue;}
                 CxDirectWorkList.Identity identity=new CxDirectWorkList.Identity(id,clazz,cpi);
                 JSONObject prior=old.get(identity);
                 String rosterId=prior==null?"course_"+clazz+"_"+id:prior.optString("id");
@@ -121,8 +232,9 @@ final class CxDirectRoster {
                 if(other!=null&&!other.equals(identity)){partial=true;conflicts.add(other);conflicts.add(identity);}
             }
         }
-        for(var key:conflicts)rows.remove(key);
-        if(channels.length()>0&&rows.isEmpty())throw new IOException("no verified course row");
+        trace.conflicts=conflicts.size();for(var key:conflicts)rows.remove(key);
+        if(channels.length()>0&&rows.isEmpty()){trace.shape="no-verified-rows";throw new IOException("no verified course row");}
+        trace.recognizedRows=rows.size();trace.shape=partial?"success-partial":rows.isEmpty()?"success-explicit-empty":"success-complete";
         return new Result(new JSONArray(rows.values()),partial);
     }
     private static String termEvidence(String title,JSONObject... fields){

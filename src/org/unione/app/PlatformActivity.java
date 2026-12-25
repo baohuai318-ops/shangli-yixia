@@ -300,7 +300,7 @@ public class PlatformActivity extends Activity {
             if(!cxUnchanged(scope,jar,CxDirectRoster.URL,session)){abortChangedSession("学习通会话已改变");return;}
             if(result[0]!=null&&!result[0].partial())try{pages.removeFirst();cxListStarted=true;consume(new Page("cxCourses",CxDirectRoster.URL,"","",""),new JSONObject().put("rows",result[0].rows()).put("partial",false));finishedPages++;android.util.Log.i("UniOnePerf","cx-roster native complete");next();return;}catch(JSONException|RuntimeException invalid){cxListStarted=false;cxCandidates.clear();pages.clear();pages.add(fallback);}
             android.util.Log.i("UniOnePerf","cx-roster web fallback");next();};
-        nativeCalls.add(SchoolDirectHomework.run(()->{CxDirectRoster.Result value=null;try{value=CxDirectRoster.fetch(deadline,url->cxCookie(scope,jar,CxDirectRoster.URL,session,url),prior);}catch(Exception ignored){}CxDirectRoster.Result capture=value;handler.post(()->{if(ended[0]||generation!=token)return;result[0]=capture;finish.run();});}));
+        nativeCalls.add(SchoolDirectHomework.run(()->{CxDirectRoster.Result value=null;CxDirectRoster.Trace trace=new CxDirectRoster.Trace();try{value=CxDirectRoster.fetch(deadline,url->cxCookie(scope,jar,CxDirectRoster.URL,session,url),prior,trace);value=CxDirectRoster.fetchAliases(value,deadline,url->cxCookie(scope,jar,CxDirectRoster.URL,session,url),getIntent().getStringArrayListExtra("currentCourseNames"),term,trace);}catch(Exception ignored){}android.util.Log.i("UniOnePerf","cx-roster shape="+trace.summary());CxDirectRoster.Result capture=value;handler.post(()->{if(ended[0]||generation!=token)return;result[0]=capture;finish.run();});}));
         handler.postDelayed(finish,6100);return true;
     }
 
@@ -309,7 +309,7 @@ public class PlatformActivity extends Activity {
             cxClassified=true;
             if(!sessionExpired)classifyCxCourses();
         }
-        if(startNativeBatch()||startCxNativeFrame())return;
+        if(startNativeBatch()||startDirectSchoolNotices()||startDirectCxNotices()||startCxNativeFrame())return;
         reading = pages.poll();
         if (reading == null) {
             saveResult();
@@ -338,6 +338,34 @@ public class PlatformActivity extends Activity {
      * Work lists are bounded to three concurrent reads, and all unsupported pages
      * keep their existing WebView fallback. Authentication and notices still use
      * the existing official workflow. No incomplete list is treated as empty. */
+    private boolean startDirectCxNotices(){
+        Page p=pages.peek();if(usst||p==null||!"cxGlobalNotices".equals(p.kind()))return false;
+        pages.poll();reading=null;int token=++generation;++pageTimeout;boolean[] ended={false};CxDirectNotices.Result[] result={null};
+        final JSONArray roster;try{roster=new JSONArray(workRoster.toString());}catch(JSONException malformed){missing.add("学习通通知未更新");next();return true;}
+        JSONObject first=roster.optJSONObject(0);if(first==null){missing.add("学习通通知未更新");next();return true;}
+        final String origin=first.optString("url"),scope=CxNativeDrafts.scope(this),session;final CookieManager jar=CookieManager.getInstance();try{session=jar.getCookie(origin);}catch(RuntimeException e){missing.add("学习通通知未更新");next();return true;}
+        if(scope.isBlank()||session==null||session.isBlank()){missing.add("学习通通知未更新");next();return true;}
+        status.setText("正在直连读取学习通通知…");long start=android.os.SystemClock.elapsedRealtime();
+        Runnable finish=()->{if(ended[0]||!syncing||isFinishing()||generation!=token)return;ended[0]=true;for(var f:nativeCalls)f.cancel(true);nativeCalls.clear();
+            if(!cxUnchanged(scope,jar,origin,session)){abortChangedSession("学习通会话已改变");return;}
+            boolean complete=result[0]!=null&&!result[0].partial();try{if(result[0]!=null)for(int i=0;i<roster.length();i++){JSONObject course=roster.getJSONObject(i);JSONArray rows=new JSONArray();for(int j=0;j<result[0].rows().length();j++){JSONObject row=result[0].rows().getJSONObject(j);if(course.optString("id").equals(row.optString("courseId")))rows.put(row);}
+                consume(new Page("cxNotices",CxDirectNotices.URL,course.optString("id"),course.optString("course"),course.optString("url")),new JSONObject().put("rows",rows).put("partial",result[0].partial()));}}catch(Exception bad){complete=false;}
+            if(!complete)missing.add("学习通通知未更新");finishedPages++;android.util.Log.i("UniOnePerf","cx-notices native elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms complete="+complete);next();};
+        nativeCalls.add(SchoolDirectHomework.run(()->{CxDirectNotices.Result value=null;try{value=CxDirectNotices.read(roster,url->cxCookie(scope,jar,origin,session,url));}catch(Exception ignored){}CxDirectNotices.Result observed=value;handler.post(()->{if(!ended[0]&&generation==token){result[0]=observed;finish.run();}});}));handler.postDelayed(finish,5500);return true;
+    }
+    private boolean startDirectSchoolNotices(){
+        Page p=pages.peek();if(!usst||p==null||!"schoolNotices".equals(p.kind())||!"course-announcements".equals(p.id())||directTried.contains(p.url()))return false;
+        directTried.add(p.url());String auth;try{auth=SchoolDirectRoster.cookie();}catch(RuntimeException e){return false;}
+        if(auth==null||auth.isBlank()||workRoster.length()==0)return false;
+        final String session=auth;final JSONArray roster;try{roster=new JSONArray(workRoster.toString());}catch(JSONException invalid){return false;}
+        pages.poll();reading=null;int token=++generation;++pageTimeout;boolean[] ended={false};SchoolDirectNotices.Result[] value={null};long start=android.os.SystemClock.elapsedRealtime();
+        status.setText("正在直连读取课程公告…");
+        Runnable finish=()->{if(ended[0]||!syncing||isFinishing()||generation!=token)return;ended[0]=true;for(var f:nativeCalls)f.cancel(true);nativeCalls.clear();
+            boolean same;try{same=session.equals(SchoolDirectRoster.cookie());}catch(RuntimeException unavailable){same=false;}if(!same){abortChangedSession("校园登录会话已改变");return;}
+            boolean complete=false;try{if(value[0]!=null){consume(p,new JSONObject().put("rows",value[0].rows()).put("partial",value[0].partial()));complete=!value[0].partial();}}catch(Exception invalid){}
+            if(!complete)missing.add("部分课程公告未更新");finishedPages++;android.util.Log.i("UniOnePerf","school-course-notices native elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms complete="+complete);next();};
+        nativeCalls.add(SchoolDirectHomework.run(()->{SchoolDirectNotices.Result result=null;try{result=SchoolDirectNotices.readAll(roster,session);}catch(Exception ignored){}SchoolDirectNotices.Result observed=result;handler.post(()->{if(!ended[0]&&generation==token){value[0]=observed;finish.run();}});}));handler.postDelayed(finish,6400);return true;
+    }
     private boolean startNativeBatch(){
         Page first=pages.peek();if(first==null||!usst||!"schoolWork".equals(first.kind())||directTried.contains(first.url()))return false;
         final String auth;try{auth=SchoolDirectHomework.cookie(first.url());}catch(RuntimeException e){directTried.add(first.url());return false;}
@@ -495,12 +523,7 @@ public class PlatformActivity extends Activity {
             case "cxWorkFrame" -> {String canonical=web.getUrl();workRoster.put(new JSONObject().put("id",page.id()).put("course",page.course()).put("url",canonical));pages.addFirst(new Page("cxWork", result.getString("url"),page.id(),page.course(),canonical));}
             case "schoolCourses", "cxCourses" -> {
                 JSONArray courses = result.getJSONArray("rows");
-                if (usst&&!workOnly()) {
-                    pages.add(new Page("schoolNotices", USST + "/bulletin-list/?type=course",
-                            "course-announcements", "课程公告", ""));
-                    pages.add(new Page("schoolNotices", USST + "/bulletin-list/?type=org",
-                            "platform-announcements", "平台公告", ""));
-                }
+
                 if(!usst&&result.optBoolean("partial"))cxListComplete=false;
                 if (result.optBoolean("partial")) missing.add("部分课程列表");
                 for (int index = 0; index < courses.length(); index++) {
@@ -518,6 +541,12 @@ public class PlatformActivity extends Activity {
                         CxCandidate previous=cxCandidates.get(id);
                         if(previous==null||previous.term()==null&&courseTerm!=null)cxCandidates.put(id,candidate);
                     }
+                }
+                if (usst&&!workOnly()) {
+                    pages.add(new Page("schoolNotices", USST + "/bulletin-list/?type=course",
+                            "course-announcements", "课程公告", ""));
+                    pages.add(new Page("schoolNotices", USST + "/bulletin-list/?type=org",
+                            "platform-announcements", "平台公告", ""));
                 }
             }
             default -> {
@@ -547,11 +576,12 @@ public class PlatformActivity extends Activity {
                 getIntent().getStringArrayListExtra("accepted"),getIntent().getStringArrayListExtra("ignored"),cxListComplete);
         for(CxCandidate c:cxCandidates.values()){
             CourseTermMatcher.Decision decision=decisions.get(c.id());
-            if(CourseTermMatcher.sync(decision))pages.add(new Page(workOnly()?"cxWorkFrame":"cxCourse",c.url(),c.id(),c.title(),c.url()));
+            if(CourseTermMatcher.sync(decision))pages.add(new Page("cxWorkFrame",c.url(),c.id(),c.title(),c.url()));
             else if(decision==CourseTermMatcher.Decision.AMBIGUOUS)missing.add(c.title()+"（同名课程，无法确认学期）");
             else if(decision==CourseTermMatcher.Decision.INCOMPLETE_ROSTER)missing.add(c.title()+"（课程列表不完整，暂不推定学期）");
             else if(decision==CourseTermMatcher.Decision.NEED_REGISTRAR)missing.add("请先同步本学期教务课表，再自动匹配学习通课程");
         }
+        if(!workOnly()&&!pages.isEmpty())pages.add(new Page("cxGlobalNotices",CxDirectNotices.URL,"cx-global-notices","课程公告",""));
     }
     private void failPage() {
         if (!syncing || reading == null || awaitingSchoolAuth) return;

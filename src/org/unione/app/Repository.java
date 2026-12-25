@@ -12,12 +12,13 @@ final class Repository {
         Context c=a.getApplicationContext();
         IO.execute(()->{
             LocalData data=new LocalData(c);
-            update.accept(data);
             AtomicFile f=new AtomicFile(new File(c.getFilesDir(),RegistrarActivity.CACHE));
             JSONObject records=new JSONObject();
             try{if(f.getBaseFile().exists())records=new JSONObject(new String(f.readFully(),StandardCharsets.UTF_8));}
             catch(Exception e){records=null;}
-            records=GradeWatchJob.mergeInto(c,records);
+            CampusOwnerGate.consumeMigration(c,data,records);
+            if(CampusOwnerGate.blocked(c)){CampusOwnerGate.suspend(c);records=new JSONObject();}
+            else {update.accept(data);records=GradeWatchJob.mergeInto(c,records);}
             if(records!=null){long watch=c.getSharedPreferences("platforms",0).getLong(GradeWatchJob.LAST_SUCCESS,0);if(watch>records.optLong("updated-grades",0))try{records.put("updated-grades",watch);}catch(Exception ignored){}}
             JSONObject result=records;
             a.runOnUiThread(()->{

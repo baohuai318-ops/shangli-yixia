@@ -80,3 +80,5 @@ Run $java @('--release','17','-encoding','UTF-8','-cp',$tests,'-d',$tests,"$PSSc
 $reviewFixture=Join-Path $tests 'cx-review-fixtures'
 Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.CxReviewScriptFixture',$reviewFixture)
 if($node){Run $node.Source @("$PSScriptRoot/test/org/unione/app/CxReviewScriptsTest.cjs",$reviewFixture)}else{Write-Warning 'Node.js unavailable; CX review fixture interaction tests not run.'}
+Run $java @('--release','17','-encoding','UTF-8','-cp',"$classes;$android",'-d',$tests,"$PSScriptRoot/test/org/unione/app/RegistrarOwnerIsolationTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-cp',"$tests;$classes;$android",'org.unione.app.RegistrarOwnerIsolationTest')

@@ -20,7 +20,7 @@ final class CxDirectWorkDeadline {
     private static final Pattern LABELED=Pattern.compile("(?i)(?:提交截止(?:时间)?|截止(?:时间)?|结束时间|deadline|due(?:\\s+date)?|end\\s*time)\\s*[:：]?\\s*("+ABS+")");
     private static final Pattern REVERSE=Pattern.compile("(?i)("+ABS+")\\s*(?:前完成|截止|结束)");
     private static final Pattern RANGE=Pattern.compile("("+ABS+")\\s*(?:至|到|~|～|—|\\s+-\\s+)\\s*("+ABS+")");
-    private static final Pattern REMAIN=Pattern.compile("剩余\\s*([0-9]{1,3}\\s*天\\s*)?([0-9]{1,5}\\s*(?:小时|时)\\s*)?([0-9]{1,4}\\s*(?:分钟|分)\\s*)?([0-9]{1,3}\\s*(?:秒钟|秒)\\s*)?");
+    private static final Pattern REMAIN=Pattern.compile("剩余(?:时间)?\\s*[:：]?\\s*([0-9]{1,3}\\s*天\\s*)?([0-9]{1,5}\\s*(?:小时|时)\\s*)?([0-9]{1,4}\\s*(?:分钟|分)\\s*)?([0-9]{1,3}\\s*(?:秒钟|秒)\\s*)?");
     record Value(String date,boolean estimated){}
     static final Value NONE=new Value("",false);
     static boolean deadlineAttribute(String k){

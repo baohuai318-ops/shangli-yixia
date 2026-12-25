@@ -77,7 +77,8 @@ public final class CxDirectWorkTest {
         ok(enriched.deadlineEstimated()&&enriched.date().equals("2026-12-28 11:52")&&enriched.status().equals("未交"),"exact global work match enriches deadline only");
         ok(CxDirectWorkList.enrichGlobal(COURSE,base,global.replace("clazzId=456","clazzId=999"),server).rows().equals(base.rows()),"wrong global class excluded");
         ok(CxDirectWorkList.enrichGlobal(COURSE,base,global.replace("courseId=123","courseId=999"),server).rows().equals(base.rows()),"wrong global course excluded");
-        ok(CxDirectWorkList.enrichGlobal(COURSE,base,global.replace("taskrefId=10","taskrefId=999"),server).rows().equals(base.rows()),"new/global unknown assignment not imported");
+        ok(!CxDirectWorkList.enrichGlobal(COURSE,base,global.replace("taskrefId=10","taskrefId=999"),server).rows().get(0).date().isBlank(),"mobile taskrefId namespace may match exact unique title and strong class evidence");
+        ok(CxDirectWorkList.enrichGlobal(COURSE,base,global.replace("taskrefId=10","taskrefId=999").replace("作业 &amp; 练习","different title"),server).rows().equals(base.rows()),"different title not matched or imported");
         ok(CxDirectWorkList.enrichGlobal(COURSE,parse(HTML),global,server).rows().equals(parse(HTML).rows()),"global estimate can't overwrite existing exact deadline");
         String globalWithStatus=global.replace("<span aria-hidden='true'>剩余57小时54分钟</span>","<span aria-hidden='true'>待批阅</span><span aria-label='作业名称作业 &amp; 练习作业状态待批阅课程数学'></span><span aria-hidden='true'>剩余57小时54分钟</span>");
         var partial=CxDirectWorkList.globalPartial(COURSE,globalWithStatus,server);
@@ -86,7 +87,7 @@ public final class CxDirectWorkTest {
         ok(CxDirectWorkList.globalPartial(COURSE,global,server)==null,"global missing explicit status cannot import");        String header="Fri, 25 Dec 2026 17:58:00 GMT";
         ok(server.equals(CxDirectWorkFetch.verifiedServerDate(header,"0",server.toEpochMilli()-1000,server.toEpochMilli()+1000)),"fresh HTTP Date accepted");
         ok(CxDirectWorkFetch.verifiedServerDate(header,"120",server.toEpochMilli()-1000,server.toEpochMilli()+1000)==null,"stale cached HTTP response rejected");
-        ok(CxDirectWorkFetch.verifiedServerDate(header,null,server.toEpochMilli()+300000,server.toEpochMilli()+301000)==null,"stale HTTP Date rejected");        String middle=CxDirectWorkList.candidates(COURSE).get(0).url(),student=CxDirectWorkList.studentCourse(COURSE);
+        ok(CxDirectWorkFetch.verifiedServerDate(header,null,server.toEpochMilli()+300000,server.toEpochMilli()+301000)==null,"stale HTTP Date rejected");        String middle=CxDirectWorkList.candidates(COURSE).get(1).url(),student=CxDirectWorkList.studentCourse(COURSE);
         ok(CxDirectWorkList.candidates(COURSE).size()==4,"four fixed candidate routes");
         for(CxDirectWorkList.Candidate c:CxDirectWorkList.candidates(COURSE))
             ok(CxDirectWorkList.courseIdentity(COURSE).equals(CxDirectWorkList.courseIdentity(c.url())),"candidate exact same identity");
@@ -112,7 +113,7 @@ public final class CxDirectWorkTest {
         };
         CxDirectWorkFetch.Trace trace=new CxDirectWorkFetch.Trace();
         ok(CxDirectWorkFetch.fetch(COURSE,deadline(),cookies,"ua",trace,good).rows().size()==1,"end-to-end synthetic native alternate path");
-        ok(calls.equals(List.of(middle,LIST)),"just two authenticated GETs");
+        ok(calls.equals(List.of(COURSE,LIST)),"just two authenticated GETs");
         ok(trace.summary().contains("nativeStage=success")&&!trace.summary().contains("synthetic")&&!trace.summary().contains("Cookie"),"diagnostics contain no sensitive values");
         calls.clear();
         CxDirectWorkFetch.Transport changed=(url,cookie,agent,referer,until)->{calls.add(url);return new CxDirectWorkFetch.Response(200,null,HTML.replace("未交","已批阅"));};
@@ -120,7 +121,7 @@ public final class CxDirectWorkTest {
         calls.clear();
         java.util.function.Function<String,String> other=u->u.equals(COURSE)?"differentSource":u.equals(LIST)?"differentList":"otherCandidate";
         CxDirectWorkFetch.Transport newSession=(url,cookie,agent,referer,until)->{calls.add(url);ok(cookie.equals(other.apply(url)),"new session exact own cookie");return new CxDirectWorkFetch.Response(200,null,url.equals(LIST)?HTML:FORM);};
-        ok(CxDirectWorkFetch.fetch(COURSE,deadline(),other,"ua",newSession)!=null&&calls.equals(List.of(middle,LIST)),"different session cannot reuse cached route");
+        ok(CxDirectWorkFetch.fetch(COURSE,deadline(),other,"ua",newSession)!=null&&calls.equals(List.of(COURSE,LIST)),"different session cannot reuse cached route");
         calls.clear();
         CxDirectWorkFetch.Transport noListCookie=(url,cookie,agent,referer,until)->{calls.add(url);return new CxDirectWorkFetch.Response(200,null,FORM);};
         ok(CxDirectWorkFetch.fetch(COURSE,deadline(),u->u.equals(LIST)?"":"source3","ua",noListCookie)==null&&!calls.contains(LIST),"missing destination cookie stops before list");
@@ -129,10 +130,10 @@ public final class CxDirectWorkTest {
         ok(CxDirectWorkFetch.fetch(COURSE,deadline(),u->"source4","ua",unsafe)==null&&calls.size()<=5&&calls.stream().noneMatch(x->x.contains("example.invalid")),"reject redirect and never forward cookie");
         calls.clear();
         CxDirectWorkFetch.Transport alternate=(url,cookie,ag,referer,d)->{calls.add(url);return new CxDirectWorkFetch.Response(200,null,url.equals(middle)?"no nonce":url.equals(student)?FORM:HTML);};
-        ok(CxDirectWorkFetch.fetch(COURSE,deadline(),u->"source5","ua",alternate)!=null&&calls.equals(List.of(middle,student,LIST)),"studentcourse alternate when middle unavailable");
+        ok(CxDirectWorkFetch.fetch(COURSE,deadline(),u->"source5","ua",alternate)!=null&&calls.equals(List.of(COURSE,middle,student,LIST)),"studentcourse alternate when middle unavailable");
         calls.clear();
         CxDirectWorkFetch.Transport cross=(url,cookie,ag,referer,d)->{calls.add(url);ok(cookie.equals("own:"+url),"cross-host redirect rechecks exact own cookie");return url.equals(middle)?new CxDirectWorkFetch.Response(302,student,null):new CxDirectWorkFetch.Response(200,null,url.equals(student)?FRAME:HTML);};
-        ok(CxDirectWorkFetch.fetch(COURSE,deadline(),u->"own:"+u,"ua",cross)!=null&&calls.equals(List.of(middle,student,LIST)),"bounded exact official redirect");
+        ok(CxDirectWorkFetch.fetch(COURSE,deadline(),u->"own:"+u,"ua",cross)!=null&&calls.equals(List.of(COURSE,middle,student,LIST)),"bounded exact official redirect");
         calls.clear();
         CxDirectWorkFetch.Transport supplement=(url,cookie,ag,referer,d)->{calls.add(url);return new CxDirectWorkFetch.Response(200,null,url.equals(CxDirectWorkList.GLOBAL_WORK)?globalWithStatus:url.equals(LIST)?countdown:FORM,url.equals(CxDirectWorkList.GLOBAL_WORK)?server:null);};
         var supplemented=CxDirectWorkFetch.fetch(COURSE,deadline(),u->"supplement-session","ua",supplement);
@@ -144,12 +145,12 @@ public final class CxDirectWorkTest {
         ok(CxDirectWorkFetch.fetch(COURSE,deadline(),u->"cookie\r\nInjected: no","ua",unsafe)==null&&calls.isEmpty(),"cookie header injection rejected");
         try{CxDirectWorkFetch.fetch(COURSE,System.nanoTime()-1,u->"source7","ua",unsafe);throw new AssertionError("expired deadline");}
         catch(java.io.InterruptedIOException expected){ok(calls.isEmpty(),"expired deadline no network");}        calls.clear();
-        int[] studentReads={0};
+        int[] middleReads={0};
         CxDirectWorkFetch.Transport slowRoutes=(url,cookie,ag,referer,d)->{
             calls.add(url);
-            if(url.equals(middle))return new CxDirectWorkFetch.Response(302,student,null);
-            if(url.equals(student)){studentReads[0]++;return new CxDirectWorkFetch.Response(200,null,"no list");}
-            if(url.equals(COURSE))return new CxDirectWorkFetch.Response(200,null,FORM);
+            if(url.equals(COURSE))return new CxDirectWorkFetch.Response(302,middle,null);
+            if(url.equals(middle))return ++middleReads[0]==1?new CxDirectWorkFetch.Response(200,null,"no list"):new CxDirectWorkFetch.Response(302,student,null);
+            if(url.equals(student))return new CxDirectWorkFetch.Response(200,null,FORM);
             if(url.equals(LIST))return new CxDirectWorkFetch.Response(200,null,countdown);
             return new CxDirectWorkFetch.Response(200,null,globalWithStatus,server);
         };
