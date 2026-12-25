@@ -1,11 +1,11 @@
 {
-  "revision": 2,
-  "expires": 1829745622,
+  "revision": 3,
+  "expires": 1829752739,
   "announcement": {
-    "id": "release-068",
-    "title": "欢迎使用上理一下",
-    "content": "上理一下是免费、开源的非官方安卓校园助手。个人校园数据在本机处理。",
-    "popup": false
+    "id": "notice-3",
+    "title": "上理一下 0.6.9 更新",
+    "content": "新增学习通原生作业读题与判断题、简答题提交；设置、提醒与弹窗界面优化。首次使用可选择后台自动更新。新版新增可关闭的每日匿名活跃安装统计，仅发送日期、当天随机去重码和应用版本，不发送校园账号、成绩或其他校园个人资料。欢迎更新体验。",
+    "popup": true
   },
   "featureFlags": {
     "registrar": true,
@@ -13,10 +13,10 @@
     "CHAOXING": true
   },
   "latestVersion": {
-    "code": 14,
-    "name": "0.6.8",
-    "url": "https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/shangli-yixia-0.6.8.apk",
-    "sha256": "015914e8600fca27470ac6dc6cc1aa8876ec821c62e9843dfba6bb28f04ba906"
+    "code": 15,
+    "name": "0.6.9",
+    "url": "https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/shangli-yixia-0.6.9.apk",
+    "sha256": "89cb72eba72b4c2478fa467a8163daac03e6d757791d1680cb096e20604602f2"
   },
   "selectors": {}
 }
