@@ -1,10 +1,10 @@
 {
-  "revision": 5,
-  "expires": 1829753571,
+  "revision": 6,
+  "expires": 1829754018,
   "announcement": {
-    "id": "notice-5",
-    "title": "上理一下 0.6.11 更新",
-    "content": "取消使用统计独立弹窗，首次使用改为首页轻提示，可随时在设置关闭。保留免 VPN 公告与安全更新、学习通原生作业提交、设置与提醒优化。",
+    "id": "notice-6",
+    "title": "学校教务处维护通知",
+    "content": "当前12.26夜间学校教务处处于维护状态，无法登录，等早上即可",
     "popup": true
   },
   "featureFlags": {
