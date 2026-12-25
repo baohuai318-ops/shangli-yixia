@@ -1,10 +1,10 @@
 {
-  "revision": 4,
-  "expires": 1829753123,
+  "revision": 5,
+  "expires": 1829753571,
   "announcement": {
-    "id": "notice-4",
-    "title": "上理一下 0.6.10｜免 VPN 更新",
-    "content": "0.6.10 改用已验证的独立下载镜像，公告和更新优先直连，GitHub 作为备用；保留 0.6.9 学习通原生作答、优化的设置和提醒，以及每日匿名活跃安装统计。统计可在设置关闭，不发送校园个人数据。",
+    "id": "notice-5",
+    "title": "上理一下 0.6.11 更新",
+    "content": "取消使用统计独立弹窗，首次使用改为首页轻提示，可随时在设置关闭。保留免 VPN 公告与安全更新、学习通原生作业提交、设置与提醒优化。",
     "popup": true
   },
   "featureFlags": {
@@ -13,10 +13,10 @@
     "CHAOXING": true
   },
   "latestVersion": {
-    "code": 16,
-    "name": "0.6.10",
-    "url": "https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.6.10.apk",
-    "sha256": "bcfe3cbae08cd038885e5cac0e666e06859a15120009ed8a80e508c13005fd5d"
+    "code": 17,
+    "name": "0.6.11",
+    "url": "https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.6.11.apk",
+    "sha256": "d7a006514d6adec2489c40309bc78f709e1c280769d7ee199189e6b17c2e94c5"
   },
   "selectors": {}
 }
