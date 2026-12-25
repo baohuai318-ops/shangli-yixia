@@ -33,8 +33,15 @@ $verifyDir=Join-Path $env:TEMP ('shangli-config-'+[Guid]::NewGuid().ToString('N'
 New-Item -Path $verifyDir -ItemType Directory | Out-Null
 foreach($name in @('config.json','config.json.sig')){
     $local=Join-Path $repo "cloud/$name";$remote=Join-Path $verifyDir $name
-    Invoke-WebRequest -Uri "https://shangli-yixia-downloads.pages.dev/cloud/$name" -OutFile $remote -TimeoutSec 30
-    if((Get-FileHash -LiteralPath $local).Hash -ne (Get-FileHash -LiteralPath $remote).Hash){throw "Pages configuration digest mismatch: $name"}
+    $verified=$false
+    for($attempt=0;$attempt -lt 6;$attempt++){
+        try{
+            Invoke-WebRequest -Uri "https://shangli-yixia-downloads.pages.dev/cloud/$name" -Headers @{"Cache-Control"="no-cache"} -OutFile $remote -TimeoutSec 30
+            if((Get-FileHash -LiteralPath $local).Hash -eq (Get-FileHash -LiteralPath $remote).Hash){$verified=$true;break}
+        }catch{}
+        Start-Sleep -Seconds 4
+    }
+    if(!$verified){throw "Pages configuration digest mismatch: $name"}
 }
 git -C $repo add -- cloud/config.json cloud/config.json.sig
 if($LASTEXITCODE -ne 0){throw 'git stage failed'}

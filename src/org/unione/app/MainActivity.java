@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         Chrome.install(this,brandSplash());
         Repository.read(this,d->{},()->{
             show();
-            if(saved==null)Operations.foreground(this);handler.postDelayed(()->{if(data!=null&&hasWindowFocus()){Telemetry.maybePrompt(this);handler.postDelayed(this::maybeBackgroundPrompt,500);}},1800);
+            if(saved==null)Operations.foreground(this);handler.postDelayed(()->{if(data!=null&&hasWindowFocus())maybeBackgroundPrompt();},1800);
             if(saved==null&&!data.settings.getBoolean("campus-connected",false))campusLogin(true);else {refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();scheduleRefresh();handler.postDelayed(this::askAssignmentNotifications,1200);}
         });
     }
@@ -237,7 +237,7 @@ public class MainActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);
-        if(focused)handler.postDelayed(()->{if(data!=null&&hasWindowFocus()){Telemetry.maybePrompt(this);handler.postDelayed(this::maybeBackgroundPrompt,500);}},1800);
+        if(focused)handler.postDelayed(()->{if(data!=null&&hasWindowFocus())maybeBackgroundPrompt();},1800);
     }
 
     private boolean backgroundPrompting;
@@ -342,12 +342,22 @@ public class MainActivity extends Activity {
         name.setPadding(dp(12),dp(8),dp(12),dp(8));
         body.addView(name,new LinearLayout.LayoutParams(-2,-2));
     }
+    private void usageNotice(){
+        LinearLayout card=column();card.setBackground(ripple(getColor(R.color.surface),dp(20)));card.setPadding(dp(15),dp(12),dp(15),dp(10));
+        card.addView(label("每日匿名使用统计",15,INK,true));spaceIf(card,3);
+        card.addView(label("仅统计日期、当天随机去重码与版本，默认参与，可随时关闭。",13,MUTED,false));
+        LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.END);TextView privacy=touch("了解详情",13,MUTED,()->PrivacyPolicy.show(this));privacy.setPadding(dp(8),dp(9),dp(8),dp(9));actions.addView(privacy);
+        TextView off=touch("关闭统计",13,ACCENT,()->{Telemetry.choose(this,false);show();});off.setPadding(dp(10),dp(9),dp(10),dp(9));actions.addView(off);
+        TextView okay=touch("知道了",13,ACCENT,()->{Telemetry.choose(this,true);show();});okay.setPadding(dp(10),dp(9),dp(10),dp(9));actions.addView(okay);card.addView(actions);
+        body.addView(card,-1,-2);space(12);
+    }
+    private void spaceIf(LinearLayout group,int height){group.addView(new View(this),new LinearLayout.LayoutParams(1,dp(height)));}
     private void home() {
         heading(showPastDue ? "已截止或时间未知" : HomeGreeting.greet(LocalTime.now(AcademicTerm.SHANGHAI),displayName()));
         AcademicTerm term=AcademicTerm.now();
         if(!showPastDue){
             String date=java.time.LocalDate.now(AcademicTerm.SHANGHAI).format(DateTimeFormatter.ofPattern("M月d日 EEEE",Locale.SIMPLIFIED_CHINESE));
-            body.addView(label(HomeGreeting.quote(today()),15,ACCENT,false));space(4);body.addView(label(date,14,MUTED,false));space(8);statusChips(term);space(16);
+            body.addView(label(HomeGreeting.quote(today()),15,ACCENT,false));space(4);body.addView(label(date,14,MUTED,false));space(8);statusChips(term);space(16);if(Telemetry.needsNotice(this))usageNotice();
         }
         Instant now = Instant.now();
         List<Map.Entry<Source, Item>> rows = new ArrayList<>();

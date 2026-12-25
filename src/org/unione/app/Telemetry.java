@@ -29,7 +29,7 @@ final class Telemetry {
     private static volatile boolean foreground;
     private static volatile HttpURLConnection connection;
     private static Context app;
-    private static boolean prompting;
+
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE);}
     static boolean available(Context c){
         if(!validEndpoint(c.getString(R.string.stats_url))||!"org.unione.app".equals(c.getPackageName()))return false;
@@ -50,11 +50,8 @@ final class Telemetry {
         edit.apply();
         if(on){start(c);}else stop();
     }
-    static void maybePrompt(Activity a){
-        if(!available(a)||prefs(a).getBoolean("daily-disclosure-seen",false)||prompting||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus())return;
-        prompting=true;
-        if(UiDialog.show(a,"使用统计",DISCLOSURE,"关闭统计",()->choose(a,false),"知道了",()->choose(a,true),()->choose(a,false),()->prompting=false)==null)prompting=false;
-    }
+    // Non-modal first-use disclosure; ignoring it never blocks the app or causes an upload.
+    static boolean needsNotice(Context c){return available(c)&&!prefs(c).getBoolean("daily-disclosure-seen",false);}
     static void start(Context c){
         if(!ready(c)||!available(c)||foreground)return;
         app=c.getApplicationContext();foreground=true;MAIN.removeCallbacks(tick);MAIN.post(tick);
