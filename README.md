@@ -4,9 +4,9 @@
 
 ## 下载
 
-**[下载上理一下 0.6.9（Android 9 及以上）](https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/shangli-yixia-0.6.9.apk)** · [SHA-256 校验](https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/SHA256SUMS.txt)
+**[下载上理一下 0.6.10（Android 9 及以上，无需连接 GitHub）](https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.6.10.apk)** · [GitHub 备用下载](https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/shangli-yixia-0.6.10.apk) · [SHA-256 校验](https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/SHA256SUMS.txt)
 
-公开测试版更新。老内测用户可先尝试覆盖升级，Android 将按包名与签名判断是否兼容；若失败请勿立即卸载以免丢失本地数据，新用户直接安装并登录自己的校园账号。从此版起支持 App 内校验更新、用户确认安装。
+公开测试版更新。老内测用户可先尝试覆盖升级，Android 将按包名与签名判断是否兼容；若失败请勿立即卸载以免丢失本地数据，新用户直接安装并登录自己的校园账号。0.6.10 优先使用 Pages 直连更新，GitHub 作为备用。如果旧版无法访问 GitHub，请在此页面下载覆盖升级一次；以后可在 App 内校验更新、用户确认安装。
 
 ## 功能
 
@@ -19,7 +19,7 @@
 
 ## 隐私
 
-校园账号、课程、成绩、作业、通知、校园卡及宿舍结果由本机与对应官方平台直接交互。不使用开发者服务器中转；**无广告、无设备追踪、不上传校园个人数据**。0.6.9 正式签名版新增可关闭的每日匿名活跃安装统计，首次启动告知详情；仅日期、当日随机去重码及应用版本，正常每天成功一次。第三方构建默认不参与官方统计。统计服务及数据保留说明见 [每日匿名统计](analytics/README.md)。公告/更新只获取公开 GitHub 签名配置及安装包（GitHub 会接收普通网络请求必要信息）；原生更新须验证文件 SHA-256 及应用发布签名，安装前由用户确认。详见 [隐私政策](PRIVACY.md)。
+校园账号、课程、成绩、作业、通知、校园卡及宿舍结果由本机与对应官方平台直接交互。不使用开发者服务器中转；**无广告、无设备追踪、不上传校园个人数据**。0.6.9 正式签名版新增可关闭的每日匿名活跃安装统计，首次启动告知详情；仅日期、当日随机去重码及应用版本，正常每天成功一次。第三方构建默认不参与官方统计。统计服务及数据保留说明见 [每日匿名统计](analytics/README.md)。公告/更新只获取公开 Pages 镜像或 GitHub 的签名配置及安装包（GitHub 会接收普通网络请求必要信息）；原生更新须验证文件 SHA-256 及应用发布签名，安装前由用户确认。详见 [隐私政策](PRIVACY.md)。
 
 ## 已知限制
 

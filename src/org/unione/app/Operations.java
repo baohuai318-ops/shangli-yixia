@@ -14,7 +14,7 @@ final class Operations {
     private static byte[] get(String url,int max)throws Exception{
         HttpURLConnection conn=(HttpURLConnection)new URL(url).openConnection();
         try{
-            conn.setInstanceFollowRedirects(false);conn.setUseCaches(false);
+            conn.setInstanceFollowRedirects(false);conn.setUseCaches(false);conn.setRequestProperty("Cache-Control","no-cache");conn.setRequestProperty("User-Agent","Shangli-update");
             conn.setConnectTimeout(5000);conn.setReadTimeout(6000);
             if(conn.getResponseCode()!=200)throw new IOException();
             try(InputStream in=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
@@ -51,17 +51,21 @@ final class Operations {
                 if(!cached.isEmpty()){Policy.verify(cached.getBytes(StandardCharsets.UTF_8),a.getString(R.string.config_key),signature);JSONObject previous=new JSONObject(cached);
                     if(previous.optLong("expires")>System.currentTimeMillis()/1000&&previous.optLong("revision")>=prefs.getLong("revision",0))config=previous;}
             }catch(Exception ignored){}
-            try{
-                if(!url.startsWith("https://"))throw new IOException();
-                byte[] bytes=get(url,65536);
-                String signature=new String(get(url+".sig",2048),StandardCharsets.US_ASCII);
-                Policy.verify(bytes,a.getString(R.string.config_key),signature);
-                JSONObject json=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
-                long revision=json.getLong("revision");
-                if(revision<prefs.getLong("revision",0)||json.getLong("expires")<=System.currentTimeMillis()/1000)throw new IOException();
-                prefs.edit().putLong("revision",revision).putString("verified-config",new String(bytes,StandardCharsets.UTF_8)).putString("verified-signature",signature).apply();config=json;
-                a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed()&&a.hasWindowFocus())present(a,prefs,json,manual);});
-            }catch(Exception e){if(manual)a.runOnUiThread(()->message(a,"无法验证更新，请稍后重试"));}
+            for(String endpoint:new String[]{url,a.getString(R.string.config_fallback_url)}){
+                if(endpoint==null||!endpoint.startsWith("https://"))continue;
+                try{
+                    byte[] bytes=get(endpoint,65536);
+                    String signature=new String(get(endpoint+".sig",2048),StandardCharsets.US_ASCII);
+                    Policy.verify(bytes,a.getString(R.string.config_key),signature);
+                    JSONObject json=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+                    long revision=json.getLong("revision");
+                    if(revision<prefs.getLong("revision",0)||json.getLong("expires")<=System.currentTimeMillis()/1000)throw new IOException();
+                    prefs.edit().putLong("revision",revision).putString("verified-config",new String(bytes,StandardCharsets.UTF_8)).putString("verified-signature",signature).apply();config=json;
+                    a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed()&&a.hasWindowFocus())present(a,prefs,json,manual);});
+                    return;
+                }catch(Exception ignored){}
+            }
+            if(manual)a.runOnUiThread(()->message(a,"暂未取得有效的签名更新配置，请稍后重试"));
         });
     }
     static java.util.List<String> announcements(){

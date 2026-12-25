@@ -226,7 +226,7 @@ public class MainActivity extends Activity {
         }
     };
     @Override protected void onResume() {
-        super.onResume(); resumed=true;Telemetry.start(this);if(data==null)return;tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();animated=false;show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
+        super.onResume(); resumed=true;Telemetry.start(this);if(data==null)return;Operations.foreground(this);tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();animated=false;show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
         scheduleRefresh();
     }
 
