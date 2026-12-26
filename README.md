@@ -4,7 +4,7 @@
 
 ## 下载
 
-**[下载上理一下 0.6.11（Android 9 及以上，无需连接 GitHub）](https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.6.11.apk)** · [GitHub 备用下载](https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/shangli-yixia-0.6.11.apk) · [SHA-256 校验](https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/SHA256SUMS.txt)
+**[下载上理一下 0.7.0（Android 9 及以上，无需连接 GitHub）](https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.7.0.apk)** · [GitHub 备用下载](https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/shangli-yixia-0.7.0.apk) · [SHA-256 校验](https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/SHA256SUMS.txt)
 
 公开测试版更新。老内测用户可先尝试覆盖升级，Android 将按包名与签名判断是否兼容；若失败请勿立即卸载以免丢失本地数据，新用户直接安装并登录自己的校园账号。从 0.6.10 起优先使用 Pages 直连更新，GitHub 作为备用。如果旧版无法访问 GitHub，请在此页面下载覆盖升级一次；以后可在 App 内校验更新、用户确认安装。
 
@@ -12,7 +12,8 @@
 
 - 智能课程表、近期上课提醒、考试倒计时
 - 一网畅学与学习通的本学期作业和通知、截止提醒；一网畅学应用内文字/图片作业交付流程；学习通原生判断题、简答题作答及提交
-- 成绩、加权绩点预估（只允许当前学期未出分课程）、培养计划已获/在修学分进度
+- 课堂签到状态查询和提醒（暂不支持应用内签到提交）
+- 成绩、官方专业排名、加权绩点预估（只允许当前学期未出分课程）、培养计划已获/在修学分进度
 - 校园卡余额与近期消费、宿舍电费与剩余电量、查询空教室、食堂及自习室信息
 - 校历、校园地图、首批 40 个学校官方公开公告栏目搜索
 - 可选后台更新提醒、公开签名公告和 App 内版本更新；统一设置和圆角提示
@@ -23,8 +24,8 @@
 
 ## 已知限制
 
-- 专业排名使用本人官方证明，真实排名读取仍待学校教务维护结束后复核，并非用户成绩推算。
-- 学习通已实测原生读题、判断题及简答题完整交付，平台确认成功；图片答案上传和其他题型暂未验证。不包含校园跑或动态消费码。
+- 专业排名读取本人教务官方统计；仅在官方提供数据时展示。
+- 学习通本学期作业直连已实测，截止时间可能为根据平台剩余时间换算的约值；已测试原生作答入口，新增题型及附件的真实提交尚未全部验收；部分通知可能暂未更新。不包含校园跑或动态消费码。
 - 校园卡消费小计仅涵盖当前已读取的记录，不冒充完整月账单；各学校平台维护、会话失效或网络问题可能导致更新延迟，页面保留上一次可信数据。
 
 ## 本地构建
@@ -42,8 +43,8 @@
 原创源代码按 [GNU GPL-3.0](LICENSE) 分发。学校地图、校历、校园照片等素材不属于代码许可证的授权范围；来源和再分发注意事项见 [素材说明](ASSET_LICENSES.md)。本项目非校方官方产品，也不代表学校或各学习平台的背书。
 
 欢迎通过 GitHub Issues 反馈使用问题。请勿在公开 Issue 中附上学号、姓名、成绩、会话、密码或包含身份信息的截图。
-## 参考项目与致谢（下一版本开发分支）
+## 参考项目与致谢
 
-感谢 [BigSilverFish/usst-jwgl-client](https://github.com/BigSilverFish/usst-jwgl-client)（GPL-3.0；参考提交 `0eba3fa0d5c3edd1e2f7fc7250bdc97a18f5f79e`）。上理一下借鉴其本机直连、会话隔离、作业读取及提交确认、课堂签到状态核对等实现思路与公开字段。适配代码与既有原生界面仍按 GPL-3.0 发布。本开发分支新增的签到状态查询及提醒不代签，不复用设备标识规避逻辑；原生扫码、数字口令、雷达签到提交尚未接入，暂未取得可验证的应用内提交授权。详见 [签到开发记录](Attendance-INTEGRATION.md)。
+感谢 [BigSilverFish/usst-jwgl-client](https://github.com/BigSilverFish/usst-jwgl-client)（GPL-3.0；参考提交 `0eba3fa0d5c3edd1e2f7fc7250bdc97a18f5f79e`）。上理一下借鉴其本机直连、会话隔离、作业读取及提交确认、课堂签到状态核对等实现思路与公开字段。适配代码与既有原生界面仍按 GPL-3.0 发布。本版本新增的签到状态查询及提醒不代签，不复用设备标识规避逻辑；原生扫码、数字口令、雷达签到提交尚未接入，暂未取得可验证的应用内提交授权。详见 [签到开发记录](Attendance-INTEGRATION.md)。
 
-0.7.0-beta20 是本地验收候选，不是当前公开 release。上方下载链接仍指向公开稳定版本；候选新版仅供开发测试。新增的原生请求、签到状态、学习通附件和教务解析测试可使用 `test-native.ps1 -Sdk <SDK目录> -JsonTestJar <org.json:json:20240303 测试 jar> -Output <测试输出目录>` 执行（该 jar 仅用于 JVM 测试，不进入 APK）。
+0.7.0 为公开测试更新，已验证的作业直连、教务读取和签到状态提醒可用；签到提交授权及少量学习通通知仍待完善。新增的原生请求、签到状态、学习通附件和教务解析测试可使用 `test-native.ps1 -Sdk <SDK目录> -JsonTestJar <org.json:json:20240303 测试 jar> -Output <测试输出目录>` 执行（该 jar 仅用于 JVM 测试，不进入 APK）。
