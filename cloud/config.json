@@ -1,22 +1,22 @@
 {
-  "revision": 20,
-  "expires": 1829843234,
+  "revision": 21,
+  "expires": 1829844020,
   "featureFlags": {
     "registrar": true,
     "USST": true,
     "CHAOXING": true
   },
   "latestVersion": {
-    "code": 44,
-    "name": "0.7.5",
-    "url": "https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.7.5.apk",
-    "sha256": "072a1054e47494ec67063ec4d610c23e8ab90e8173065dd46386db94a279b7ba"
+    "code": 45,
+    "name": "0.7.6",
+    "url": "https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.7.6.apk",
+    "sha256": "0b3d97de563d44fb58312900fe7abb80affdf9b035836fd40c74754eeeac7c02"
   },
   "selectors": {},
   "announcement": {
-    "id": "notice-20",
-    "title": "上理一下 0.7.5 更新",
-    "content": "优化学习通题干与题型识别、作业逐题交互；统一学习通和一网畅学作答与弹窗设计，改善 WebView 渲染恢复和底部导航动效，首页新增 112 条随机短句。部分官方动态单题页面仍需真机核验。建议在应用内更新。",
+    "id": "notice-21",
+    "title": "上理一下 0.7.6 更新",
+    "content": "优化课表周次边界，周课表和学期课表均支持切换学期。已选但尚未排课的课程可单独显示。各学期缓存独立保留，下学期具体数据以教务开放和本人同步结果为准。",
     "popup": false
   },
   "announcements": [
@@ -30,6 +30,12 @@
       "id": "notice-14",
       "title": "关于旧版本更新异常的说明",
       "content": "部分旧版本用户更新时可能仍显示 0.6.11。记得通过官网下载最新版，直接覆盖安装，无需卸载或清除数据。\n\n下载地址：https://shangli-yixia-downloads.pages.dev/",
+      "popup": false
+    },
+    {
+      "id": "notice-20",
+      "title": "上理一下 0.7.5 更新",
+      "content": "优化学习通题干与题型识别、作业逐题交互；统一学习通和一网畅学作答与弹窗设计，改善 WebView 渲染恢复和底部导航动效，首页新增 112 条随机短句。部分官方动态单题页面仍需真机核验。建议在应用内更新。",
       "popup": false
     }
   ]
