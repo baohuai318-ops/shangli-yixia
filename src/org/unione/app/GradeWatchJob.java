@@ -173,7 +173,7 @@ public final class GradeWatchJob extends JobService {
                     if(r.isForMainFrame())handler.post(()->finish(e.getStatusCode()==401||e.getStatusCode()==403?EXPIRED:UNAVAILABLE));
                 }
                 @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail d){
-                    handler.post(()->finish(UNAVAILABLE));return true;
+                    if(v==web){web=null;WebRendererRecovery.dispose(v);finish(UNAVAILABLE);}else WebRendererRecovery.dispose(v);return true;
                 }
             });
             web.loadUrl(ENTRY);

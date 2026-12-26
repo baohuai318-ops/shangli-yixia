@@ -4,7 +4,7 @@
 
 ## 下载
 
-**[下载上理一下 0.7.0（Android 9 及以上，无需连接 GitHub）](https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.7.0.apk)** · [GitHub 备用下载](https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/shangli-yixia-0.7.0.apk) · [SHA-256 校验](https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/SHA256SUMS.txt)
+**[下载上理一下 0.7.4（Android 9 及以上，无需连接 GitHub）](https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.7.4.apk)** · [GitHub 备用下载](https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/shangli-yixia-0.7.4.apk) · [SHA-256 校验](https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/SHA256SUMS.txt)
 
 公开测试版更新。老内测用户可先尝试覆盖升级，Android 将按包名与签名判断是否兼容；若失败请勿立即卸载以免丢失本地数据，新用户直接安装并登录自己的校园账号。从 0.6.10 起优先使用 Pages 直连更新，GitHub 作为备用。如果旧版无法访问 GitHub，请在此页面下载覆盖升级一次；以后可在 App 内校验更新、用户确认安装。
 

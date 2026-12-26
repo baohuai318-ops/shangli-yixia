@@ -127,6 +127,10 @@ public final class SchoolWorkRefreshService extends Service {
             s.setSupportMultipleWindows(false);s.setCacheMode(WebSettings.LOAD_NO_CACHE);
             CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(w,false);
             w.setWebViewClient(new WebViewClient(){
+                @Override public boolean onRenderProcessGone(WebView v,android.webkit.RenderProcessGoneDetail detail){
+                    if(v==job.web){job.web=null;WebRendererRecovery.dispose(v);fail(job,"同步暂时中断，请稍后重试。");}else WebRendererRecovery.dispose(v);
+                    return true;
+                }
                 @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){
                     if(!request.isForMainFrame())return false;
                     if(expected(job,request.getUrl())&&"GET".equals(request.getMethod()))return false;
