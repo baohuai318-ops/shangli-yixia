@@ -49,6 +49,8 @@ Run (Join-Path $tools 'apksigner.bat') @('verify','--verbose',"$Output/UniOne-de
 }
 Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/SyncState.java","$PSScriptRoot/test/org/unione/app/SyncStateTest.java")
 Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.SyncStateTest')
+Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/NavMotion.java","$PSScriptRoot/test/org/unione/app/NavMotionTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.NavMotionTest')
 Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/AcademicTerm.java","$PSScriptRoot/src/org/unione/app/ExamTime.java","$PSScriptRoot/test/org/unione/app/AcademicTermTest.java")
 Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.AcademicTermTest')
 

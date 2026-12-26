@@ -119,6 +119,7 @@ public class MainActivity extends Activity {
     }
     private void showOwnerGate(){
         if(isFinishing()||isDestroyed())return;
+        stopNavMotion();navMotion.snapTo(selected);
         suspendQuickRefresh();CampusOwnerGate.suspend(this);stopPrivateServices();activeScroll=null;
         if(data!=null)Reminders.scheduleTyped(this,data.settings,List.of());
         LinearLayout box=column();box.setPadding(dp(24),dp(44),dp(24),dp(24));box.setGravity(Gravity.CENTER_VERTICAL);box.setBackgroundColor(PAPER);
@@ -132,6 +133,7 @@ public class MainActivity extends Activity {
     private void show() {
         if(data==null)return;
         if(CampusOwnerGate.blocked(this)){showOwnerGate();return;}
+        stopNavMotion();
         android.widget.FrameLayout root=new android.widget.FrameLayout(this); root.setClipChildren(false);root.setClipToPadding(selected==4&&sub==2);
         root.setBackgroundColor(PAPER);
         ScrollView scroll = new ScrollView(this);
@@ -150,7 +152,16 @@ public class MainActivity extends Activity {
             case 1 -> courses();
             case 2 -> life(); case 3 -> study(); case 4 -> profile();
         }
-        android.widget.FrameLayout shell=new android.widget.FrameLayout(this);
+        final FrameLayout.LayoutParams dropParams=new FrameLayout.LayoutParams(0,dp(56),Gravity.CENTER_VERTICAL);
+        dropParams.leftMargin=dp(5);
+        FrameLayout shell=new FrameLayout(this){
+            @Override protected void onMeasure(int widthSpec,int heightSpec){
+                // Size the lens in the initial measure, not a second layout pass.
+                float cell=View.MeasureSpec.getSize(widthSpec)/(float)LABELS.length;
+                dropParams.width=Math.max(1,Math.round(cell-dp(10)));
+                super.onMeasure(widthSpec,heightSpec);
+            }
+        };
         shell.setClipChildren(false);
         boolean night=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
         GradientDrawable outline=new GradientDrawable();outline.setColor(0x01ffffff);outline.setCornerRadius(dp(32));
@@ -159,25 +170,45 @@ public class MainActivity extends Activity {
         android.widget.FrameLayout.LayoutParams navParams=new android.widget.FrameLayout.LayoutParams(-1,dp(68),Gravity.BOTTOM);
         navParams.setMargins(dp(14),0,dp(14),dp(10));root.addView(shell,navParams);
         View droplet;if(selected==4&&sub==2){droplet=new View(this);droplet.setBackground(ripple(getColor(R.color.tint),dp(28)));}else droplet=new GlassBackdrop(this,scroll,dp(28),true,night,PAPER);droplet.setElevation(dp(2));
-        android.widget.FrameLayout.LayoutParams dropParams=new android.widget.FrameLayout.LayoutParams(0,dp(58),Gravity.CENTER_VERTICAL);
         shell.addView(droplet,dropParams);
         LinearLayout navigation = new LinearLayout(this);
         navigation.setGravity(Gravity.CENTER);navigation.setElevation(dp(3));shell.addView(navigation,new android.widget.FrameLayout.LayoutParams(-1,-1));
         final int targetIndex=selected;
-        final int previousIndex=navIndex<0?targetIndex:navIndex;navIndex=targetIndex;
-        shell.post(()->{
-            float cell=shell.getWidth()/(float)LABELS.length;
-            if(cell<=0)return;
-            dropParams.width=Math.max(1,Math.round(cell-dp(10)));dropParams.height=dp(56);dropParams.leftMargin=dp(5);
-            droplet.setLayoutParams(dropParams);
-            droplet.setTranslationX(previousIndex*cell);
-            if(previousIndex!=targetIndex&&android.animation.ValueAnimator.areAnimatorsEnabled()){
-                android.animation.ValueAnimator motion=android.animation.ValueAnimator.ofFloat(0,1);
-                motion.setDuration(360);motion.setInterpolator(new android.view.animation.PathInterpolator(.18f,.8f,.24f,1f));
-                motion.addUpdateListener(a->{float t=(float)a.getAnimatedValue();droplet.setTranslationX((previousIndex+(targetIndex-previousIndex)*t)*cell);droplet.setScaleX(1f+.09f*(float)Math.sin(t*Math.PI));droplet.setScaleY(1f-.025f*(float)Math.sin(t*Math.PI));});
-                motion.start();
-            }else droplet.setTranslationX(targetIndex*cell);
-        });        for (int index = 0; index < LABELS.length; index++) {
+        final int generation=navGeneration;
+        navMotion.retarget(targetIndex);
+        if(!android.animation.ValueAnimator.areAnimatorsEnabled())navMotion.snapTo(targetIndex);
+        shell.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
+            if(generation!=navGeneration||right<=left)return;
+            float cell=(right-left)/(float)LABELS.length;
+            drawNavMotion(droplet,cell);
+            if(navAnimator!=null||navMotion.settled())return;
+            if(!android.animation.ValueAnimator.areAnimatorsEnabled()){
+                navMotion.snapTo(targetIndex);drawNavMotion(droplet,cell);return;
+            }
+            // Each frame advances the same live spring state; a rebuild cancels only its clock,
+            // not its position or velocity. Retargeting starts from the last rendered frame.
+            android.animation.ValueAnimator clock=android.animation.ValueAnimator.ofFloat(0f,NavMotion.MAX_SECONDS);
+            navAnimator=clock;
+            clock.setDuration(Math.round(NavMotion.MAX_SECONDS*1000));
+            clock.setInterpolator(new android.view.animation.LinearInterpolator());
+            final float[] elapsed={0};
+            clock.addUpdateListener(a->{
+                if(generation!=navGeneration)return;
+                float now=(float)a.getAnimatedValue();
+                if(!android.animation.ValueAnimator.areAnimatorsEnabled()||now>=NavMotion.MAX_SECONDS)
+                    navMotion.snapTo(targetIndex);
+                else navMotion.advance(Math.max(0,now-elapsed[0]));
+                elapsed[0]=now;
+                drawNavMotion(droplet,shell.getWidth()/(float)LABELS.length);
+            });
+            clock.addListener(new android.animation.AnimatorListenerAdapter(){
+                @Override public void onAnimationEnd(android.animation.Animator animation){
+                    if(navAnimator==clock)navAnimator=null;
+                }
+            });
+            clock.start();
+        });
+        for (int index = 0; index < LABELS.length; index++) {
             final int destination = index;
             boolean active = selected == index;
             LinearLayout tab = column();
@@ -210,27 +241,41 @@ public class MainActivity extends Activity {
             overlay.setElevation(dp(32));overlay.animate().alpha(0f).setDuration(200).withEndAction(()->root.removeView(overlay)).start();
         }
         Chrome.install(this,root);
-        if(animated && android.animation.ValueAnimator.areAnimatorsEnabled()){
-            scroll.setAlpha(0.82f);scroll.setTranslationY(dp(3));
-            scroll.animate().alpha(1).translationY(0).setInterpolator(new android.view.animation.PathInterpolator(.2f,.75f,.25f,1f)).setDuration(245).start();
-        }
-        animated=true;
         activeScroll=scroll;
         lastMinute=System.currentTimeMillis()/60000;
         addPress(root);
 
     }
 
-    private int navIndex=-1;
-    private boolean animated;
+    private final NavMotion navMotion=new NavMotion(LABELS.length);
+    private android.animation.ValueAnimator navAnimator;
+    private int navGeneration;
+    private void stopNavMotion(){
+        navGeneration++;
+        if(navAnimator!=null){
+            android.animation.ValueAnimator clock=navAnimator;
+            navAnimator=null;clock.removeAllUpdateListeners();clock.removeAllListeners();clock.cancel();
+        }
+    }
+    private void drawNavMotion(View droplet,float cell){
+        droplet.setTranslationX(navMotion.position()*cell);
+        float stretch=navMotion.stretch();
+        droplet.setScaleX(1f+stretch);droplet.setScaleY(1f-stretch*.28f);
+    }
     private ScrollView activeScroll;
     private long lastMinute;
     private void addPress(View v){
         if(v.isClickable()&&!(v instanceof Switch)&&!(v instanceof android.widget.SeekBar)&&!(v instanceof EditText)){
             v.setOnTouchListener((target,event)->{
-                boolean down=event.getActionMasked()==0;
-                if((down||event.getActionMasked()==1||event.getActionMasked()==3)&&android.animation.ValueAnimator.areAnimatorsEnabled())
-                    target.animate().scaleX(down?.97f:1f).scaleY(down?.97f:1f).setDuration(down?75:140).start();
+                int action=event.getActionMasked();
+                boolean down=action==android.view.MotionEvent.ACTION_DOWN;
+                if(down||action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL){
+                    target.animate().cancel();
+                    if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+                        target.animate().scaleX(down?.97f:1f).scaleY(down?.97f:1f).setDuration(down?75:130)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+                    }else{target.setScaleX(1f);target.setScaleY(1f);}
+                }
                 return false;
             });
         }
@@ -249,13 +294,17 @@ public class MainActivity extends Activity {
         }
     };
     @Override protected void onResume() {
-        super.onResume(); UpdateInstaller.onResume(this); resumed=true;if(CampusOwnerGate.blocked(this)){CampusOwnerGate.suspend(this);stopPrivateServices();if(data!=null)showOwnerGate();return;}handler.post(attendanceTick);Telemetry.start(this);if(data==null)return;Operations.foreground(this);tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();animated=false;show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
+        super.onResume(); UpdateInstaller.onResume(this); resumed=true;if(CampusOwnerGate.blocked(this)){CampusOwnerGate.suspend(this);stopPrivateServices();if(data!=null)showOwnerGate();return;}handler.post(attendanceTick);Telemetry.start(this);if(data==null)return;Operations.foreground(this);tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
         scheduleRefresh();
     }
 
     @Override protected void onPause() {
         handler.removeCallbacks(periodic);Telemetry.stop();stopAttendanceCheck(false);
         resumed=false;handler.removeCallbacks(tick); super.onPause();
+    }
+
+    @Override protected void onDestroy(){
+        stopNavMotion();super.onDestroy();
     }
 
     @Override public void onWindowFocusChanged(boolean focused){
@@ -1453,7 +1502,7 @@ public class MainActivity extends Activity {
             int y=activeScroll==null||request==30?0:activeScroll.getScrollY();
             if(selected==0&&request<20&&activeScroll!=null){
                 body.removeAllViews();home();addPress(body);
-            }else{animated=false;show();}
+            }else{show();}
             ScrollView target=activeScroll;target.post(()->target.scrollTo(0,y));
             if(request==30&&!planDetails&&result==RESULT_OK&&data.settings.getBoolean("campus-connected",false))launch(Source.USST,true,false,null);
             else if((request==11||request==30)&&data.settings.getBoolean("cx-onboarding-pending",false))maybeOfferLearning();
