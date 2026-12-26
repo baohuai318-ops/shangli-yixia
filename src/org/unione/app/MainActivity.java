@@ -69,6 +69,11 @@ public class MainActivity extends Activity {
         showNotices = saved != null && saved.getBoolean("notices");
         showPastDue = saved != null && saved.getBoolean("pastDue");
         if(saved!=null){quickSuspended=saved.getBoolean("account-transition");sub=saved.getInt("part");day=saved.getInt("day",day);if(saved.containsKey("focus"))focus=LocalDate.ofEpochDay(saved.getLong("focus"));}
+        if(saved!=null){
+            AcademicTerm retainedTerm=AcademicTerm.identify(saved.getString("schedule-term",""));
+            if(retainedTerm!=null)scheduleTerm=retainedTerm;
+            courseWeek=saved.getInt("schedule-week",0);semesterGrid=saved.getBoolean("schedule-grid",false);
+        }
         firstReveal=saved==null;
         Chrome.install(this,brandSplash());
         Repository.read(this,d->{},()->{
@@ -98,6 +103,7 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putInt("page", selected); out.putInt("part",sub); out.putInt("day",day); if(focus!=null)out.putLong("focus",focus.toEpochDay());
         out.putBoolean("notices", showNotices);
+        out.putString("schedule-term",courseTerm().key());out.putInt("schedule-week",courseWeek);out.putBoolean("schedule-grid",semesterGrid);
         out.putBoolean("pastDue", showPastDue);out.putBoolean("account-transition",quickSuspended);
         super.onSaveInstanceState(out);
     }
@@ -696,51 +702,109 @@ public class MainActivity extends Activity {
         Repository.IO.execute(()->Reminders.scheduleTyped(getApplicationContext(),prefs,events));
     }
     private LocalDate today(){return LocalDate.now(AcademicTerm.SHANGHAI);}
-    private LocalDate start(){return LocalDate.ofEpochDay(data.settings.getLong("start-"+AcademicTerm.now().key(),AcademicTerm.now().key().equals("2026-2027-1")?LocalDate.of(2026,9,7).toEpochDay():0));}
+    private LocalDate start(){return termStart(TeachingCalendar.termFor(today()));}
+    private LocalDate termStart(AcademicTerm term){
+        TeachingCalendar.TermWeeks calendar=TeachingCalendar.verified(term);
+        if(calendar!=null)return calendar.start();
+        return LocalDate.ofEpochDay(data.settings.getLong("start-"+term.key(),0));
+    }
+    private TeachingCalendar.TermWeeks timetableBounds(AcademicTerm term){
+        TeachingCalendar.TermWeeks verified=TeachingCalendar.verified(term);if(verified!=null)return verified;
+        LocalDate start=termStart(term);if(start.toEpochDay()==0)return null;
+        int last=0;
+        for(JSONObject row:termCourses(term)){
+            String meeting=weekly(row);int split=meeting.indexOf('节');if(split<0)continue;
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("[0-9]{1,2}").matcher(meeting.substring(split+1));
+            while(m.find()){int value=Integer.parseInt(m.group());if(value<=24)last=Math.max(last,value);}
+        }
+        return last==0?null:new TeachingCalendar.TermWeeks(monday(start),last,0,0,0,0,0,0);
+    }
     private String weekLabel(){
-        if(start().toEpochDay()==0)return "设置开学日";
-        long days=today().toEpochDay()-start().toEpochDay()+start().getDayOfWeek().getValue()-1;
-        return days<0?"尚未开学":"第 "+(days/7+1)+" 周";
+        AcademicTerm term=TeachingCalendar.termFor(today());TeachingCalendar.TermWeeks bounds=timetableBounds(term);
+        if(bounds==null)return "设置开学日";
+        int week=bounds.weekOf(today());
+        return week==0?(today().isBefore(bounds.start())?"尚未开学":"假期"):"第 "+week+" 周 "+bounds.phase(week);
     }
     private void chooseDate(){
-        LocalDate d=start().toEpochDay()==0?today():start();
+        AcademicTerm term=selected==1?courseTerm():TeachingCalendar.termFor(today());
+        TeachingCalendar.TermWeeks official=TeachingCalendar.verified(term);
+        if(official!=null){
+            new AssignmentChrome.Dialog(this).setTitle(term.label()).setMessage("学校校历："+official.start()+" 至 "+official.end()+"（共 "+official.weeks()+" 周）").setPositiveButton("完成",null).show();
+            return;
+        }
+        LocalDate start=termStart(term),d=start.toEpochDay()==0?today():start;
         android.app.DatePickerDialog dialog=new android.app.DatePickerDialog(this,(v,y,m,n)->{
-            data.settings.edit().putLong("start-"+AcademicTerm.now().key(),LocalDate.of(y,m+1,n).toEpochDay()).apply();semesterGrid=false;offset=0;updateAlarms();show();
+            data.settings.edit().putLong("start-"+term.key(),LocalDate.of(y,m+1,n).toEpochDay()).apply();semesterGrid=false;courseWeek=0;updateAlarms();show();
         },d.getYear(),d.getMonthValue()-1,d.getDayOfMonth());
-        dialog.setTitle("本学期开学日");dialog.show();
+        dialog.setTitle("设置该学期开学日");dialog.show();
     }
     private String weekly(JSONObject r){return r.optString("meeting").replace("星期","周").replace("礼拜","周").replace("周数:","").replace("周数：","");}
     private String room(JSONObject r){
         String name=r.optString("room");int at=name.indexOf("上课地点");
         return at<0?name:name.substring(at+4).replaceFirst("^[：: ]+","");
     }
-    private List<JSONObject> lessons(int n){
-        List<JSONObject> result=list("schedule");String key="一二三四五六日".substring(n-1,n);
-        result.removeIf(r->!AcademicTerm.now().equals(Forecast.term(r))||!weekly(r).startsWith("周"+key));return result;
+    private List<JSONObject> termCourses(AcademicTerm term){
+        List<JSONObject> rows=list("schedule");rows.removeIf(r->!term.equals(Forecast.term(r)));return rows;
+    }
+    private List<JSONObject> lessons(AcademicTerm term,int n){
+        List<JSONObject> rows=termCourses(term);String key="一二三四五六日".substring(n-1,n);
+        rows.removeIf(r->!weekly(r).startsWith("周"+key));return rows;
     }
 
-    private int offset;
-    private boolean semesterGrid;
+    private AcademicTerm scheduleTerm;
+    private int courseWeek;
+    private boolean semesterGrid,timetableSyncPending;
+    private String failedScheduleTerm="";
+    private AcademicTerm courseTerm(){return scheduleTerm==null?TeachingCalendar.termFor(today()):scheduleTerm;}
     private LocalDate monday(LocalDate d){return d.minusDays(d.getDayOfWeek().getValue()-1);}
-    private long weekFor(LocalDate d){return start().toEpochDay()==0?0:(monday(d).toEpochDay()-monday(start()).toEpochDay())/7+1;}
-    private List<JSONObject> scheduled(LocalDate d,boolean all){
-        List<JSONObject> a=lessons(d.getDayOfWeek().getValue());
-        if(!all&&start().toEpochDay()==0)return new ArrayList<>();
-        a.removeIf(r->slot(r)==null||(!all&&start().toEpochDay()!=0&&(d.isBefore(start())||!Agenda.occurs(weekly(r),weekFor(d)))));
+    private List<JSONObject> scheduled(LocalDate d,boolean all){return scheduled(TeachingCalendar.termFor(d),d,all);}
+    private List<JSONObject> scheduled(AcademicTerm term,LocalDate d,boolean all){
+        List<JSONObject> a=lessons(term,d.getDayOfWeek().getValue());
+        TeachingCalendar.TermWeeks bounds=timetableBounds(term);
+        int week=bounds==null?0:bounds.weekOf(d);
+        if(!all&&week==0)return new ArrayList<>();
+        a.removeIf(r->slot(r)==null||!all&&!Agenda.occurs(weekly(r),week));
         a.sort(Comparator.comparingInt(r->slot(r).first()));
         return a;
     }
     private Agenda.Slot slot(JSONObject r){return Agenda.parse(weekly(r));}
-    private void openCourseWeek(LocalDate d){semesterGrid=false;offset=(int)java.time.temporal.ChronoUnit.WEEKS.between(monday(today()),monday(d));select(1);}
+    private void openCourseWeek(LocalDate d){
+        semesterGrid=false;scheduleTerm=TeachingCalendar.termFor(d);
+        TeachingCalendar.TermWeeks bounds=timetableBounds(courseTerm());courseWeek=bounds==null?0:bounds.nearestWeek(d);select(1);
+    }
     private void daySheet(LocalDate d,boolean all){
         List<String> lines=new ArrayList<>();
-        for(JSONObject r:scheduled(d,all))lines.add(r.optString("name")+"\n"+slot(r).time()+"  ·  "+room(r)+"\n"+weekly(r));
+        for(JSONObject r:scheduled(courseTerm(),d,all))lines.add(r.optString("name")+"\n"+slot(r).time()+"  ·  "+room(r)+"\n"+weekly(r));
         DetailActivity.lines(this,(all?"":d.format(DateTimeFormatter.ofPattern("M月d日  ")))+"周"+"一二三四五六日".charAt(d.getDayOfWeek().getValue()-1)+"课表",lines);
+    }
+    private JSONObject scheduleState(AcademicTerm term){
+        JSONObject states=records.optJSONObject("schedule-states");
+        JSONObject state=states==null?null:states.optJSONObject(term.key());return state==null?new JSONObject():state;
+    }
+    private void chooseScheduleTerm(){
+        AcademicTerm current=TeachingCalendar.termFor(today());
+        Set<AcademicTerm> candidates=new HashSet<>();candidates.add(current);candidates.add(TeachingCalendar.next(current));candidates.add(TeachingCalendar.previous(current));candidates.add(TeachingCalendar.previous(TeachingCalendar.previous(current)));candidates.add(courseTerm());
+        for(JSONObject row:list("schedule")){AcademicTerm found=Forecast.term(row);if(found!=null)candidates.add(found);}
+        JSONObject states=records.optJSONObject("schedule-states");
+        if(states!=null)states.keys().forEachRemaining(key->{AcademicTerm found=AcademicTerm.identify(key);if(found!=null)candidates.add(found);});
+        List<AcademicTerm> terms=new ArrayList<>(candidates);terms.sort(Comparator.comparingInt(AcademicTerm::year).thenComparingInt(AcademicTerm::semester).reversed());
+        String[] options=new String[terms.size()];for(int i=0;i<options.length;i++){AcademicTerm term=terms.get(i);options[i]=term.label()+(term.equals(current)?" · 当前":term.equals(TeachingCalendar.next(current))?" · 下学期":"");}
+        new AssignmentChrome.Dialog(this).setTitle("切换学期").setSingleChoiceItems(options,terms.indexOf(courseTerm()),(dialog,index)->{
+            dialog.dismiss();scheduleTerm=terms.get(index);courseWeek=0;show();
+            if(termCourses(scheduleTerm).isEmpty()&&scheduleState(scheduleTerm).optString("state").isEmpty()&&data.settings.getBoolean("campus-connected",false))refreshScheduleTerm();
+        }).setNegativeButton("取消",null).show();
+    }
+    private void refreshScheduleTerm(){
+        if(timetableSyncPending)return;
+        if(!Operations.enabled("registrar")){Operations.message(this,"教务系统维护中");return;}
+        if("changed".equals(CampusOwnerGate.state(this))){showOwnerGate();return;}
+        timetableSyncPending=true;failedScheduleTerm="";suspendQuickRefresh();CampusOwnerGate.suspend(this);stopPrivateServices();
+        startActivityForResult(new Intent(this,RegistrarActivity.class).putExtra("rules",Operations.rules()).putExtra("scheduleTerm",courseTerm().key()),30);
     }
     private int[] palette;
     private int courseColor(String name){
         SortedSet<String> names=new TreeSet<>();
-        for(JSONObject row:list("schedule")){String n=row.optString("name");if(!n.isBlank())names.add(n);}
+        for(JSONObject row:termCourses(courseTerm())){String n=row.optString("name");if(!n.isBlank())names.add(n);}
         int index=0;
         for(String n:names){if(n.equals(name))return palette[index%palette.length];index++;}
         return palette[Math.floorMod(name.hashCode(),palette.length)];
@@ -763,23 +827,49 @@ public class MainActivity extends Activity {
         if(sub==2){coursePortal();return;}
         heading("课程");
         link("课程门户","资料与课堂活动",()->open(1,2));
-        if(list("schedule").isEmpty()){link("获取课表","同步教务",()->campusLogin(false));return;}
-        if(start().toEpochDay()==0){semesterGrid=true;link("设置本学期开学日","开启准确周课表",this::chooseDate);}
-        tabs(new String[]{"周课表","学期课表"},semesterGrid?1:0,i->{if(i==0&&start().toEpochDay()==0){chooseDate();return;}semesterGrid=i==1;show();});
-        LocalDate mon=monday(today()).plusWeeks(offset);
+        AcademicTerm term=courseTerm();TeachingCalendar.TermWeeks bounds=timetableBounds(term);
+        link("学期",term.label()+"  ›",this::chooseScheduleTerm);
+        JSONObject readState=scheduleState(term);String state=readState.optString("state");
+        List<JSONObject> termRows=termCourses(term);
+        link("同步此学期课表",readState.optLong("updated")>0?stamp(readState.optLong("updated")):"读取学校教务",this::refreshScheduleTerm);
+        if(term.key().equals(failedScheduleTerm))note("本次未能完整读取该学期课表，已保留本机数据。");
+        if("future-empty".equals(state))note("教务暂未返回该学期课表安排，可能尚未开放或排课；不代表未选课。已保留旧记录。");
+        else if("partial".equals(state))note("学校返回部分课程，旧数据已保留。");
+        List<JSONObject> pendingRows=new ArrayList<>();Set<String> pendingNames=new HashSet<>();
+        boolean hasScheduled=false;
+        for(JSONObject row:termRows){
+            if(slot(row)!=null)hasScheduled=true;
+            else if("待排课".equals(row.optString("meeting"))&&pendingNames.add(row.optString("code")+"|"+row.optString("name")))pendingRows.add(row);
+        }
+        if(!pendingRows.isEmpty()){
+            section("已选待排课");
+            for(JSONObject row:pendingRows)note(row.optString("name")+(row.optString("credit").isBlank()?"":" · "+row.optString("credit")+" 学分"));
+            space(8);
+        }
+        if(!hasScheduled){
+            note("empty".equals(state)?"学校暂未返回该学期课程安排。":termRows.isEmpty()?"尚无可显示的课表，请同步该学期。":"已选课程暂未安排上课时间。");return;
+        }
+        if(bounds==null){semesterGrid=true;link("设置该学期开学日","开启周课表",this::chooseDate);}
+        tabs(new String[]{"周课表","学期课表"},semesterGrid?1:0,i->{if(i==0&&bounds==null){chooseDate();return;}semesterGrid=i==1;show();});
+        int actualWeek=bounds==null?1:bounds.nearestWeek(today());
+        int week=bounds==null?1:bounds.clamp(courseWeek<=0?actualWeek:courseWeek);
+        LocalDate mon=bounds==null?monday(today()):bounds.monday(week);
         int days=semesterGrid?7:ReminderSettings.tableDays(data.settings);
-        if(!semesterGrid){
+        if(!semesterGrid&&bounds!=null){
             LinearLayout header=new LinearLayout(this);
             DateTimeFormatter df=DateTimeFormatter.ofPattern("M月d日");
-            header.addView(touch("‹",24,ACCENT,()->{offset--;show();}),dp(44),-2);
-            String w=start().toEpochDay()==0?"":("第 "+weekFor(mon)+" 周   ");
-            header.addView(touch(w+mon.format(df)+" – "+mon.plusDays(days-1).format(df),15,INK,()->{offset=0;show();}),new LinearLayout.LayoutParams(0,-2,1));
-            header.addView(touch("›",24,ACCENT,()->{offset++;show();}),dp(44),-2);
-            body.addView(header);
-        }else note(AcademicTerm.now().label()+"  ·  全部周次");
+            TextView previous=touch("‹",24,week>1?ACCENT:MUTED,()->{if(week>1){courseWeek=week-1;show();}});
+            previous.setEnabled(week>1);header.addView(previous,dp(44),-2);
+            String w="第 "+week+" / "+bounds.weeks()+" 周   ";
+            header.addView(touch(w+mon.format(df)+" – "+mon.plusDays(days-1).format(df),15,INK,()->{courseWeek=actualWeek;show();}),new LinearLayout.LayoutParams(0,-2,1));
+            TextView next=touch("›",24,week<bounds.weeks()?ACCENT:MUTED,()->{if(week<bounds.weeks()){courseWeek=week+1;show();}});
+            next.setEnabled(week<bounds.weeks());header.addView(next,dp(44),-2);body.addView(header);
+            String phase=bounds.phase(week);if(!phase.isBlank())note(phase);
+            if(week==bounds.weeks())link("查看下一学期","切换学期",this::chooseScheduleTerm);
+        }else note(term.label()+"  ·  全部周次");
         space(8);
         boolean all=semesterGrid;
-        int maxActual=0;for(int i=0;i<days;i++)for(JSONObject row:scheduled(mon.plusDays(i),all))maxActual=Math.max(maxActual,slot(row).last());int periods=ReminderSettings.tablePeriods(data.settings,maxActual);
+        int maxActual=0;for(int i=0;i<days;i++)for(JSONObject row:scheduled(term,mon.plusDays(i),all))maxActual=Math.max(maxActual,slot(row).last());int periods=ReminderSettings.tablePeriods(data.settings,maxActual);
         LinearLayout grid=new LinearLayout(this);
         grid.setBackground(ripple(getColor(R.color.surface),dp(16)));
         int height=dp(55),top=dp(53);
@@ -801,7 +891,7 @@ public class MainActivity extends Activity {
             TextView date=touch("周"+"一二三四五六日".charAt(i)+(all?"":"\n"+d.format(DateTimeFormatter.ofPattern("M/d"))),12,current?ACCENT:INK,()->daySheet(d,all));
             date.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
             col.addView(date,-1,top);
-            List<JSONObject> rows=scheduled(d,all);
+            List<JSONObject> rows=scheduled(term,d,all);
             int cursor=1,index=0;
             while(cursor<=periods){
                 if(index>=rows.size()||slot(rows.get(index)).first()>cursor){
@@ -1273,7 +1363,7 @@ public class MainActivity extends Activity {
 
     private void settings() {
         heading("设置");
-        ReminderSettings.renderTimetable(this,body,data.settings,start(),()->{offset=0;updateAlarms();show();});
+        ReminderSettings.renderTimetable(this,body,data.settings,start(),()->{courseWeek=0;updateAlarms();show();});
         ReminderSettings.render(this,body,data.settings,()->{updateAlarms();show();},()->{if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},87);else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));});
         String version;try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){version="未知";}final String currentVersion=version;
         link("上理一下","版本 "+currentVersion,()->DetailActivity.lines(this,"关于 上理一下",List.of("上理一下 "+currentVersion+"\n上海理工大学非官方校园助手\n应用完全免费，原创代码按 GPL-3.0 开源。校园卡充值和其他官方服务费用依照服务提供方规则。")));
@@ -1513,6 +1603,11 @@ public class MainActivity extends Activity {
         }
         if(request!=30&&request!=31&&request!=10&&request!=11&&request!=20&&request!=21)return;
         final boolean planDetails=request==30&&intent!=null&&intent.getBooleanExtra("planDetails",false);
+        final boolean scheduleOnly=request==30&&(timetableSyncPending||intent!=null&&intent.getStringExtra("scheduleTerm")!=null);
+        if(scheduleOnly){
+            timetableSyncPending=false;
+            failedScheduleTerm=intent!=null&&intent.getBooleanExtra("scheduleComplete",false)?"":courseTerm().key();
+        }
         suspendQuickRefresh();
         Repository.read(this,next->{
             if(request==31){
@@ -1520,7 +1615,8 @@ public class MainActivity extends Activity {
             }else if(request==30){
                 if((result==RESULT_OK||result==RegistrarActivity.AUTHENTICATED)&&intent!=null&&!intent.getBooleanExtra("ownerUnknown",false)&&!intent.getBooleanExtra("ownerChanged",false)&&intent.getStringExtra("verifiedOwner")!=null&&intent.getStringExtra("verifiedOwner").matches("[0-9a-f]{64}")){
                     boolean first=!next.settings.getBoolean("campus-connected",false)&&!next.settings.getBoolean("linked-CHAOXING",false)&&!next.settings.getBoolean("cx-onboarding-offered",false);
-                    var editor=next.settings.edit().putString("campus-owner",intent.getStringExtra("verifiedOwner")).putBoolean("campus-connected",true).remove("campus-spending").remove("campus-dorm-reading").remove("official-major-rank").remove("official-major-total").remove("official-major-rank-time").remove("official-major-rank-basis").remove("official-major-rank-term").remove("official-major-rank-stat-time");spendingRequested=0;dormRequested=0;
+                    var editor=next.settings.edit().putString("campus-owner",intent.getStringExtra("verifiedOwner")).putBoolean("campus-connected",true);
+                    if(!scheduleOnly||!Objects.equals(next.settings.getString("campus-owner",""),intent.getStringExtra("verifiedOwner")))editor.remove("campus-spending").remove("campus-dorm-reading").remove("official-major-rank").remove("official-major-total").remove("official-major-rank-time").remove("official-major-rank-basis").remove("official-major-rank-term").remove("official-major-rank-stat-time");spendingRequested=0;dormRequested=0;
                     if(first)editor.putBoolean("cx-onboarding-pending",true);
                     editor.apply();
                 }
@@ -1539,7 +1635,7 @@ public class MainActivity extends Activity {
         },()->{
             quickSuspended=false;
             if(CampusOwnerGate.blocked(this)){showOwnerGate();return;}
-            if(request==30&&(result==RESULT_OK||result==RegistrarActivity.AUTHENTICATED)){if(planDetails){selected=3;sub=3;}else{selected=0;showPastDue=false;}}
+            if(request==30&&(result==RESULT_OK||result==RegistrarActivity.AUTHENTICATED)){if(scheduleOnly){selected=1;sub=0;}else if(planDetails){selected=3;sub=3;}else{selected=0;showPastDue=false;}}
             if(result==RESULT_CANCELED)refreshQueue.clear();
             if(request>=20&&request!=30&&result==RESULT_OK)Toast.makeText(this,"本地数据已清除",Toast.LENGTH_SHORT).show();
             int y=activeScroll==null||request==30?0:activeScroll.getScrollY();
@@ -1547,8 +1643,8 @@ public class MainActivity extends Activity {
                 body.removeAllViews();home();addPress(body);
             }else{show();}
             ScrollView target=activeScroll;target.post(()->target.scrollTo(0,y));
-            if(request==30&&!planDetails&&result==RESULT_OK&&data.settings.getBoolean("campus-connected",false))launch(Source.USST,true,false,null);
-            else if((request==11||request==30)&&data.settings.getBoolean("cx-onboarding-pending",false))maybeOfferLearning();
+            if(request==30&&!planDetails&&!scheduleOnly&&result==RESULT_OK&&data.settings.getBoolean("campus-connected",false))launch(Source.USST,true,false,null);
+            else if((request==11||request==30&&!scheduleOnly)&&data.settings.getBoolean("cx-onboarding-pending",false))maybeOfferLearning();
             else if(request<30)refreshNext();
         });
     }

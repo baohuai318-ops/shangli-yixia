@@ -45,6 +45,7 @@ final class RegistrarDirect {
             default -> throw new IllegalArgumentException("query not allowlisted");
         };
     }
+    static Map<String,String> scheduleFields(AcademicTerm term){return Map.copyOf(query("schedule",term).fields());}
     private static String encode(String value){try{return URLEncoder.encode(value,"UTF-8");}catch(java.io.UnsupportedEncodingException impossible){throw new IllegalStateException(impossible);}}
     private static String form(Map<String,String> f){StringJoiner j=new StringJoiner("&");for(var e:f.entrySet())j.add(encode(e.getKey())+"="+encode(e.getValue()));return j.toString();}
     private static boolean header(String value){return value!=null&&!value.isBlank()&&value.length()<=32768&&value.indexOf('\r')<0&&value.indexOf('\n')<0;}

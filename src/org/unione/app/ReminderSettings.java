@@ -106,19 +106,28 @@ final class ReminderSettings {
     static int weekAt(LocalDate day,LocalDate start){return Math.toIntExact((monday(day).toEpochDay()-monday(start).toEpochDay())/7+1);}
     static void renderTimetable(Activity a,LinearLayout parent,SharedPreferences p,LocalDate termStart,Runnable changed){
         section(a,parent,"课程表设置");LinearLayout box=card(a,parent);
-        TextView semester=text(a,AcademicTerm.now().label(),13,R.color.muted,false);semester.setPadding(0,dp(a,2),0,dp(a,6));box.addView(semester);
+        TextView semester=text(a,TeachingCalendar.termFor(LocalDate.now(AcademicTerm.SHANGHAI)).label(),13,R.color.muted,false);semester.setPadding(0,dp(a,2),0,dp(a,6));box.addView(semester);
         switchRow(a,box,"隐藏周末",p.getBoolean(HIDE_WEEKEND,false),on->{p.edit().putBoolean(HIDE_WEEKEND,on).apply();changed.run();});
         separator(a,box);
         switchRow(a,box,"隐藏空白第13节",p.getBoolean(COMPACT_PERIODS,false),on->{p.edit().putBoolean(COMPACT_PERIODS,on).apply();changed.run();});
         separator(a,box);
-        LocalDate today=LocalDate.now(AcademicTerm.SHANGHAI);int current=termStart.toEpochDay()==0?1:Math.max(1,Math.min(30,weekAt(today,termStart)));
-        LinearLayout week=row(a);week.addView(text(a,"校正当前周次",16,R.color.ink,false),new LinearLayout.LayoutParams(0,-2,1));week.addView(value(a,"第 "+current+" 周  ›"),-2,-2);box.addView(week,-1,-2);
-        week.setOnClickListener(v->{
-            NumberPicker n=new NumberPicker(a);n.setMinValue(1);n.setMaxValue(30);n.setValue(current);
-            new AlertDialog.Builder(a).setTitle("当前为第几教学周").setView(n).setNegativeButton("取消",null).setPositiveButton("保存",(d,k)->{
-                p.edit().putLong("start-"+AcademicTerm.now().key(),startForWeek(today,n.getValue()).toEpochDay()).apply();changed.run();
-            }).show();
-        });
-        description(a,box,"校正和隐藏选项仅改变本机课表显示。");
+        LocalDate today=LocalDate.now(AcademicTerm.SHANGHAI);
+        AcademicTerm term=TeachingCalendar.termFor(today);TeachingCalendar.TermWeeks calendar=TeachingCalendar.verified(term);
+        if(calendar!=null){
+            int current=calendar.weekOf(today);
+            LinearLayout week=row(a);week.addView(text(a,"学校校历周次",16,R.color.ink,false),new LinearLayout.LayoutParams(0,-2,1));
+            week.addView(value(a,current==0?"假期":"第 "+current+" / "+calendar.weeks()+" 周"),-2,-2);box.addView(week,-1,-2);
+            description(a,box,"依据学校学年校历限定本学期周次；其他学期请从课程表切换。");
+        }else{
+            int current=termStart.toEpochDay()==0?1:Math.max(1,Math.min(24,weekAt(today,termStart)));
+            LinearLayout week=row(a);week.addView(text(a,"校正当前周次",16,R.color.ink,false),new LinearLayout.LayoutParams(0,-2,1));week.addView(value(a,"第 "+current+" 周  ›"),-2,-2);box.addView(week,-1,-2);
+            week.setOnClickListener(v->{
+                NumberPicker n=new NumberPicker(a);n.setMinValue(1);n.setMaxValue(24);n.setValue(current);
+                new AssignmentChrome.Dialog(a).setTitle("当前为第几教学周").setView(n).setNegativeButton("取消",null).setPositiveButton("保存",(d,k)->{
+                    p.edit().putLong("start-"+term.key(),startForWeek(today,n.getValue()).toEpochDay()).apply();changed.run();
+                }).show();
+            });
+            description(a,box,"尚无该学期官方校历，校正仅改变本机课表显示。");
+        }
     }
 }

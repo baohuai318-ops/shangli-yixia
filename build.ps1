@@ -53,6 +53,8 @@ Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/
 Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.NavMotionTest')
 Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/AcademicTerm.java","$PSScriptRoot/src/org/unione/app/ExamTime.java","$PSScriptRoot/test/org/unione/app/AcademicTermTest.java")
 Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.AcademicTermTest')
+Run $java @('--release','17','-encoding','UTF-8','-cp',$tests,'-d',$tests,"$PSScriptRoot/src/org/unione/app/TeachingCalendar.java","$PSScriptRoot/test/org/unione/app/TeachingCalendarTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.TeachingCalendarTest')
 
 
 Run $java @('--release','17','-encoding','UTF-8','-cp',$tests,'-d',$tests,"$PSScriptRoot/src/org/unione/app/Agenda.java","$PSScriptRoot/test/org/unione/app/AgendaTest.java")

@@ -45,6 +45,10 @@ public final class RegistrarActivity extends Activity {
     private final java.util.concurrent.ExecutorService directIO=java.util.concurrent.Executors.newFixedThreadPool(4);
     private final java.util.Set<String> nativeSaved=new java.util.HashSet<>();
     private final java.util.List<java.util.concurrent.Future<?>> nativeCalls=new java.util.ArrayList<>();
+    private AcademicTerm selectedScheduleTerm(){
+        String key=getIntent().getStringExtra("scheduleTerm");AcademicTerm term=AcademicTerm.identify(key==null?"":key);
+        return term!=null&&term.key().equals(key)?term:null;
+    }
     private int nativeGeneration;private boolean ownerRecoveryAttempted; private boolean directPlan,planTried,directPlanFailed;
 
     @Override public void onCreate(Bundle state) {
@@ -295,7 +299,7 @@ public final class RegistrarActivity extends Activity {
         setResult(RESULT_CANCELED,ownerResult());
     }
     private android.content.Intent ownerResult(){
-        return new android.content.Intent().putExtra("planDetails",getIntent().getBooleanExtra("planDetails",false)).putExtra("ownerChanged",ownerChanged).putExtra("ownerUnknown",ownerUnknown).putExtra("ownerMigrated",ownerMigrated).putExtra("verifiedOwner",verifiedOwner);
+        return new android.content.Intent().putExtra("scheduleTerm",getIntent().getStringExtra("scheduleTerm")).putExtra("scheduleComplete",selectedScheduleTerm()!=null&&nativeSaved.contains("schedule")).putExtra("planDetails",getIntent().getBooleanExtra("planDetails",false)).putExtra("ownerChanged",ownerChanged).putExtra("ownerUnknown",ownerUnknown).putExtra("ownerMigrated",ownerMigrated).putExtra("verifiedOwner",verifiedOwner);
     }
     static boolean sameOwner(String persisted,String proved){
         return persisted!=null&&proved!=null&&persisted.matches("[a-f0-9]{64}")&&persisted.equals(proved);
@@ -380,11 +384,12 @@ public final class RegistrarActivity extends Activity {
         if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)){setUnavailable("学校登录已失效，请重试认证。");return;}
         if(!ownedSession()&&!ownerRecoveryAttempted){ownerRecoveryAttempted=true;verifyOwnerBeforeSync();return;}
         final boolean details=getIntent().getBooleanExtra("planDetails",false);
-        final java.util.List<String> requested=details?List.of("plan"):KINDS;
+        final AcademicTerm scheduleTerm=selectedScheduleTerm();
+        final java.util.List<String> requested=scheduleTerm!=null?List.of("schedule"):details?List.of("plan"):KINDS;
         final java.util.Set<String> resolved=new java.util.HashSet<>(),saved=new java.util.HashSet<>();
         final java.util.Map<String,java.util.concurrent.Future<?>> jobs=new java.util.HashMap<>();
         final int[] remaining={requested.size()};long start=android.os.SystemClock.elapsedRealtime();
-        status.setText(details?"正在读取培养计划课程…":"正在并行读取课表、考试、成绩和培养计划…");
+        status.setText(scheduleTerm!=null?"正在读取 "+scheduleTerm.label()+" 课表…":details?"正在读取培养计划课程…":"正在并行读取课表、考试、成绩和培养计划…");
         final Runnable advance=()->{
             if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token)return;
             if(--remaining[0]>0){status.setText("正在同步教务 · 已读取 "+saved.size()+" / "+requested.size());return;}
@@ -410,12 +415,12 @@ public final class RegistrarActivity extends Activity {
         for(String kind:requested){
             java.util.concurrent.Future<?> job=directIO.submit(()->{
                 JSONObject result=null;
-                try{result=kind.equals("plan")?(details?RegistrarPlanDirect.read(jar::getCookie,baseline,ua):RegistrarPlanDirect.readSummary(jar::getCookie,baseline,ua)):RegistrarDirect.read(kind,AcademicTerm.now(),jar::getCookie,baseline,ua);}
+                try{result=kind.equals("plan")?(details?RegistrarPlanDirect.read(jar::getCookie,baseline,ua):RegistrarPlanDirect.readSummary(jar::getCookie,baseline,ua)):RegistrarDirect.read(kind,scheduleTerm!=null?scheduleTerm:AcademicTerm.now(),jar::getCookie,baseline,ua);}
                 catch(Exception e){android.util.Log.i("UniOnePerf","registrar-"+kind+" native-failure="+RegistrarDirect.failureCode(e));}
                 JSONObject value=result;handler.post(()->collect.accept(kind,value));
             });
             jobs.put(kind,job);nativeCalls.add(job);
-            handler.postDelayed(()->{if(!syncing||isFinishing()||nativeGeneration!=token||resolved.contains(kind))return;java.util.concurrent.Future<?> pending=jobs.get(kind);if(pending!=null)pending.cancel(true);collect.accept(kind,null);},details?24000L:7000L);
+            handler.postDelayed(()->{if(!syncing||isFinishing()||nativeGeneration!=token||resolved.contains(kind))return;java.util.concurrent.Future<?> pending=jobs.get(kind);if(pending!=null)pending.cancel(true);collect.accept(kind,null);},details||scheduleTerm!=null?12000L:7000L);
         }
     }
 
@@ -459,8 +464,12 @@ public final class RegistrarActivity extends Activity {
                 if(!sameOwner(data.optString("verifiedOwner"),verifiedOwner)){android.util.Log.i("UniOnePerf","registrar-"+kind+" save-failure=owner_cache");return false;}String studentName=capture.optString("studentName");if(studentName.matches("[一-龥·]{2,8}"))data.put("studentName",studentName);
                 if (capture.has("modules") && capture.getJSONArray("modules").length()>0)
                     data.put("modules",capture.getJSONArray("modules"));
-                data.put(kind, merge(kind,data.optJSONArray(kind),rows,capture.optBoolean("complete"),capture.optString("term")));
-                if(capture.optBoolean("complete")||knownEmpty)data.put("updated-"+kind,System.currentTimeMillis());
+                if(kind.equals("schedule")){
+                    AcademicTerm term=selectedScheduleTerm()!=null?selectedScheduleTerm():AcademicTerm.now();
+                    AcademicTerm current=TeachingCalendar.termFor(java.time.LocalDate.now(AcademicTerm.SHANGHAI));
+                    if(!ScheduleTermCache.apply(data,capture,term,current,System.currentTimeMillis()))return false;
+                }else data.put(kind,merge(kind,data.optJSONArray(kind),rows,capture.optBoolean("complete"),capture.optString("term")));
+                if((capture.optBoolean("complete")||knownEmpty)&&(!kind.equals("schedule")||AcademicTerm.now().key().equals(capture.optString("term"))))data.put("updated-"+kind,System.currentTimeMillis());
                 if(planSummary)data.put("updated-plan-summary",System.currentTimeMillis());
                 if(!ownedSession()||!validSession.getAsBoolean())return false;
                 FileOutputStream output = file.startWrite();
