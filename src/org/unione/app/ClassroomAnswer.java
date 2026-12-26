@@ -67,7 +67,20 @@ final class ClassroomAnswer {
                 if(!current.getAsBoolean()||!login.allows(scope))throw new SecurityException();
                 out.write(body);
             }
-            return AttendanceSubmissionResult.response(c.getResponseCode()); // Only an independent record confirms attendance.
+            int status=c.getResponseCode();
+            if(status==401||status==403||status==429)return AttendanceSubmissionResult.response(status);
+            InputStream stream=status>=400?c.getErrorStream():c.getInputStream();
+            String response="";
+            if(stream!=null)try(InputStream in=stream){
+                ByteArrayOutputStream buffer=new ByteArrayOutputStream();
+                byte[] chunk=new byte[4096];int n;
+                while((n=in.read(chunk))!=-1){
+                    if(buffer.size()+n>65536)return AttendanceSubmissionResult.Transport.UNCERTAIN;
+                    buffer.write(chunk,0,n);
+                }
+                response=new String(buffer.toByteArray(),StandardCharsets.UTF_8);
+            }
+            return AttendanceSubmissionResult.response(status,response); // Only an independent record confirms attendance.
         }catch(Exception e){return attempted?AttendanceSubmissionResult.Transport.UNCERTAIN:AttendanceSubmissionResult.Transport.NOT_SENT;}finally{c.disconnect();}
     }
 }
