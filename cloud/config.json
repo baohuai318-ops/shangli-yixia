@@ -1,16 +1,16 @@
 {
-  "revision": 12,
-  "expires": 1829796100,
+  "revision": 13,
+  "expires": 1829808156,
   "featureFlags": {
     "registrar": true,
     "USST": true,
     "CHAOXING": true
   },
   "latestVersion": {
-    "code": 39,
-    "name": "0.7.0",
-    "url": "https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.7.0.apk",
-    "sha256": "f9a8991a2ea8e4216f102ccde4c6f4ad3a78abab29e5356c1a71400fb2941067"
+    "code": 41,
+    "name": "0.7.2",
+    "url": "https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.7.2.apk",
+    "sha256": "d0b10f74d01c3939849044aece85d119e8de9eb700ff8e2212639b885eddc4f0"
   },
   "selectors": {},
   "announcement": {
