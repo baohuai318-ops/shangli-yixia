@@ -1,37 +1,256 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>上理一下 | 你的校园日常</title>
-<meta name="description" content="上海理工大学学生独立制作的免费开源 Android 校园助手，课表、作业、考试、成绩与校园生活，一站直达。">
-<meta name="theme-color" content="#f8f6f5">
-<style>
-:root{color-scheme:light;--paper:#f8f6f5;--white:#fff;--ink:#202830;--muted:#69727b;--red:#a52d48;--red2:#8a203a;--line:#ece7e7;--pink:#fce7eb;--shadow:0 18px 50px #3e263008}
-*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei","Noto Sans SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-a{color:inherit;text-decoration:none}a:focus-visible{outline:3px solid var(--red);outline-offset:4px} .wrap{max-width:1180px;margin:0 auto;padding:0 42px}
-.header{display:flex;align-items:center;justify-content:space-between;padding:24px 0;border-bottom:1px solid var(--line)} .brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:750;letter-spacing:-.5px}.brand-mark{width:39px;height:39px;border-radius:12px;background:var(--red);display:grid;place-items:center;box-shadow:0 5px 14px #a52d4822}.brand-mark svg{width:25px;height:25px}.nav{display:flex;gap:24px;align-items:center;font-size:14px;color:var(--muted)}.nav a:hover,.textlink:hover{color:var(--red)}
-.hero{display:grid;grid-template-columns:1fr 1.08fr;gap:44px;align-items:center;min-height:560px;padding:48px 0 54px}.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:650;color:var(--red);letter-spacing:.04em}.dot{width:7px;height:7px;background:var(--red);border-radius:50%}
-h1{font-size:clamp(45px,6.1vw,82px);line-height:1.05;letter-spacing:-.086em;margin:21px 0 16px;font-weight:850;word-break:keep-all}.hero h2{font-size:clamp(21px,2.9vw,34px);line-height:1.3;letter-spacing:-.04em;margin:0 0 18px;color:var(--red);font-weight:720}.hero p{font-size:17px;color:var(--muted);line-height:1.85;max-width:480px;margin:0 0 23px}.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.download{display:inline-flex;justify-content:center;align-items:center;gap:10px;background:var(--red);color:#fff;padding:15px 23px;border-radius:15px;font-weight:700;box-shadow:0 8px 22px #a52d4820;transition:background .2s,transform .2s}.download:hover{background:var(--red2);transform:translateY(-2px)}.download svg{width:20px;height:20px}.secondary{border:1px solid #d8d2d2;background:#fff8;padding:14px 21px;border-radius:15px;font-weight:650;font-size:15px}.secondary:hover{border-color:var(--red);color:var(--red)}.meta{margin-top:15px!important;font-size:13px!important;line-height:1.6!important}
-.art{position:relative;isolation:isolate;background:#fff;overflow:hidden;border-radius:32px;box-shadow:0 24px 70px #1b1d2310;border:1px solid #f2eeee;aspect-ratio:1.02}.art img{position:absolute;width:100%;height:auto;left:0;top:0;transform:translateY(-26%);display:block}.caption{font-size:12px;color:var(--muted);text-align:center;margin:10px 0 0}
-.proof{display:flex;gap:18px;justify-content:flex-start;flex-wrap:wrap;margin-top:22px;color:#59636a;font-size:13px}.proof span{display:inline-flex;align-items:center;gap:6px}.proof b{color:var(--red)}.intro{padding:22px 0 24px;border-top:1px solid var(--line);display:flex;align-items:end;justify-content:space-between;gap:20px}.intro h3{font-size:clamp(30px,4vw,48px);line-height:1.12;letter-spacing:-.055em;margin:6px 0 0}.intro p{margin:0 0 4px;color:var(--muted);font-size:14px;max-width:350px;line-height:1.8}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.feature{position:relative;background:#fff;border:1px solid #eeebeb;border-radius:24px;padding:25px 24px 22px;min-height:175px;box-shadow:var(--shadow)}.feature .icon{width:42px;height:42px;display:grid;place-items:center;border-radius:13px;background:var(--pink);color:var(--red);font-size:21px;font-weight:750}.feature:nth-child(2) .icon{background:#e5f4ec;color:#247b62}.feature:nth-child(3) .icon{background:#fff2d5;color:#946008}.feature:nth-child(4) .icon{background:#e9e7fa;color:#6656a7}.feature:nth-child(5) .icon{background:#e6eefc;color:#3154a0}.feature h4{margin:17px 0 8px;font-size:19px;letter-spacing:-.03em}.feature p{font-size:14px;color:var(--muted);line-height:1.65;margin:0}.cta{margin:44px 0 30px;background:#fff;border:1px solid var(--line);border-radius:26px;padding:28px;display:flex;align-items:center;justify-content:space-between;gap:24px}.cta h3{font-size:24px;margin:0 0 6px;letter-spacing:-.04em}.cta p{color:var(--muted);font-size:14px;margin:0;line-height:1.6}.footer{border-top:1px solid var(--line);padding:22px 0 34px;color:var(--muted);font-size:12px;line-height:1.8;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}.footer a{font-weight:600}.footer a:hover{color:var(--red)}
-@media(max-width:850px){.wrap{padding:0 27px}.hero{gap:24px;min-height:auto;padding:40px 0}.grid{grid-template-columns:repeat(2,1fr)}.hero p{font-size:15px}.art{border-radius:25px}.proof{gap:10px}.nav{gap:16px}}
-@media(max-width:630px){.wrap{padding:0 18px}.header{padding:17px 0}.brand{font-size:16px}.brand-mark{width:33px;height:33px;border-radius:10px}.brand-mark svg{width:21px;height:21px}.nav{font-size:12px;gap:12px}.hero{display:flex;flex-direction:column;align-items:stretch;gap:26px;padding:36px 0 29px}.hero h1{font-size:58px;letter-spacing:-.08em;margin:16px 0 10px}.hero h2{font-size:23px}.hero p{font-size:15px;line-height:1.75;margin-bottom:20px}.actions{gap:9px}.download,.secondary{font-size:14px;padding:14px 17px}.art{aspect-ratio:1.02;border-radius:23px}.proof{font-size:12px;margin-top:17px}.intro{align-items:start;flex-direction:column;gap:10px}.intro h3{font-size:31px}.grid{grid-template-columns:1fr 1fr;gap:10px}.feature{border-radius:18px;padding:16px 13px;min-height:160px}.feature h4{font-size:16px;margin:13px 0 6px}.feature p{font-size:12px}.feature .icon{width:35px;height:35px;font-size:18px}.cta{padding:20px;align-items:start;flex-direction:column;margin-top:28px;gap:16px}.cta h3{font-size:21px}.cta .download{width:100%}.footer{font-size:11px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>上理一下 · 上理人自己的校园助手</title>
+  <meta name="description" content="上海理工大学学生独立开发的免费开源 Android 校园助手。查看课表、考试与成绩，处理一网畅学和学习通作业，查询校园卡和宿舍电量。">
+  <meta name="theme-color" content="#420b20">
+  <meta property="og:title" content="上理一下 · 上理人自己的校园助手">
+  <meta property="og:description" content="查课表、交作业、看成绩，随手看看宿舍电量。免费开源，无广告。">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://shangli-yixia-downloads.pages.dev/">
+  <meta property="og:image" content="https://shangli-yixia-downloads.pages.dev/assets/shangli.png">
+  <link rel="canonical" href="https://shangli-yixia-downloads.pages.dev/">
+  <link rel="icon" href="assets/shangli.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/shangli.png">
+  <link rel="preload" href="assets/screens/home.webp" as="image" fetchpriority="high">
+  <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/site.js" defer></script>
 </head>
-<body><div class="wrap">
-<header class="header"><a class="brand" href="/" aria-label="上理一下首页"><span class="brand-mark"><svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M17.9 9.5C12.8 5.4 7 6.6 5.2 7.7v19c4.3-1.8 8.4-1.1 12.7 2.3 4.2-3.4 8.5-4.1 12.9-2.3v-19C26.7 6 22.1 6.6 17.9 9.5Z" stroke="white" stroke-width="2.5" stroke-linejoin="round"/><path d="M18 9v19M10 13c1.8-.3 3.2.2 4.5 1" stroke="#ffd5dc" stroke-width="2.4" stroke-linecap="round"/></svg></span>上理一下</a><nav class="nav"><a href="#features">功能</a><a href="https://github.com/baohuai318-ops/shangli-yixia">开源仓库 ↗</a></nav></header>
-<main><section class="hero"><div><span class="eyebrow"><span class="dot"></span>上海理工大学学生独立制作</span><h1>上理一下<span style="color:var(--red)">.</span></h1><h2>上理人自己的校园助手。</h2><p>课表、作业、考试、成绩和校园生活，放在一个 App 里。少切几个软件，多一点自己的时间。</p>
-<div class="actions"><a class="download" href="/downloads/shangli-yixia-0.6.11.apk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" stroke-linecap="round" stroke-linejoin="round"/></svg>免费下载 Android 版</a><a class="secondary" href="https://github.com/baohuai318-ops/shangli-yixia">查看开源代码</a></div><p class="meta">v0.6.11 · Android 9 及以上 · 无需 VPN 下载</p><div class="proof"><span><b>✓</b> 完全免费</span><span><b>✓</b> GPL-3.0 开源</span><span><b>✓</b> 无广告</span></div></div><div><div class="art"><img src="/assets/Shangli-Launch.png" alt="上理一下宣传图：校园生活、首页与彩色课程表的三台手机展示" fetchpriority="high"></div><p class="caption">功能演示数据，实际页面以账号和版本为准。</p></div></section>
-<section id="features" aria-label="特色功能"><div class="intro"><div><span class="eyebrow">为校园生活而设计</span><h3>一天所需，尽在这里。</h3></div><p>不是复制校园网页，而是把常用信息整合成清晰的原生使用体验。</p></div><div class="grid">
-<article class="feature"><span class="icon">▦</span><h4>智能课表</h4><p>周课表、学期课表、上课提醒与近期考试倒计时。</p></article>
-<article class="feature"><span class="icon">✓</span><h4>作业与通知</h4><p>聚合一网畅学和学习通；支持应用内已适配作业的阅读与交付。</p></article>
-<article class="feature"><span class="icon">¥</span><h4>校园生活</h4><p>一卡通余额、近期消费、宿舍电费与电量，打开即刷新。</p></article>
-<article class="feature"><span class="icon">∑</span><h4>成绩与培养计划</h4><p>绩点预估，查看已获及在修学分，把毕业进度理清楚。</p></article>
-<article class="feature"><span class="icon">⌖</span><h4>校内实用工具</h4><p>校园地图、校历、空教室和学校公开公告。</p></article>
-<article class="feature"><span class="icon">↻</span><h4>主动更新提醒</h4><p>可选后台检查，接收新作业与成绩提醒，应用内安全更新。</p></article>
-</div></section>
-<section class="cta"><div><h3>你的校园日常，从这里开始。</h3><p>不需要会员；老用户可覆盖升级，无需卸载。此为独立学生项目，非校方官方应用。</p></div><a class="download" href="/downloads/shangli-yixia-0.6.11.apk">下载最新版本</a></section></main>
-<footer class="footer"><span>© 上理一下 · GPL-3.0 · 上海理工大学非官方校园助手</span><span><a href="https://github.com/baohuai318-ops/shangli-yixia/blob/main/PRIVACY.md">隐私政策</a>　<a href="https://github.com/baohuai318-ops/shangli-yixia/issues">反馈问题</a></span></footer>
-</div></body></html>
+<body id="top">
+  <a class="skip" href="#features">跳到功能介绍</a>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true" width="0" height="0">
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v2.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V16"/></symbol>
+    <symbol id="i-android" viewBox="0 0 24 24"><path d="M6.6 8.2 4.7 5.1m12.7 3.1 1.9-3.1" stroke-width="1.55"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M1 17.4a11.05 11.05 0 0 1 22 0 .7.7 0 0 1-.7.8H1.7a.7.7 0 0 1-.7-.8ZM7 14a1 1 0 1 0 0-2 1 1 0 1 0 0 2Zm10 0a1 1 0 1 0 0-2 1 1 0 1 0 0 2Z"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="6.6" height="6.6" rx="1.4"/><rect x="3" y="14.4" width="6.6" height="6.6" rx="1.4"/><rect x="14.4" y="3" width="6.6" height="6.6" rx="1.4"/><path d="M14.5 17v-2.5H17m4 0v2.3M21 20v1h-3m-3.5-.6v.5" stroke-width="2.2"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.58.11.8-.24.8-.55v-2.17c-3.25.71-3.94-1.39-3.94-1.39-.52-1.36-1.3-1.72-1.3-1.72-1.05-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.04 1.78 2.74 1.26 3.41.96.11-.75.4-1.27.74-1.56-2.59-.29-5.31-1.29-5.31-5.78 0-1.28.45-2.32 1.2-3.14-.12-.3-.52-1.49.12-3.1 0 0 .98-.31 3.21 1.2a11.1 11.1 0 0 1 5.84 0c2.23-1.51 3.21-1.2 3.21-1.2.64 1.61.24 2.8.12 3.1.75.82 1.2 1.86 1.2 3.14 0 4.5-2.73 5.48-5.33 5.77.42.36.79 1.07.79 2.17v3.23c0 .31.21.67.8.55A11.7 11.7 0 0 0 12 .6Z"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7.5 9 7.5m-16-1v10.5A1.5 1.5 0 0 0 6.5 21H10v-7h4v7h3.5a1.5 1.5 0 0 0 1.5-1.5V9"/></symbol>
+    <symbol id="i-week" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3.5"/><path d="M7.5 3v4m9-4v4M3 10h18M8 14h.1m3.9 0h.1m3.9 0h.1M8 17.5h.1m3.9 0h.1"/></symbol>
+    <symbol id="i-life" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6C9 3.9 5 3.9 2.4 4.7v14C5 18 9 18 12 20c3-2 7-2 9.6-1.3v-14C19 4 15 4 12 6Zm0 0v14M6 9.1l2.3.4"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path stroke-width="1.4" fill="currentColor" d="m13.4 2-10 12h7.3l-.9 8L20.6 9.5h-8.1z"/></symbol>
+    <symbol id="i-task" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="17" rx="3"/><rect x="8" y="2.5" width="8" height="4" rx="1.7" fill="var(--icon-bg,white)"/><path d="M8 13.3 10.7 16l5.4-5.4"/></symbol>
+    <symbol id="i-exam" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l3.5 2.5"/></symbol>
+    <symbol id="i-grades" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8.5 15V11m5 4V5m5 10V8"/></symbol>
+    <symbol id="i-plan" viewBox="0 0 24 24"><path d="m2 9 10-5 10 5-10 5L2 9Zm4 2.3V17q6 4.5 12 0v-5.7M22 9v7"/></symbol>
+    <symbol id="i-card" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/></symbol>
+    <symbol id="i-rooms" viewBox="0 0 24 24"><path d="M2 21h20M5 21V4q0-1 1-1h12q1 0 1 1v17M9 7h1m4 0h1m-6 4h1m4 0h1m-5 10v-5h4v5"/></symbol>
+    <symbol id="i-news" viewBox="0 0 24 24"><path d="M20 4v14M18 5 7 9H4a2 2 0 0 0-2 2v1a2 2 0 0 0 2 2h3l11 3V5ZM6 14l1 6h3l-1-5.4M7 9v5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 4a3 3 0 0 0-2.24-1H6a3 3 0 0 0-3 3v6.75A3 3 0 0 0 4 15"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></symbol>
+  </svg>
+  <header class="mast">
+    <div class="wrap nav">
+      <a href="#top" class="brand" aria-label="上理一下，回到顶部"><img src="assets/shangli.svg" width="38" height="38" alt="">上理一下</a>
+      <nav class="sections" id="sections" aria-label="主导航"><a href="#courses">课程作业</a><a href="#academics">学业进度</a><a href="#campus">校园生活</a><a href="#faq">常见问题</a></nav>
+      <div class="utilities">
+        <a class="repo" href="https://github.com/baohuai318-ops/shangli-yixia" aria-label="GitHub 源代码" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span></a>
+        <a class="nav-get" href="#download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>下载应用</a>
+        <button class="menu" type="button" aria-expanded="false" aria-controls="sections" aria-label="打开导航"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+    </div>
+    <div class="meter"></div>
+  </header>
+  <main>
+    <section class="welcome" aria-labelledby="app-title">
+      <div class="sky"></div>
+      <div class="wrap hero">
+        <div class="intro">
+          <h1 id="app-title">上理一下<svg class="jet" viewBox="0 0 144 105" aria-hidden="true" fill="none">
+              <path class="trail" d="M3 84C36 109 89 89 85 70C81 49 50 58 56 75C62 94 100 74 110 49" stroke="#ffe5dc" stroke-width="2.3" stroke-linecap="round" stroke-dasharray="5 7"/>
+              <path fill="#ffa8a8" d="m74 29 63-23-33 49-9-16Z"/>
+              <path fill="#fff5eb" d="m74 29 63-23-42 33z"/>
+              <path fill="#ef7e8e" d="m95 39 42-33-33 37-4 15z"/>
+              <path fill="#ffc9bf" d="m100 58 4-15 9 5z"/>
+              <path fill="#fff0e9" d="M104 43 137 6l-10 50Z"/>
+            </svg></h1>
+          <p class="tagline">上理人自己的校园助手</p>
+          <p class="summary">查课表、交作业、看成绩，<wbr>顺手看看宿舍还剩多少电。</p>
+          <div class="actions">
+            <a class="action primary" href="downloads/shangli-yixia-0.7.3.apk" download><svg class="icon" aria-hidden="true"><use href="#i-android"/></svg>下载 Android 版</a>
+            <button type="button" class="action qr-btn" aria-haspopup="dialog" aria-controls="scan" hidden><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg>扫码下载</button>
+            <a class="action mobile-source" href="https://github.com/baohuai318-ops/shangli-yixia"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>开源项目</a>
+          </div>
+          <p class="version">v0.7.3 · Android 9 及以上 · 免费开源 · 无广告</p>
+        </div>
+        <div class="showcase" data-preview="home" role="group" aria-label="上理一下界面演示">
+          <div class="display">
+            <div class="tilt">
+            <div class="phone main-phone">
+              <div class="glass">
+                <img class="shot current" src="assets/screens/home.webp" width="828" height="1794" draggable="false" fetchpriority="high" decoding="async" alt="应用首页，显示下一节课、近期考试和双平台作业">
+                <img class="shot" src="assets/screens/week.webp" width="828" height="1794" draggable="false" aria-hidden="true" fetchpriority="low" decoding="async" alt="一周课程按星期和节次排列，课程色块内标注教室">
+                <img class="shot" src="assets/screens/life.webp" width="828" height="1794" draggable="false" aria-hidden="true" fetchpriority="low" decoding="async" alt="宿舍照明和空调的剩余电量及金额">
+              </div>
+            </div>
+            </div>
+            <div class="notes" aria-hidden="true">
+              <div class="float-card course-chip"><span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg></span><div><span>下一节课</span><strong>材料科学</strong></div></div>
+              <div class="float-card life-chip"><span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg></span><div><span>宿舍电量</span><strong>46.8 <small>度</small></strong></div></div>
+            </div>
+          </div>
+          <div class="picker" role="group" aria-label="切换首页预览" hidden>
+            <span class="pill"></span>
+            <button type="button" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg>首页</button>
+            <button type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-week"/></svg>课表</button>
+            <button type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-life"/></svg>生活</button>
+          </div>
+        </div>
+      </div>
+      <a href="#features" class="scroll-hint"><span class="mouse"></span>向下探索</a>
+    </section>
+    <div id="features">
+      <section class="chapter" id="courses" aria-labelledby="title-courses" data-preview="courses">
+        <div class="wrap layout">
+          <div class="copy">
+            <p class="label"><svg class="icon" aria-hidden="true"><use href="#i-week"/></svg>课程作业</p>
+            <h2 id="title-courses">下节课，<br><span>去哪儿上？</span></h2>
+            <div class="choices" role="group" aria-label="课程作业界面切换">
+              <button type="button" aria-pressed="true">
+                <span class="choice-icon"><svg class="icon" aria-hidden="true"><use href="#i-week"/></svg></span>
+                <span><strong>周课表</strong><span class="desc">按周查看上课时间和教室，课间也能一眼找到下一节课。</span></span>
+              </button>
+              <button type="button" aria-pressed="false">
+                <span class="choice-icon"><svg class="icon" aria-hidden="true"><use href="#i-task"/></svg></span>
+                <span><strong>作业与通知</strong><span class="desc">一网畅学和学习通的待办放在一起。支持的题型可以在应用内作答、提交。</span></span>
+              </button>
+              <button type="button" aria-pressed="false">
+                <span class="choice-icon"><svg class="icon" aria-hidden="true"><use href="#i-exam"/></svg></span>
+                <span><strong>考试安排</strong><span class="desc">考试日期、时间和考场按月排好，首页还有近期考试倒计时。</span></span>
+              </button>
+            </div>
+          </div>
+          <div class="stage">
+            <div class="orbit" aria-hidden="true"><i></i><i></i></div>
+            <div class="phone">
+              <div class="glass">
+                <img class="shot current" src="assets/screens/week.webp" width="828" height="1794" draggable="false" loading="lazy" decoding="async" alt="一周课程按星期和节次排列，课程色块内标注教室">
+                <img class="shot" src="assets/screens/assignment.webp" width="828" height="1794" draggable="false" aria-hidden="true" loading="lazy" decoding="async" alt="声波实验报告的作业要求、附件与提交入口">
+                <img class="shot" src="assets/screens/exam.webp" width="828" height="1794" draggable="false" aria-hidden="true" loading="lazy" decoding="async" alt="考试日历下方显示光学设计的时间和考场">
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="chapter" id="academics" aria-labelledby="title-academics" data-preview="academics">
+        <div class="wrap layout">
+          <div class="copy">
+            <p class="label"><svg class="icon" aria-hidden="true"><use href="#i-plan"/></svg>学业进度</p>
+            <h2 id="title-academics">离毕业，<br><span>还差几学分？</span></h2>
+            <div class="choices" role="group" aria-label="学业进度界面切换">
+              <button type="button" aria-pressed="true">
+                <span class="choice-icon"><svg class="icon" aria-hidden="true"><use href="#i-plan"/></svg></span>
+                <span><strong>培养计划</strong><span class="desc">已修、在修和还差的学分，按通识教育、专业核心等模块分别列出。</span></span>
+              </button>
+              <button type="button" aria-pressed="false">
+                <span class="choice-icon"><svg class="icon" aria-hidden="true"><use href="#i-grades"/></svg></span>
+                <span><strong>成绩与绩点</strong><span class="desc">按学期查看成绩和加权绩点。还没出分的课程，可以先试算本学期的绩点。</span></span>
+              </button>
+            </div>
+          </div>
+          <div class="stage">
+            <div class="orbit" aria-hidden="true"><i></i><i></i></div>
+            <div class="phone">
+              <div class="glass">
+                <img class="shot current" src="assets/screens/plan.webp" width="828" height="1794" draggable="false" loading="lazy" decoding="async" alt="培养计划中各模块已获、在修和所需学分的进度条">
+                <img class="shot" src="assets/screens/grades.webp" width="828" height="1794" draggable="false" aria-hidden="true" loading="lazy" decoding="async" alt="已同步课程的学分、成绩和加权绩点">
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="chapter" id="campus" aria-labelledby="title-campus" data-preview="campus">
+        <div class="wrap layout">
+          <div class="copy">
+            <p class="label"><svg class="icon" aria-hidden="true"><use href="#i-life"/></svg>校园生活</p>
+            <h2 id="title-campus">回宿舍前，<br><span>看看还剩多少电。</span></h2>
+            <div class="choices" role="group" aria-label="校园生活界面切换">
+              <button type="button" aria-pressed="true">
+                <span class="choice-icon"><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg></span>
+                <span><strong>宿舍电量</strong><span class="desc">照明和空调分开看，剩余度数、余额和更新时间都在生活页。</span></span>
+              </button>
+              <button type="button" aria-pressed="false">
+                <span class="choice-icon"><svg class="icon" aria-hidden="true"><use href="#i-card"/></svg></span>
+                <span><strong>校园一卡通</strong><span class="desc">饭后看一眼卡里还剩多少钱，点开消费明细，核对最近几笔扣款。</span></span>
+              </button>
+              <button type="button" aria-pressed="false">
+                <span class="choice-icon"><svg class="icon" aria-hidden="true"><use href="#i-rooms"/></svg></span>
+                <span><strong>空教室</strong><span class="desc">选好校区、教学楼和节次，查查哪里有空教室可以自习。</span></span>
+              </button>
+              <button type="button" aria-pressed="false">
+                <span class="choice-icon"><svg class="icon" aria-hidden="true"><use href="#i-news"/></svg></span>
+                <span><strong>全校公告</strong><span class="desc">按部门和日期筛选公告，也可以直接搜标题。</span></span>
+              </button>
+            </div>
+          </div>
+          <div class="stage">
+            <div class="orbit" aria-hidden="true"><i></i><i></i></div>
+            <div class="phone">
+              <div class="glass">
+                <img class="shot current" src="assets/screens/life.webp" width="828" height="1794" draggable="false" loading="lazy" decoding="async" alt="宿舍照明和空调的剩余电量及金额">
+                <img class="shot" src="assets/screens/bill.webp" width="828" height="1794" draggable="false" aria-hidden="true" loading="lazy" decoding="async" alt="最近三笔校园卡消费的商户、金额和时间">
+                <img class="shot" src="assets/screens/rooms.webp" width="828" height="1794" draggable="false" aria-hidden="true" loading="lazy" decoding="async" alt="按校区、楼栋、节次查询空闲教室">
+                <img class="shot" src="assets/screens/news.webp" width="828" height="1794" draggable="false" aria-hidden="true" loading="lazy" decoding="async" alt="按标题搜索的全校通知列表">
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <p class="sample">以上界面使用演示数据，实际内容以你的账号和应用版本为准。</p>
+    </div>
+    <section id="faq" class="wrap questions" aria-labelledby="faq-title">
+      <h2 id="faq-title">常见问题</h2>
+      <div class="answers">
+        <details>
+          <summary>哪些设备可以安装？</summary>
+          <p>目前提供 Android 9 及以上版本的安装包。iPhone 和 iPad 暂时没有可安装的版本。</p>
+        </details>
+        <details>
+          <summary>在微信或 QQ 里点下载没反应怎么办？</summary>
+          <p>点击右上角菜单，选择「在浏览器打开」，再点「下载 Android 版」。如果直连下载较慢，也可以使用 <a href="https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/shangli-yixia-0.7.3.apk">GitHub 备用下载</a>。</p>
+        </details>
+        <details>
+          <summary>旧版一直提示更新，怎么升级？</summary>
+          <p>从本页重新下载安装包，直接覆盖安装。若系统提示签名冲突，先保留原应用和数据，再到 <a href="https://github.com/baohuai318-ops/shangli-yixia/issues">问题反馈</a> 说明系统版本和报错信息。</p>
+        </details>
+        <details>
+          <summary>登录后，校园账号和成绩会传给开发者吗？</summary>
+          <p>账号、课表、成绩等校园信息由手机直接与对应的学校平台交互。应用提供可关闭的每日匿名统计，只包含日期、当日随机去重码和版本号。详情见 <a href="https://github.com/baohuai318-ops/shangli-yixia/blob/main/PRIVACY.md">隐私政策</a>。</p>
+        </details>
+      </div>
+    </section>
+    <section class="wrap end" id="download" aria-labelledby="get-title">
+      <div class="get">
+        <div>
+          <h2 id="get-title">下载上理一下</h2>
+          <p>v0.7.3 · Android 9 及以上</p>
+          <div class="actions"><a class="action primary" href="downloads/shangli-yixia-0.7.3.apk" download><svg class="icon" aria-hidden="true"><use href="#i-android"/></svg>下载 Android 版</a><a class="action" href="https://raw.githubusercontent.com/baohuai318-ops/shangli-yixia/downloads/shangli-yixia-0.7.3.apk"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>备用下载</a></div>
+        </div>
+        <div class="qr-block"><img src="assets/download.png" width="492" height="492" loading="lazy" alt="扫描二维码打开上理一下下载页"><span>扫码在手机上打开</span></div>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap footer">
+    <div>
+      <a class="brand" href="#top"><img src="assets/shangli.svg" width="38" height="38" alt="">上理一下</a>
+      <p>上海理工大学学生独立开发的非官方校园助手</p>
+    </div>
+    <nav aria-label="项目链接">
+      <a href="https://github.com/baohuai318-ops/shangli-yixia">源代码</a>
+      <a href="https://github.com/baohuai318-ops/shangli-yixia/blob/main/LICENSE">GPL-3.0</a>
+      <a href="https://github.com/baohuai318-ops/shangli-yixia/blob/main/PRIVACY.md">隐私政策</a>
+      <a href="https://github.com/baohuai318-ops/shangli-yixia/issues">问题反馈</a>
+    </nav>
+  </footer>
+  <dialog id="scan" aria-labelledby="scan-title">
+    <form method="dialog"><button aria-label="关闭二维码" autofocus><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></form>
+    <h2 id="scan-title">扫码下载上理一下</h2>
+    <p>用安卓手机扫码，打开下载页</p>
+    <img src="assets/download.png" width="492" height="492" loading="lazy" alt="扫描二维码打开上理一下下载页">
+    <button id="copy-link" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span aria-live="polite">复制下载页链接</span></button>
+    <input aria-label="下载页地址" readonly hidden value="https://shangli-yixia-downloads.pages.dev/">
+  </dialog>
+</body>
+</html>

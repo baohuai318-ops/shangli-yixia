@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" fill="none">
+  <defs>
+    <linearGradient id="ruby" x1="0.23" y1="0" x2=".8" y2="1">
+      <stop stop-color="#e95370"/><stop offset="1" stop-color="#a0193d"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" x2="0.6" y2="1"><stop stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity=".15"/></linearGradient>
+  </defs>
+  <rect x=".55" y=".55" width="42.9" height="42.9" rx="12" fill="url(#ruby)" stroke="url(#rim)" stroke-width="1.1"/>
+  <path fill="#ffd2d9" d="M25 14 34 12V29L25 31Z"/>
+  <path stroke="#fff" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round" d="M8.5 11C14 10 18.5 11 22 14 25.5 11 30 10 35.5 11v20C30 30 25.5 31 22 34 18.5 31 14 30 8.5 31ZM22 14V34M13.5 18C15 18 17 18.5 18 19"/>
+</svg>

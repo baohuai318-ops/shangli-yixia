@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 960" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="back" x1="0" y1=".2" x2=".87" y2="1">
+      <stop stop-color="#340817"/><stop offset=".31" stop-color="#660b27"/>
+      <stop offset=".7" stop-color="#b9193e"/><stop offset="1" stop-color="#ee445b"/>
+    </linearGradient>
+    <radialGradient id="warm" cx=".78" cy=".58" r=".63">
+      <stop stop-color="#ff8379"/><stop offset=".46" stop-color="#ff4c5e" stop-opacity=".64"/><stop offset="1" stop-color="#d01643" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="haze" cx=".04" cy=".14" r=".75">
+      <stop stop-color="#901a3c" stop-opacity=".47"/><stop offset="1" stop-color="#540822" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tube" x1="0" y1="0" x2=".24" y2=".94">
+      <stop stop-color="#fff0cc"/><stop offset=".28" stop-color="#ffac9f"/>
+      <stop offset=".54" stop-color="#fc4662"/><stop offset=".8" stop-color="#c71c40"/><stop offset="1" stop-color="#77052b"/>
+    </linearGradient>
+    <linearGradient id="flare" gradientUnits="userSpaceOnUse" x1="590" y1="880" x2="1660" y2="120">
+      <stop stop-color="#e41346" stop-opacity=".18"/><stop offset=".33" stop-color="#ff627c"/><stop offset=".66" stop-color="#fff2ce"/><stop offset="1" stop-color="#fd3e5e"/>
+    </linearGradient>
+    <linearGradient id="bottom" gradientUnits="userSpaceOnUse" x1="1000" y1="710" x2="1050" y2="1030">
+      <stop stop-color="#f32855" stop-opacity=".3"/><stop offset=".48" stop-color="#9b002d" stop-opacity=".83"/><stop offset="1" stop-color="#4a0923"/>
+    </linearGradient>
+    <linearGradient id="hem" gradientUnits="userSpaceOnUse" x1="120" y1="700" x2="1000" y2="1060">
+      <stop stop-color="#ffaf97" stop-opacity=".85"/><stop offset=".45" stop-color="#fa2d52"/><stop offset="1" stop-color="#ff455f" stop-opacity=".16"/>
+    </linearGradient>
+    <radialGradient id="gloss" cx=".38" cy=".16" r=".86">
+      <stop stop-color="#ffcbc2"/><stop offset=".23" stop-color="#ff687c"/><stop offset=".56" stop-color="#d8053d"/><stop offset="1" stop-color="#690928"/>
+    </radialGradient>
+    <linearGradient id="edge" x1=".58" y1=".12" x2=".86" y2=".8">
+      <stop stop-color="#ffd1ba" stop-opacity=".3"/><stop offset=".52" stop-color="#ff9a8a"/><stop offset="1" stop-color="#ff456a" stop-opacity=".1"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="27"/></filter>
+    <filter id="soft" x="-25%" y="-40%" width="160%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+    <path id="seam" d="M-300 935C450 925 925 987 1457 324Q1614 128 1850 84"/>
+    <path id="fold" d="M-320 632C290 582 572 1174 1660 510"/>
+    <path id="sweep" d="M675 1080C1327 779 1378 595 1730 468"/>
+  </defs>
+  <path fill="url(#back)" d="M0 0h1600v960H0z"/>
+  <path fill="url(#warm)" d="M0 0h1600v960H0z"/>
+  <path fill="url(#haze)" d="M0 0h1600v960H0z"/>
+  <path fill="url(#tube)" opacity=".28" d="M520 920C1330 645 1170 56 1730-5v1090H400Z"/>
+  <path d="M550 948C1340 611 1197 127 1680 39" fill="none" stroke="url(#flare)" stroke-width="72" opacity=".21" filter="url(#glow)"/>
+  <path d="M-300 935C450 925 925 987 1457 324Q1614 128 1850 84V1060H-300Z" fill="url(#tube)" opacity=".9"/>
+  <g stroke="url(#flare)" fill="none">
+    <use xlink:href="#seam" stroke-width="73" filter="url(#glow)" opacity=".76"/>
+    <use xlink:href="#seam" stroke-width="18" filter="url(#soft)" opacity=".65"/>
+    <use xlink:href="#seam" stroke-width="2" opacity=".77"/>
+    <use xlink:href="#seam" transform="translate(-12 -9)" opacity=".24"/>
+    <use xlink:href="#seam" transform="translate(-37 -20)" opacity=".23"/>
+    <use xlink:href="#seam" transform="translate(-40 -24)" opacity=".14"/>
+  </g>
+  <path d="M-320 632C290 582 572 1174 1660 510V1120H-320Z" fill="url(#bottom)"/>
+  <g stroke="url(#hem)" fill="none">
+    <use xlink:href="#fold" filter="url(#glow)" stroke-width="76" opacity=".88"/>
+    <use xlink:href="#fold" filter="url(#soft)" stroke-width="15" opacity=".71"/>
+    <use xlink:href="#fold" stroke-width="2"/>
+    <use xlink:href="#fold" transform="translate(0 14)" opacity=".55"/>
+    <use xlink:href="#fold" transform="translate(0 21)" opacity=".32"/>
+    <use xlink:href="#fold" transform="translate(0 57)" opacity=".26"/>
+  </g>
+  <path d="M-100 745C484 777 700 1205 1680 458V1130H-100Z" fill="url(#bottom)" opacity=".98"/>
+  <path d="M675 1080C1327 779 1378 595 1730 468V1140H675Z" fill="url(#gloss)"/>
+  <g fill="none" stroke="url(#edge)">
+    <use xlink:href="#sweep" stroke-width="127" filter="url(#glow)" opacity=".68"/>
+    <use xlink:href="#sweep" stroke-width="16" filter="url(#soft)"/>
+    <use xlink:href="#sweep" stroke-width="2"/>
+    <use xlink:href="#sweep" transform="translate(0 15)" opacity=".46"/>
+    <use xlink:href="#sweep" transform="translate(0 20)" opacity=".23"/>
+  </g>
+</svg>
