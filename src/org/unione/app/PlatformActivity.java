@@ -106,6 +106,18 @@ public class PlatformActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, !usst);
         web.setWebViewClient(new WebViewClient() {
+            @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){
+                if(view==web){
+                    web=null;syncing=false;awaitingSchoolAuth=false;++generation;++pageTimeout;
+                    handler.removeCallbacksAndMessages(null);
+                    for(var future:nativeCalls)future.cancel(true);nativeCalls.clear();
+                    WebRendererRecovery.dispose(view);
+                    setResult(RESULT_CANCELED);
+                    Toast.makeText(PlatformActivity.this,"同步暂时中断，请稍后重试",Toast.LENGTH_LONG).show();
+                    finish();
+                }else WebRendererRecovery.dispose(view);
+                return true;
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 Uri destination = request.getUrl();
@@ -192,7 +204,7 @@ public class PlatformActivity extends Activity {
         if (getIntent().getBooleanExtra("clear", false)) {
             CookieManager.getInstance().removeAllCookies(ignored -> {
                 WebStorage.getInstance().deleteAllData();
-                web.clearCache(true);
+                if(web!=null)web.clearCache(true);
                 CookieManager.getInstance().flush();
                 setResult(RESULT_OK);
                 finish();
@@ -665,7 +677,7 @@ public class PlatformActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (!syncing && !authenticatedPage && web.canGoBack()) web.goBack();
+        if (web!=null && !syncing && !authenticatedPage && web.canGoBack()) web.goBack();
         else closePage();
     }
 
@@ -673,8 +685,7 @@ public class PlatformActivity extends Activity {
         syncing = false;
         for(var future:nativeCalls)future.cancel(true);nativeCalls.clear();
         handler.removeCallbacksAndMessages(null);
-        web.stopLoading();
-        web.destroy();
+        if(web!=null){web.stopLoading();web.destroy();web=null;}
         super.onDestroy();
     }
 }
