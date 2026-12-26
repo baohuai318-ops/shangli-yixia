@@ -61,6 +61,8 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        Object retained=getLastNonConfigurationInstance();
+        if(retained instanceof Integer previous)greetingQuote=new ForegroundQuoteSession(previous);
         PAPER=getColor(R.color.paper); INK=getColor(R.color.ink); MUTED=getColor(R.color.muted); ACCENT=getColor(R.color.accent); RULE=getColor(R.color.rule);
         palette=new int[]{getColor(R.color.course_blue),getColor(R.color.course_green),getColor(R.color.course_violet),getColor(R.color.course_gold),getColor(R.color.course_aqua),getColor(R.color.course_peach),getColor(R.color.course_rose),getColor(R.color.course_lime),getColor(R.color.course_periwinkle),getColor(R.color.course_cyan)};
         selected = saved == null ? 0 : saved.getInt("page");
@@ -133,7 +135,7 @@ public class MainActivity extends Activity {
     private void show() {
         if(data==null)return;
         if(CampusOwnerGate.blocked(this)){showOwnerGate();return;}
-        stopNavMotion();
+        stopNavMotion();greetingQuoteView=null;
         android.widget.FrameLayout root=new android.widget.FrameLayout(this); root.setClipChildren(false);root.setClipToPadding(selected==4&&sub==2);
         root.setBackgroundColor(PAPER);
         ScrollView scroll = new ScrollView(this);
@@ -293,6 +295,46 @@ public class MainActivity extends Activity {
             handler.postDelayed(this,60010-System.currentTimeMillis()%60000);
         }
     };
+    private ForegroundQuoteSession greetingQuote=new ForegroundQuoteSession();
+    private TextView greetingQuoteView;
+    private String currentGreetingQuote(){
+        return HomeGreeting.quote(Math.max(0,greetingQuote.index()));
+    }
+    @Override protected void onStart(){
+        super.onStart();
+        if(greetingQuote.needsQuote()){
+            android.content.SharedPreferences prefs=getSharedPreferences("home-greeting",MODE_PRIVATE);
+            int next=HomeGreeting.nextQuoteIndex(prefs.getInt("last-quote",-1),
+                    java.util.concurrent.ThreadLocalRandom.current().nextInt(HomeGreeting.quoteCount()));
+            greetingQuote.use(next);
+            prefs.edit().putInt("last-quote",next).apply();
+            if(greetingQuoteView!=null)greetingQuoteView.setText(currentGreetingQuote());
+        }
+    }
+    // An internal, full-screen Activity can stop MainActivity, even if the user has
+    // not left the app; many such screens deliberately live in separate processes.
+    private boolean internalScreenCoversHome(){
+        try{
+            android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
+            if(manager!=null)for(android.app.ActivityManager.AppTask task:manager.getAppTasks()){
+                android.app.ActivityManager.RecentTaskInfo info=task.getTaskInfo();
+                if(info==null)continue;
+                int taskId=android.os.Build.VERSION.SDK_INT>=29?info.taskId:info.id;
+                if(taskId!=getTaskId())continue;
+                android.content.ComponentName top=info.topActivity;
+                return top!=null&&getPackageName().equals(top.getPackageName())
+                        &&!getComponentName().equals(top);
+            }
+        }catch(RuntimeException ignored){}
+        return false;
+    }
+    @Override protected void onStop(){
+        greetingQuote.onStop(isChangingConfigurations(),internalScreenCoversHome());
+        super.onStop();
+    }
+    @Override public Object onRetainNonConfigurationInstance(){
+        return Integer.valueOf(greetingQuote.index());
+    }
     @Override protected void onResume() {
         super.onResume(); UpdateInstaller.onResume(this); resumed=true;if(CampusOwnerGate.blocked(this)){CampusOwnerGate.suspend(this);stopPrivateServices();if(data!=null)showOwnerGate();return;}handler.post(attendanceTick);Telemetry.start(this);if(data==null)return;Operations.foreground(this);tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
         scheduleRefresh();
@@ -451,11 +493,12 @@ public class MainActivity extends Activity {
 
     private void spaceIf(LinearLayout group,int height){group.addView(new View(this),new LinearLayout.LayoutParams(1,dp(height)));}
     private void home() {
+        greetingQuoteView=null;
         heading(showPastDue ? "已截止或时间未知" : HomeGreeting.greet(LocalTime.now(AcademicTerm.SHANGHAI),displayName()));
         AcademicTerm term=AcademicTerm.now();
         if(!showPastDue){
             String date=java.time.LocalDate.now(AcademicTerm.SHANGHAI).format(DateTimeFormatter.ofPattern("M月d日 EEEE",Locale.SIMPLIFIED_CHINESE));
-            body.addView(label(HomeGreeting.quote(today()),15,ACCENT,false));space(4);body.addView(label(date,14,MUTED,false));space(8);statusChips(term);space(16);
+            greetingQuoteView=label(currentGreetingQuote(),15,ACCENT,false);body.addView(greetingQuoteView);space(4);body.addView(label(date,14,MUTED,false));space(8);statusChips(term);space(16);
         }
         Instant now = Instant.now();
         List<Map.Entry<Source, Item>> rows = new ArrayList<>();

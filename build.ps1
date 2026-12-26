@@ -66,6 +66,8 @@ Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.PolicyTest')
 
 Run $java @('--release','17','-encoding','UTF-8','-cp',$tests,'-d',$tests,"$PSScriptRoot/src/org/unione/app/ForecastPolicy.java","$PSScriptRoot/src/org/unione/app/HomeGreeting.java","$PSScriptRoot/test/org/unione/app/LatestRequirementsTest.java")
 Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.LatestRequirementsTest')
+Run $java @('--release','17','-encoding','UTF-8','-cp',$tests,'-d',$tests,"$PSScriptRoot/src/org/unione/app/ForegroundQuoteSession.java","$PSScriptRoot/test/org/unione/app/HomeGreetingSessionTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.HomeGreetingSessionTest')
 Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/UpdatePolicy.java","$PSScriptRoot/test/org/unione/app/UpdatePolicyTest.java")
 Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.UpdatePolicyTest')
 Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/WordPreview.java","$PSScriptRoot/test/org/unione/app/WordPreviewTest.java")
