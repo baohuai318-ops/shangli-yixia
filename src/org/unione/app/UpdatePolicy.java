@@ -28,6 +28,22 @@ final class UpdatePolicy {
         if(updateFile(code,hash)==null||display==null||nonce==null||!nonce.matches("[0-9a-f]{32}"))return null;
         return "/package/"+code+"/"+hash.toLowerCase(Locale.ROOT)+"/"+nonce+"/"+display;
     }
+    /** Only APKs created by this updater, never other app cache files. */
+    static boolean disposableUpdateFile(String filename,String keepFilename,boolean keepPart){
+        if(filename==null||filename.equals(keepFilename))return false;
+        if("unione-update-part.apk".equals(filename))return !keepPart;
+        return "verified-unione-update.apk".equals(filename)
+                ||filename.matches("verified-update-[1-9][0-9]{0,18}-[0-9a-f]{64}\\.apk");
+    }
+    static void pruneCacheDirectory(java.io.File directory,String keep,boolean downloading){
+        if(directory==null)return;
+        java.io.File[] files=directory.listFiles();
+        if(files==null)return;
+        for(java.io.File f:files){
+            if(disposableUpdateFile(f.getName(),keep,downloading)&&f.isFile()
+                    &&!java.nio.file.Files.isSymbolicLink(f.toPath()))f.delete();
+        }
+    }
     static boolean installed(long actual,long target){return target>0&&actual>=target;}
     static String hex(byte[] b){StringBuilder s=new StringBuilder();for(byte v:b)s.append(String.format(Locale.ROOT,"%02x",v&255));return s.toString();}
 }

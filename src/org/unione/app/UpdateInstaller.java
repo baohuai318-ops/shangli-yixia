@@ -29,6 +29,25 @@ final class UpdateInstaller {
     private static boolean actualInstalled(Context c){return UpdatePolicy.installed(version(c),state(c).getLong("code",0));}
     private static File verified(Context c,long code,String hash){String filename=UpdatePolicy.updateFile(code,hash);return filename==null?null:new File(c.getCacheDir(),filename);}
     private static File verified(Context c){SharedPreferences p=state(c);return verified(c,p.getLong("code",0),p.getString("hash",""));}
+    /**
+     * Restricted to our cache directory and exact updater filenames. Never follows
+     * links or descends into directories; leaves account and learning caches alone.
+     */
+    private static void pruneCache(Context c,String keep,boolean keepPart){
+        UpdatePolicy.pruneCacheDirectory(c.getCacheDir(),keep,keepPart);
+    }
+    private static void pruneAfterResume(Context source){
+        Context c=source.getApplicationContext();
+        IO.execute(()->{
+            synchronized(UpdateInstaller.class){
+                if(busy)return;
+                SharedPreferences p=state(c);
+                String current=p.getString("phase","");
+                File keep=current.isEmpty()||UpdatePolicy.installed(version(c),p.getLong("code",0))?null:verified(c);
+                pruneCache(c,keep==null?null:keep.getName(),false);
+            }
+        });
+    }
     private static Uri installUri(Context c){
         SharedPreferences p=state(c);String path=UpdatePolicy.installPath(p.getLong("code",0),p.getString("hash",""),p.getString("name",""),p.getString("nonce",""));
         return path==null?null:Uri.parse("content://"+c.getPackageName()+".updates"+path);
@@ -61,6 +80,7 @@ final class UpdateInstaller {
         IO.execute(()->{
             File candidate=new File(a.getCacheDir(),"unione-update-part.apk"),verified=verified(a,next,hash);
             try{
+                pruneCache(a,verified==null?null:verified.getName(),false);
                 boolean reused=false;
                 if(matches(a,next,hash))try{validateApk(a,verified,next,name,hash);reused=true;}catch(Exception unavailable){reused=false;}
                 if(!reused){
@@ -77,7 +97,7 @@ final class UpdateInstaller {
                 }
                 if(!state(a).edit().putLong("code",next).putString("name",name).putString("hash",hash).putString("phase",READY).putLong("changed",System.currentTimeMillis()).commit())throw new IOException("state");
                 a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed())confirm(a,name);});
-            }catch(Exception e){candidate.delete();clear(a);a.runOnUiThread(()->Operations.message(a,"下载或签名校验失败，未安装新版"));}
+            }catch(Exception e){candidate.delete();clear(a);pruneCache(a,null,false);a.runOnUiThread(()->Operations.message(a,"下载或签名校验失败，未安装新版"));}
             finally{synchronized(UpdateInstaller.class){busy=false;}}
         });
     }
@@ -136,7 +156,7 @@ final class UpdateInstaller {
             final boolean valid=ok;
             a.runOnUiThread(()->{
                 if(!matches(a,code,hash)||!VALIDATING.equals(state(a).getString("phase","")))return;
-                if(!valid){clear(a);Operations.message(a,"已验证文件已失效，请重新检查更新");return;}
+                if(!valid){clear(a);pruneAfterResume(a);Operations.message(a,"已验证文件已失效，请重新检查更新");return;}
                 if(a.isFinishing()||a.isDestroyed()){phase(a,READY);return;}
                 if(!a.getPackageManager().canRequestPackageInstalls()){phase(a,READY);Operations.message(a,"尚未获得安装授权");return;}
                 // Each install attempt gets a distinct URI even for the same target version,
@@ -167,6 +187,7 @@ final class UpdateInstaller {
         return true;
     }
     static void onResume(Activity a){
+        pruneAfterResume(a);
         SharedPreferences p=state(a);String current=p.getString("phase","");if(current.isEmpty())return;
         if(actualInstalled(a)){finishInstalled(a);return;}
         if(WAIT_PERMISSION.equals(current)&&a.getPackageManager().canRequestPackageInstalls()){validateAndLaunch(a);return;}
@@ -183,6 +204,7 @@ final class UpdateInstaller {
     }
     private static void finishInstalled(Activity a){
         String name=state(a).getString("name","");File done=verified(a);clear(a);if(done!=null)done.delete();new File(a.getCacheDir(),FILE).delete();
+        pruneAfterResume(a);
         if(!name.isBlank())Operations.message(a,"已更新至 "+name);
     }
 }
