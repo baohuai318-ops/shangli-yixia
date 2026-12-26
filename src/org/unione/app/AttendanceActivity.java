@@ -52,16 +52,19 @@ public final class AttendanceActivity extends Activity {
     private String writeScope;
     private AttendanceApi.Event locating,scanning;
     private long scanningUser;
+    private String scanningSession;
+    private AttendanceApi.Snapshot locatingSnapshot;
+    private String locatingSession;
     private android.location.LocationListener listener;
     private final Runnable gpsTimeout=()->{stopGps();status.setText("暂时无法定位，请移到信号较好的位置重试。");};
     private void stopGps(){
         handler.removeCallbacks(gpsTimeout);
         if(listener!=null)getSystemService(android.location.LocationManager.class).removeUpdates(listener);
-        listener=null;locating=null;
+        listener=null;locating=null;locatingSnapshot=null;locatingSession=null;
     }
-    private void locate(AttendanceApi.Event event){
-        if(busy||listener!=null)return;
-        locating=event;
+    private void locate(AttendanceApi.Event event,AttendanceApi.Snapshot expected,String captured){
+        if(busy||listener!=null||snapshot!=expected||expected==null||!unchanged(captured))return;
+        locating=event;locatingSnapshot=expected;locatingSession=captured;
         if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=0){
             requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION,
                     android.Manifest.permission.ACCESS_FINE_LOCATION},804);return;
@@ -74,7 +77,7 @@ public final class AttendanceActivity extends Activity {
         listener=new android.location.LocationListener(){
             public void onLocationChanged(android.location.Location point){
                 if(listener!=this||point.isFromMockProvider()||!point.hasAccuracy()||point.getAccuracy()>100)return;
-                stopGps();submit(event,null,point);
+                stopGps();if(snapshot==expected&&unchanged(captured))submit(event,null,point);else refreshNow();
             }
             public void onProviderDisabled(String provider){if(listener==this)gpsTimeout.run();}
             public void onProviderEnabled(String provider){}
@@ -88,13 +91,14 @@ public final class AttendanceActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(code,permissions,grants);
         if(code!=804)return;
-        var event=locating;locating=null;
+        var event=locating;var expected=locatingSnapshot;String captured=locatingSession;locating=null;locatingSnapshot=null;locatingSession=null;
         if(event!=null&&checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==0)
-            handler.post(()->{if(visible)locate(event);});
+            handler.post(()->{if(visible)locate(event,expected,captured);});
         else status.setText("雷达签到需要本次精确位置。");
     }
     private void submit(AttendanceApi.Event event,String input,android.location.Location point){
         var login=mobile;String captured=session;
+        if(login==null){var current=snapshot;if(current!=null)submitCas(event,current,input,point);return;}
         if(busy||!visible||login==null||!login.allows(writeScope)||!unchanged(captured)){
             status.setText("请刷新签到活动后再试。");return;
         }
@@ -116,18 +120,40 @@ public final class AttendanceActivity extends Activity {
             });
         });
     }
+    private void submitCas(AttendanceApi.Event event,AttendanceApi.Snapshot result,String input,android.location.Location point){
+        String captured=session;
+        if(busy||!visible||mobile!=null||snapshot!=result||!unchanged(captured)||captured==null||captured.isBlank()||result.userId()<=0)return;
+        String installation=event.type()==AttendanceApi.Type.SELF?null:CasInstallationIdentity.get(getApplicationContext());
+        if(event.type()!=AttendanceApi.Type.SELF&&installation==null){status.setText("本机安装标识不可用，请核对设备信息。");return;}
+        stopWatch();stopGps();int token=++generation;startBusy("正在核对并提交本人签到…");
+        var reader=authenticated(captured);var profile=browserIdentity(captured);long uid=result.userId();
+        io.execute(()->{
+            AttendanceSubmissionResult.Transport receipt;
+            try{receipt=ClassroomAnswer.sendCas(captured,uid,event,reader,profile,installation,input,point,
+                ()->visible&&generation==token&&mobile==null&&unchanged(captured));
+            }catch(Exception refused){receipt=AttendanceSubmissionResult.Transport.NOT_SENT;}
+            final var submission=receipt;
+            runOnUiThread(()->{
+                if(!alive(token))return;
+                stopBusy();if(!visible||mobile!=null||!unchanged(captured)){refreshNow();return;}
+                verify(event,uid,true,submission);
+            });
+        });
+    }
     private void addAction(LinearLayout row,AttendanceApi.Event event,AttendanceApi.Snapshot result){
         if(mobile!=null&&mobile.hasScope(writeScope)&&!mobile.allows(writeScope)){
             row.addView(text("本机设备绑定未通过核对，请在平台客户端检查设备。",14,R.color.muted,false));
             gap(row,8);return;
         }
-        boolean nativeReady=mobile!=null&&mobile.uid==result.userId()&&mobile.allows(writeScope)
-                &&event.state()==AttendanceApi.State.NOT_CONFIRMED;
+        boolean casReady=mobile==null&&session!=null&&!session.isBlank()&&result.userId()>0&&unchanged(session)
+                &&(event.type()==AttendanceApi.Type.SELF||CasInstallationIdentity.available(getApplicationContext()));
+        boolean mobileReady=mobile!=null&&mobile.uid==result.userId()&&mobile.allows(writeScope);
+        boolean nativeReady=(casReady||mobileReady)&&event.state()==AttendanceApi.State.NOT_CONFIRMED&&!event.expired();
         if(event.type()==AttendanceApi.Type.QR&&event.courseId()>0&&nativeReady){
             addButton(row,button("扫码签到",true,()->{
                 var login=mobile;
-                if(busy||snapshot!=result||!unchanged(session)||login==null||!login.allows(writeScope)||login.uid!=result.userId()){refreshNow();return;}
-                scanning=event;scanningUser=result.userId();
+                if(busy||snapshot!=result||!unchanged(session)||result.userId()<=0||(login!=null&&(!login.allows(writeScope)||login.uid!=result.userId()))||(login==null&&CasInstallationIdentity.get(getApplicationContext())==null)){refreshNow();return;}
+                scanning=event;scanningUser=result.userId();scanningSession=session;
                 ClassroomScanActivity.issueCapture(event.id(),event.courseId(),scanningUser);
                 Intent intent=new Intent(this,ClassroomScanActivity.class)
                         .putExtra("event",event.id()).putExtra("course",event.courseId()).putExtra("uid",scanningUser);
@@ -145,11 +171,11 @@ public final class AttendanceActivity extends Activity {
                 addButton(row,button("口令签到",true,()->{
                     String code=field.getText().toString();
                     if(!code.matches("[0-9]{4}")){field.setError("请输入四位数字");return;}
-                    field.setText("");submit(event,code,null);
+                    field.setText("");if(snapshot==result&&unchanged(session))submit(event,code,null);else refreshNow();
                 }));
             }
-            case RADAR -> addButton(row,button("使用当前位置签到",true,()->locate(event)));
-            case SELF -> addButton(row,button("确认本人签到",true,()->submit(event,null,null)));
+            case RADAR -> addButton(row,button("使用当前位置签到",true,()->locate(event,result,session)));
+            case SELF -> addButton(row,button("确认本人签到",true,()->{if(snapshot==result&&unchanged(session))submit(event,null,null);else refreshNow();}));
             default -> row.addView(text("请在平台客户端核对签到方式。",14,R.color.muted,false));
         }
         gap(row,8);
@@ -159,15 +185,17 @@ public final class AttendanceActivity extends Activity {
         if(request!=803)return;
         var event=scanning;scanning=null;
         String link=event==null?null:ClassroomScanActivity.takeScan(event.id(),event.courseId(),scanningUser);
-        scanningUser=0; ClassroomScanActivity.clearScan();
+        long capturedUser=scanningUser;String capturedSession=scanningSession;scanningUser=0;scanningSession=null; ClassroomScanActivity.clearScan();
         if(event!=null&&result==RESULT_OK&&link!=null){
-            resumedScanEvent=event; resumedScanLink=link; resumedScanAt=SystemClock.elapsedRealtime(); returningScan=true;
+            resumedScanEvent=event; resumedScanLink=link; resumedScanAt=SystemClock.elapsedRealtime();resumedScanUser=capturedUser;resumedScanSession=capturedSession; returningScan=true;
             handler.post(this::deliverScan);
         }
     }
     private AttendanceApi.Event resumedScanEvent;
     private String resumedScanLink;
     private long resumedScanAt;
+    private long resumedScanUser;
+    private String resumedScanSession;
     private boolean returningScan;
     private void deliverScan(){
         if(!visible||!returningScan)return;
@@ -175,7 +203,8 @@ public final class AttendanceActivity extends Activity {
         var event=resumedScanEvent;String link=resumedScanLink;
         resumedScanEvent=null;resumedScanLink=null;
         long elapsed=SystemClock.elapsedRealtime()-resumedScanAt;resumedScanAt=0;
-        if(event!=null&&link!=null&&elapsed>=0&&elapsed<=15000)submit(event,link,null);
+        long uid=resumedScanUser;String captured=resumedScanSession;resumedScanUser=0;resumedScanSession=null;
+        if(event!=null&&link!=null&&elapsed>=0&&elapsed<=15000&&snapshot!=null&&snapshot.userId()==uid&&unchanged(captured))submit(event,link,null);
         else refreshNow();
     }
     private void configureAccount(LinearLayout body) {
@@ -343,7 +372,7 @@ public final class AttendanceActivity extends Activity {
         gap(body,12);
 
         gap(body,8);
-        body.addView(text("在学校移动端授权有效时，可在应用内完成本人扫码、数字口令、真实定位和普通签到。未授权时仅可查看本人签到活动。",12,R.color.muted,false));
+        body.addView(text("仅对本人已验证会话及进行中的活动提交签到。扫码、口令、定位和自主签到须由本人按课堂要求完成，结果以学校记录为准。",12,R.color.muted,false));
         scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         Chrome.install(this,root);
     }

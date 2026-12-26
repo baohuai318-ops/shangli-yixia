@@ -88,6 +88,27 @@ final class AttendanceNativePolicy {
         return new Readiness(blocker,event,uid);
     }
 
+    /**
+     * CAS is a school-authenticated user session, not a fabricated OAuth grant.
+     * Local readiness validates the present user's event and real installation identity.
+     * The submission server still decides whether the session and device are permitted.
+     */
+    static Readiness casReadiness(AttendanceApi.Event event,long expectedUser,long observedUser,
+                                  long observedAt,long now,boolean sameSession,boolean installationPresent){
+        Block blocker;
+        if(event==null||event.id()<=0||event.courseId()<=0||event.expired()||event.state()==AttendanceApi.State.CONFIRMED)
+            blocker=Block.INACTIVE;
+        else if(event.type()==null||event.type()==AttendanceApi.Type.OTHER)blocker=Block.UNSUPPORTED;
+        else if(expectedUser<=0||observedUser<=0||event.state()!=AttendanceApi.State.NOT_CONFIRMED)blocker=Block.UNKNOWN_IDENTITY;
+        else if(!sameSession||observedUser!=expectedUser)blocker=Block.CHANGED_SESSION;
+        else if(observedAt<0||now<observedAt||now-observedAt>MAX_EVENT_AGE_MS)blocker=Block.STALE_EVENT;
+        else if(event.type()!=AttendanceApi.Type.SELF&&!installationPresent)blocker=Block.MISSING_DEVICE_BINDING;
+        else blocker=Block.READY;
+        var ready=new Readiness(blocker,event,expectedUser);
+        ready.transport=ready.mayOpenInput();
+        return ready;
+    }
+
     static Input digit(Readiness gate,Source source,String entered){
         if(gate==null||!gate.mayOpenInput()||gate.type!=AttendanceApi.Type.NUMBER)return Input.BLOCKED;
         if(source!=Source.USER_TYPED)return Input.WRONG_SOURCE;

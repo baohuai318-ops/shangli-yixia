@@ -26,7 +26,13 @@ final class ClassroomAnswer {
                 new AuthorizationEvidence(login.allows(scope),fresh.userId()==login.uid,login.boundDevice!=null,
                         login.uid,event.id(),event.type(),login.expiry()));
         if(!gate.bind(login))throw new SecurityException();
-        JSONObject data=new JSONObject().put("deviceId",login.boundDevice);
+        return answer(event,gate,login.boundDevice,login.cookie,input,fix,()->current.getAsBoolean()&&login.allows(scope));
+    }
+
+    private static AttendanceSubmissionResult.Transport answer(AttendanceApi.Event event,Readiness gate,String device,String cookie,
+            String input,Location fix,BooleanSupplier current)throws Exception {
+        JSONObject data=new JSONObject();
+        if(event.type()!=AttendanceApi.Type.SELF){if(device==null||device.isBlank())throw new SecurityException();data.put("deviceId",device);}
         String action;
         switch(event.type()){
             case NUMBER -> {
@@ -51,20 +57,57 @@ final class ClassroomAnswer {
             }
             default -> throw new SecurityException();
         }
-        HttpsURLConnection c=(HttpsURLConnection)new URL(AttendanceApi.ORIGIN+"/api/rollcall/"+event.id()+"/"+action).openConnection();
+        return transmit(event.id(),action,data,cookie,current);
+    }
+
+    /** Self-registration uses the authenticated personal browser session and no device data.
+     * The school decides whether the session is allowed to answer; no retries or generated codes.
+     * Request shape independently adapted from LiTang GPL-3.0 rollcall_api.dart (9077b61).
+     */
+    static AttendanceSubmissionResult.Transport sendCasSelf(String cookie,long user,AttendanceApi.Event expected,
+            AttendanceApi.Reader reader,AttendanceApi.WebIdentity profile,BooleanSupplier current)throws Exception {
+        if(cookie==null||cookie.isBlank()||user<=0||expected==null||expected.type()!=AttendanceApi.Type.SELF||!current.getAsBoolean())throw new SecurityException();
+        long before=SystemClock.elapsedRealtime();
+        var fresh=AttendanceApi.refreshWeb(reader,profile);
+        AttendanceApi.Event selected=null;
+        for(var event:fresh.events())if(event.id()==expected.id()&&event.courseId()==expected.courseId()&&event.type()==AttendanceApi.Type.SELF)selected=event;
+        if(!CasSelfAttendancePolicy.maySubmit(selected,user,fresh.userId(),before,SystemClock.elapsedRealtime(),current.getAsBoolean()))throw new SecurityException();
+        return transmit(selected.id(),"answer_self_registration_rollcall",new JSONObject(),cookie,current);
+    }
+
+    /** Direct CAS transport for a selected active event. No third-party client ID, no device rotation. */
+    static AttendanceSubmissionResult.Transport sendCas(String cookie,long user,AttendanceApi.Event expected,
+            AttendanceApi.Reader reader,AttendanceApi.WebIdentity profile,String installation,
+            String input,Location fix,BooleanSupplier current)throws Exception {
+        if(expected==null||cookie==null||cookie.isBlank()||user<=0||!current.getAsBoolean())throw new SecurityException();
+        if(expected.type()==AttendanceApi.Type.SELF)return sendCasSelf(cookie,user,expected,reader,profile,current);
+        if(!CasInstallationIdentity.valid(installation))throw new SecurityException();
+        long before=SystemClock.elapsedRealtime();
+        var fresh=AttendanceApi.refreshWeb(reader,profile);
+        AttendanceApi.Event selected=null;
+        for(var event:fresh.events())if(event.id()==expected.id()&&event.courseId()==expected.courseId()&&event.type()==expected.type())selected=event;
+        var gate=casReadiness(selected,user,fresh.userId(),before,SystemClock.elapsedRealtime(),current.getAsBoolean(),true);
+        if(!gate.hasWriteTransport())throw new SecurityException();
+        return answer(selected,gate,installation,cookie,input,fix,current);
+    }
+
+    private static AttendanceSubmissionResult.Transport transmit(long eventId,String action,JSONObject data,String cookie,BooleanSupplier current)throws Exception {
+        if(eventId<=0||cookie==null||cookie.isBlank()||!current.getAsBoolean())throw new SecurityException();
+        HttpsURLConnection c=(HttpsURLConnection)new URL(AttendanceApi.ORIGIN+"/api/rollcall/"+eventId+"/"+action).openConnection();
         boolean attempted=false;
         try{
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);
             c.setConnectTimeout(5000);c.setReadTimeout(6000);
             c.setRequestMethod("PUT");c.setDoOutput(true);
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
-            c.setRequestProperty("x-session-id",AttendanceApi.sessionHeader(login.cookie));
+            c.setRequestProperty("Cookie",cookie);
+            String officialSession=AttendanceApi.sessionHeader(cookie);if(!officialSession.isEmpty())c.setRequestProperty("x-session-id",officialSession);
             byte[] body=data.toString().getBytes(StandardCharsets.UTF_8);
             c.setFixedLengthStreamingMode(body.length);
-            if(!current.getAsBoolean()||!login.allows(scope))throw new SecurityException();
+            if(!current.getAsBoolean())throw new SecurityException();
             attempted=true;
             try(OutputStream out=c.getOutputStream()){
-                if(!current.getAsBoolean()||!login.allows(scope))throw new SecurityException();
+                if(!current.getAsBoolean())throw new SecurityException();
                 out.write(body);
             }
             int status=c.getResponseCode();
