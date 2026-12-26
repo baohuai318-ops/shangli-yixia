@@ -52,6 +52,18 @@ public final class RegistrarDirectTest {
             actualShape.append("fxfyqjd_id=''<p class='title1' id='pROOT' yxxf='25' yqzdxf='50' sftg='0'>\" + \"测试专业&nbsp;");
             for(int i=1;i<=25;i++)actualShape.append("fxfyqjd_id='ROOT'<p class='title1' id='pC").append(i).append("' yxxf='1' yqzdxf='2' sftg='0'>\" + \"模块").append(i).append("&nbsp;");actualShape.append(blank).append(blank);
         }RegistrarPlanDirect.Tree liveLike=RegistrarPlanDirect.tree(actualShape.toString());check(liveLike.modules().length()==25&&liveLike.leaves().size()==25);
+        check(RegistrarDirect.sameCookies("JSESSIONID=abc; route=x", "route=x; JSESSIONID=abc"));
+        check(!RegistrarDirect.sameCookies("JSESSIONID=abc; route=x", "route=y; JSESSIONID=abc"));
+        check(!RegistrarDirect.sameCookies("JSESSIONID=a; JSESSIONID=b", "JSESSIONID=b; JSESSIONID=a"));
+        check(!RegistrarDirect.sameCookies("JSESSIONID=abc", "JSESSIONID=abc; other=1"));
+        check(RegistrarDirect.parse("grades",t,page(j(grade.toString()).put("xqmmc","第一学期"))).getJSONArray("rows").getJSONObject(0).getString("term").equals(t.key()));
+        check(RegistrarDirect.parse("grades",t,page(j(grade.toString()).put("xnmmc","2026").put("xqmmc","3"))).getJSONArray("rows").getJSONObject(0).getString("term").equals(t.key()));
+        JSONObject partialPage=new JSONObject().put("items",new JSONArray(java.util.List.of(grade)));
+        JSONObject realRows=RegistrarDirect.parse("grades",t,partialPage.toString());
+        check(realRows.getJSONArray("rows").length()==1&&!realRows.getBoolean("complete"));
+        JSONObject emptyPage=RegistrarDirect.parse("exams",t,page());
+        check(emptyPage.getBoolean("empty")&&emptyPage.getBoolean("complete"));
+        rejects(()->RegistrarDirect.parse("grades",t,partialPage.put("success",false).toString()));
         System.out.println("RegistrarDirect: "+count+" checks passed");
     }
 }

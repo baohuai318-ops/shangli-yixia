@@ -48,7 +48,23 @@ final class RegistrarDirect {
     private static String encode(String value){try{return URLEncoder.encode(value,"UTF-8");}catch(java.io.UnsupportedEncodingException impossible){throw new IllegalStateException(impossible);}}
     private static String form(Map<String,String> f){StringJoiner j=new StringJoiner("&");for(var e:f.entrySet())j.add(encode(e.getKey())+"="+encode(e.getValue()));return j.toString();}
     private static boolean header(String value){return value!=null&&!value.isBlank()&&value.length()<=32768&&value.indexOf('\r')<0&&value.indexOf('\n')<0;}
-    static boolean sessionSame(Function<String,String> cookies,String baseline){try{return header(baseline)&&Objects.equals(baseline,cookies.apply(MENU));}catch(RuntimeException unavailable){return false;}}
+    /** Cookie ordering may vary by WebView version; every unique name/value must still match. */
+    static boolean sameCookies(String left,String right){
+        if(!header(left)||!header(right))return false;
+        if(left.equals(right))return true;
+        Map<String,String> a=cookiePairs(left),b=cookiePairs(right);
+        return a!=null&&b!=null&&a.equals(b);
+    }
+    private static Map<String,String> cookiePairs(String raw){
+        Map<String,String> pairs=new HashMap<>();
+        for(String part:raw.split(";",-1)){
+            int eq=part.indexOf('=');if(eq<=0)return null;
+            String key=part.substring(0,eq).trim(),value=part.substring(eq+1).trim();
+            if(key.isEmpty()||pairs.putIfAbsent(key,value)!=null)return null;
+        }
+        return pairs;
+    }
+    static boolean sessionSame(Function<String,String> cookies,String baseline){try{return sameCookies(baseline,cookies.apply(MENU));}catch(RuntimeException unavailable){return false;}}
     static JSONObject read(String kind,AcademicTerm term,Function<String,String> cookies,String baseline,String ua)throws Exception{
         String raw=fetch(query(kind,term),cookies,baseline,ua);
         return parse(kind,term,raw);
@@ -70,7 +86,7 @@ final class RegistrarDirect {
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] b=new byte[8192];int n;long time=System.nanoTime()+5_000_000_000L;
                 while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted()||System.nanoTime()>time||out.size()+n>MAX)throw new IOException("official query timeout");out.write(b,0,n);}
-                if(!sessionSame(cookies,baseline)||!Objects.equals(scoped,cookies.apply(q.url())))throw new IOException("session changed");
+                if(!sessionSame(cookies,baseline)||!sameCookies(scoped,cookies.apply(q.url())))throw new IOException("session changed");
                 String raw=out.toString(StandardCharsets.UTF_8.name());if(!raw.trim().startsWith("{")||raw.indexOf('\ufffd')>=0)throw new IOException("invalid response");return raw;
             }
         }finally{c.disconnect();}
@@ -80,7 +96,10 @@ final class RegistrarDirect {
     private static String need(JSONObject o,String... keys)throws IOException{String v=first(o,keys);if(v.isBlank()||v.contains("<")||v.contains(">"))throw new IOException("missing field");return v;}
     private static int integer(String text)throws IOException{if(!text.matches("[0-9]{1,6}"))throw new IOException("invalid integer");return Integer.parseInt(text);}
     private static String term(JSONObject item,String year,String sem)throws Exception{
-        String y=need(item,year),s=need(item,sem);if(!y.matches("20[0-9]{2}-20[0-9]{2}")||!s.matches("[12]"))throw new IOException("unknown term");
+        String y=need(item,year),s=need(item,sem);
+        if(y.matches("20[0-9]{2}"))y=y+"-"+(Integer.parseInt(y)+1);
+        s=switch(s){case "1","3","第一学期","一"->"1";case "2","12","第二学期","二"->"2";default->"";};
+        if(!y.matches("20[0-9]{2}-20[0-9]{2}")||s.isEmpty())throw new IOException("unknown term");
         String key=y+"-"+s;if(AcademicTerm.identify(key)==null)throw new IOException("unknown term");return key;
     }
     private static String examTerm(JSONObject v,AcademicTerm requested,String time)throws Exception {
@@ -113,21 +132,24 @@ final class RegistrarDirect {
             default->"io_other";
         };
     }
-    private static JSONArray all(String raw,int limit)throws Exception{
-        if(raw==null||raw.length()>MAX)throw new IOException("bad response");JSONObject root=new JSONObject(raw);JSONArray rows=root.optJSONArray("items");if(rows==null||rows.length()==0||rows.length()>limit)throw new IOException("missing/nonpositive rows");
+    private record ResultPage(JSONArray rows,boolean complete){}
+    private static ResultPage page(String raw,int limit,boolean allowPartial)throws Exception{
+        if(raw==null||raw.length()>MAX)throw new IOException("bad response");JSONObject root=new JSONObject(raw);JSONArray rows=root.optJSONArray("items");if(rows==null||rows.length()>limit)throw new IOException("missing/nonpositive rows");
         if(root.has("error")&&!root.isNull("error")&&!Boolean.FALSE.equals(root.opt("error"))&&!"".equals(root.opt("error"))||Boolean.FALSE.equals(root.opt("success"))||Boolean.FALSE.equals(root.opt("status")))throw new IOException("query error");
-        // Destructive cache replacement is only safe when complete page metadata proves it.
-        boolean found=false;for(String k:List.of("totalCount","totalResult"))if(root.has(k)&&!root.isNull(k)){if(integer(value(root,k))!=rows.length())throw new IOException("incomplete result");found=true;}
-        if(!found)throw new IOException("unknown completeness");
+        boolean known=false;
+        for(String k:List.of("totalCount","totalResult"))if(root.has(k)&&!root.isNull(k)){if(integer(value(root,k))!=rows.length())throw new IOException("incomplete result");known=true;}
         for(String k:List.of("totalPage","totalPages"))if(root.has(k)&&!root.isNull(k)&&integer(value(root,k))>1)throw new IOException("multiple pages");
-        if(root.has("currentPage")&&!root.isNull("currentPage")&&integer(value(root,"currentPage"))!=1)throw new IOException("wrong page");return rows;
+        if(root.has("currentPage")&&!root.isNull("currentPage")&&integer(value(root,"currentPage"))!=1)throw new IOException("wrong page");
+        if(!known&&(!allowPartial||rows.length()==0))throw new IOException("unknown completeness");
+        return new ResultPage(rows,known);
     }
+    private static JSONArray all(String raw,int limit)throws Exception{ResultPage p=page(raw,limit,false);if(p.rows().length()==0)throw new IOException("missing/nonpositive rows");return p.rows();}
     private static String credits(JSONObject o)throws Exception{String v=need(o,"xf");if(!v.matches("[0-9]{1,2}(?:\\.[0-9]{1,3})?"))throw new IOException("invalid credits");return v;}
     private static JSONObject row(String name,String code,String term)throws JSONException{return new JSONObject().put("name",name).put("code",code).put("term",term);}
     private static void add(Map<String,JSONObject> rows,String key,JSONObject row)throws Exception{JSONObject old=rows.putIfAbsent(key,row);if(old!=null&&!old.toString().equals(row.toString()))throw new IOException("ambiguous identity");}
     private static final Pattern SLOT=Pattern.compile("^(?:星期|周)([一二三四五六日天])第?([0-9]{1,2})(?:[-—~至]([0-9]{1,2}))?节\\{([^{}]{1,100})\\}$");
     private static JSONObject parseExams(AcademicTerm requested,String raw)throws Exception{
-        JSONArray items=all(raw,PAGE);Map<String,JSONObject> rows=new LinkedHashMap<>();Set<String> conflicts=new HashSet<>();boolean partial=false;
+        ResultPage p=page(raw,PAGE,true);JSONArray items=p.rows();Map<String,JSONObject> rows=new LinkedHashMap<>();Set<String> conflicts=new HashSet<>();boolean partial=!p.complete();
         for(int i=0;i<items.length();i++){
             try{
                 JSONObject v=items.getJSONObject(i);if("未放开不可查".equals(first(v,"kssj","kssj_str")))continue;String name=need(v,"kcmc"),code=first(v,"kch","kch_id");
@@ -143,7 +165,7 @@ final class RegistrarDirect {
     }
     static JSONObject parse(String kind,AcademicTerm requested,String raw)throws Exception{
         if("exams".equals(kind))return parseExams(requested,raw);
-        JSONArray items=all(raw,PAGE);Map<String,JSONObject> rows=new LinkedHashMap<>();
+        ResultPage p=page(raw,PAGE,true);JSONArray items=p.rows();Map<String,JSONObject> rows=new LinkedHashMap<>();
         for(int i=0;i<items.length();i++){
             JSONObject v=items.optJSONObject(i);if(v==null)throw new IOException("missing row");
 
@@ -168,7 +190,7 @@ final class RegistrarDirect {
                 }
             }else throw new IOException("unknown kind");
         }
-        if(rows.isEmpty())throw new IOException("empty data");return new JSONObject().put("kind",kind).put("rows",new JSONArray(rows.values())).put("complete",true).put("empty",rows.isEmpty()).put("term",requested.key());
+        if(rows.isEmpty()&&!p.complete())throw new IOException("empty data");return new JSONObject().put("kind",kind).put("rows",new JSONArray(rows.values())).put("complete",p.complete()).put("empty",rows.isEmpty()).put("term",requested.key());
     }
     static Ranking parseRank(String raw)throws Exception{
         JSONArray rows=all(raw,100);Ranking best=null;LocalDateTime latest=null;

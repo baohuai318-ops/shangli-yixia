@@ -86,10 +86,11 @@ public class MainActivity extends Activity {
         splash.addView(center,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER));return splash;
     }
 
-    private void campusLogin(boolean startup) {
+    private void campusLogin(boolean startup){campusLogin(startup,false);}
+    private void campusLogin(boolean startup,boolean planDetails) {
         if("changed".equals(CampusOwnerGate.state(this))){showOwnerGate();return;}
         if(!Operations.enabled("registrar")){Operations.message(this,"教务系统维护中");return;}
-        suspendQuickRefresh();CampusOwnerGate.suspend(this);stopPrivateServices();startActivityForResult(new Intent(this, RegistrarActivity.class).putExtra("rules",Operations.rules()).putExtra("startup", startup), 30);
+        suspendQuickRefresh();CampusOwnerGate.suspend(this);stopPrivateServices();startActivityForResult(new Intent(this, RegistrarActivity.class).putExtra("rules",Operations.rules()).putExtra("startup", startup).putExtra("planDetails",planDetails), 30);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -248,7 +249,7 @@ public class MainActivity extends Activity {
         }
     };
     @Override protected void onResume() {
-        super.onResume(); resumed=true;if(CampusOwnerGate.blocked(this)){CampusOwnerGate.suspend(this);stopPrivateServices();if(data!=null)showOwnerGate();return;}handler.post(attendanceTick);Telemetry.start(this);if(data==null)return;Operations.foreground(this);tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();animated=false;show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
+        super.onResume(); UpdateInstaller.onResume(this); resumed=true;if(CampusOwnerGate.blocked(this)){CampusOwnerGate.suspend(this);stopPrivateServices();if(data!=null)showOwnerGate();return;}handler.post(attendanceTick);Telemetry.start(this);if(data==null)return;Operations.foreground(this);tick.run(); updateAlarms();refreshCardOnOpen();refreshDorm();if(selected==2)refreshSpending();autoQuickRefresh();if(System.currentTimeMillis()-lastForegroundReload>60000){lastForegroundReload=System.currentTimeMillis();Repository.read(this,next->{},()->{if(selected==0)quickHome();else if(selected==3&&sub==2){int y=activeScroll==null?0:activeScroll.getScrollY();animated=false;show();ScrollView page=activeScroll;if(page!=null)page.post(()->page.scrollTo(0,y));}});}
         scheduleRefresh();
     }
 
@@ -405,7 +406,7 @@ public class MainActivity extends Activity {
         AcademicTerm term=AcademicTerm.now();
         if(!showPastDue){
             String date=java.time.LocalDate.now(AcademicTerm.SHANGHAI).format(DateTimeFormatter.ofPattern("M月d日 EEEE",Locale.SIMPLIFIED_CHINESE));
-            body.addView(label(HomeGreeting.quote(today()),15,ACCENT,false));space(4);body.addView(label(date,14,MUTED,false));space(8);statusChips(term);space(16);if(Telemetry.needsNotice(this))usageNotice();
+            body.addView(label(HomeGreeting.quote(today()),15,ACCENT,false));space(4);body.addView(label(date,14,MUTED,false));space(8);statusChips(term);space(16);
         }
         Instant now = Instant.now();
         List<Map.Entry<Source, Item>> rows = new ArrayList<>();
@@ -989,6 +990,7 @@ public class MainActivity extends Activity {
                 note(left>0?"已获缺口 "+num(left)+" 学分":"已修满");
                 body.setOnClickListener(v->{
                     try{
+                        if(list("plan").isEmpty()){campusLogin(false,true);return;}
                         JSONObject detail=new JSONObject();
                         JSONArray plan=new JSONArray();
                         for(JSONObject course:list("plan"))if(titles.contains(course.optString("module").trim()))plan.put(course);
@@ -1005,7 +1007,8 @@ public class MainActivity extends Activity {
         if(count==0)note("未发现有缺口的模块");
         note("在修学分尚未获得；模块上限和正式认定以教务为准。");
         space(12);
-        link("培养计划课程","按模块查看",()->{
+        link("培养计划课程",list("plan").isEmpty()?"加载明细":"按模块查看",()->{
+            if(list("plan").isEmpty()){campusLogin(false,true);return;}
             Map<String,List<String>> courses=new TreeMap<>();
             for(JSONObject row:list("plan")){
                 String group=row.optString("module");
@@ -1191,6 +1194,7 @@ public class MainActivity extends Activity {
         });
         link("隐私政策","查看",()->PrivacyPolicy.show(this));
         if(Telemetry.available(this)){
+            if(Telemetry.needsNotice(this))usageNotice();
             Switch stats=new Switch(this);stats.setText(Telemetry.LABEL);stats.setTextSize(16);stats.setPadding(0,dp(10),0,dp(10));
             stats.setChecked(Telemetry.enabled(this));
             stats.setOnCheckedChangeListener((button,on)->Telemetry.choose(this,on));body.addView(stats);
@@ -1386,6 +1390,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent intent) {
         super.onActivityResult(request, result, intent);
+        if(UpdateInstaller.onActivityResult(this,request))return;
         if(request==95){
             if(result==RESULT_OK&&intent!=null&&data!=null&&data.settings.getBoolean("campus-connected",false)){int rank=intent.getIntExtra("rank",0),total=intent.getIntExtra("total",0);long stamp=intent.getLongExtra("time",0);if(rank>0&&total>=rank&&stamp>0){String basis=intent.getStringExtra("rankBasis"),term=intent.getStringExtra("rankTerm"),stat=intent.getStringExtra("rankStatTime");AcademicTerm known=AcademicTerm.identify(term==null?"":term);var edit=data.settings.edit().putInt("official-major-rank",rank).putInt("official-major-total",total).putLong("official-major-rank-time",stamp);if("加权成绩".equals(basis)||"加权绩点".equals(basis)){edit.putString("official-major-rank-basis",basis);if(known!=null)edit.putString("official-major-rank-term",known.label());else edit.remove("official-major-rank-term");if(stat!=null&&stat.matches("[0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2}(?:[ T][0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)?"))edit.putString("official-major-rank-stat-time",stat);else edit.remove("official-major-rank-stat-time");}else edit.remove("official-major-rank-basis").remove("official-major-rank-term").remove("official-major-rank-stat-time");edit.apply();show();}}return;
         }
@@ -1415,6 +1420,7 @@ public class MainActivity extends Activity {
             return;
         }
         if(request!=30&&request!=31&&request!=10&&request!=11&&request!=20&&request!=21)return;
+        final boolean planDetails=request==30&&intent!=null&&intent.getBooleanExtra("planDetails",false);
         suspendQuickRefresh();
         Repository.read(this,next->{
             if(request==31){
@@ -1441,7 +1447,7 @@ public class MainActivity extends Activity {
         },()->{
             quickSuspended=false;
             if(CampusOwnerGate.blocked(this)){showOwnerGate();return;}
-            if(request==30&&(result==RESULT_OK||result==RegistrarActivity.AUTHENTICATED)){selected=0;showPastDue=false;}
+            if(request==30&&(result==RESULT_OK||result==RegistrarActivity.AUTHENTICATED)){if(planDetails){selected=3;sub=3;}else{selected=0;showPastDue=false;}}
             if(result==RESULT_CANCELED)refreshQueue.clear();
             if(request>=20&&request!=30&&result==RESULT_OK)Toast.makeText(this,"本地数据已清除",Toast.LENGTH_SHORT).show();
             int y=activeScroll==null||request==30?0:activeScroll.getScrollY();
@@ -1449,7 +1455,7 @@ public class MainActivity extends Activity {
                 body.removeAllViews();home();addPress(body);
             }else{animated=false;show();}
             ScrollView target=activeScroll;target.post(()->target.scrollTo(0,y));
-            if(request==30&&result==RESULT_OK&&data.settings.getBoolean("campus-connected",false))launch(Source.USST,true,false,null);
+            if(request==30&&!planDetails&&result==RESULT_OK&&data.settings.getBoolean("campus-connected",false))launch(Source.USST,true,false,null);
             else if((request==11||request==30)&&data.settings.getBoolean("cx-onboarding-pending",false))maybeOfferLearning();
             else if(request<30)refreshNext();
         });

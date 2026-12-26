@@ -27,11 +27,14 @@ public final class RegistrarActivity extends Activity {
     private Button retry;
     private boolean readReady;
     static final int AUTHENTICATED = RESULT_FIRST_USER + 2;
-    private boolean authenticated; private boolean ownerChanged,ownerUnknown,ownerMigrated; private volatile String verifiedOwner="",ownerSession="";
+    private boolean authenticated; private boolean ownerChanged,ownerUnknown,ownerMigrated; private volatile String verifiedOwner="",ownerSession="",registrarUserAgent="";
     private String menuUrl;
     private ProgressBar progress;
     private FoxPanel fox;
     private boolean navigationFailed;
+    private boolean entryPending,loginPagePresented,retryScheduled;
+    private int entryGeneration,entryAttempts;
+    private static final long ENTRY_TIMEOUT_MS=12000L;
     private boolean syncing;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static final List<String> KINDS = List.of("schedule", "exams", "grades", "plan");
@@ -39,10 +42,10 @@ public final class RegistrarActivity extends Activity {
     private final List<String> missing = new ArrayList<>();
     private int savedSections;
     private int retriedSection = -1;
-    private final java.util.concurrent.ExecutorService directIO=java.util.concurrent.Executors.newFixedThreadPool(3);
+    private final java.util.concurrent.ExecutorService directIO=java.util.concurrent.Executors.newFixedThreadPool(4);
     private final java.util.Set<String> nativeSaved=new java.util.HashSet<>();
     private final java.util.List<java.util.concurrent.Future<?>> nativeCalls=new java.util.ArrayList<>();
-    private int nativeGeneration; private boolean directPlan,planTried,directPlanFailed,nativePlanTried;
+    private int nativeGeneration;private boolean ownerRecoveryAttempted; private boolean directPlan,planTried,directPlanFailed;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -65,13 +68,7 @@ public final class RegistrarActivity extends Activity {
         retry.setText("重新认证");
         retry.setVisibility(android.view.View.GONE);
         retry.setOnClickListener(v -> {
-            markOwnerPending();retry.setEnabled(false);
-            status.setText("正在重新打开学校认证…");
-            CookieManager.getInstance().removeAllCookies(ignored -> {
-                CookieManager.getInstance().flush();
-                retry.setEnabled(true);
-                open();
-            });
+            markOwnerPending();open();
         });
         bar.addView(back);
         bar.addView(read, new LinearLayout.LayoutParams(0, -2, 1));
@@ -108,7 +105,7 @@ public final class RegistrarActivity extends Activity {
         Chrome.progress(root,web);
         web.setVisibility(android.view.View.INVISIBLE);
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
-        WebSettings settings = web.getSettings();
+        WebSettings settings = web.getSettings();registrarUserAgent=settings.getUserAgentString();
         settings.setJavaScriptEnabled(true);
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
@@ -139,18 +136,17 @@ public final class RegistrarActivity extends Activity {
             }
 
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                loginPagePresented=false;
                 if (!CampusSignIn.officialForm(url)) view.setAlpha(0f);
                 view.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);
             }
 
-            @Override public void onPageFinished(WebView view, String url) {
-                if (navigationFailed) return;
-                if (CampusSignIn.officialForm(url)) {
-                    syncing = false;
-                    if(fox!=null)fox.active(false); progress.setVisibility(android.view.View.GONE);
-                    view.setAlpha(1f); view.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO); view.setOnTouchListener(null); campusSignIn.arrive(view, status);
-                    return;
-                }
+            @Override public void onPageCommitVisible(WebView view,String url) {
+                if(!navigationFailed&&CampusSignIn.officialForm(url))presentLogin(view,url);
+            }
+            @Override public void onPageFinished(WebView view,String url) {
+                if(navigationFailed)return;
+                if(CampusSignIn.officialForm(url)){presentLogin(view,url);return;}
                 if(isRegistrar(Uri.parse(url)))campusSignIn.hide(view);
                 view.setAlpha(0f); view.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS); view.setOnTouchListener((v,event)->true);
                 Uri page = Uri.parse(url);
@@ -165,7 +161,7 @@ public final class RegistrarActivity extends Activity {
                 if (registrar) {
                     
                     if (!authenticated && path.contains("/xtgl/index_initMenu")) {
-                        authenticated = true;
+                        authenticated = true;entryPending=false;entryGeneration++;
                         menuUrl = url;
                         markOwnerPending();
                         back.setText("返回");
@@ -177,17 +173,17 @@ public final class RegistrarActivity extends Activity {
                         handler.postDelayed(RegistrarActivity.this::syncRegistrar, 300);
                     }
                 } else {
-                    status.setText("正在确认校园登录…"); handler.postDelayed(()->{if(!authenticated && url.equals(view.getUrl())) setUnavailable("未进入本科教务，请重新认证。");},9000);
+                    status.setText("正在确认校园登录…"); handler.postDelayed(()->{if(!entryPending && !authenticated && url.equals(view.getUrl())) setUnavailable("未进入本科教务，请重新认证。");},9000);
                 }
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) {if(directPlan){directPlanFailed=true;return;}setUnavailable("官方教务页面暂时不可达，请重试。");}
+                if (!navigationFailed&&request.isForMainFrame()) {if(directPlan){directPlanFailed=true;return;}if(entryPending){retryEntry();return;}setUnavailable("官方教务页面暂时不可达，请重试。");}
             }
 
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request,
                                                        WebResourceResponse error) {
-                if (request.isForMainFrame()) {if(directPlan){directPlanFailed=true;return;}setUnavailable("教务页面返回错误，请重试。");}
+                if (!navigationFailed&&request.isForMainFrame()) {if(directPlan){directPlanFailed=true;return;}if(entryPending&&error.getStatusCode()>=500){retryEntry();return;}setUnavailable("教务页面返回错误，请重试。");}
             }
 
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
@@ -211,15 +207,36 @@ public final class RegistrarActivity extends Activity {
         read.setVisibility(android.view.View.GONE);
         retry.setVisibility(android.view.View.GONE);
         status.setText("正在打开学校统一认证…");
-        web.loadUrl(ENTRY);
+        entryPending=true;loginPagePresented=false;retryScheduled=false;entryAttempts=0;
+        loadEntry();
     }
-
+    private void presentLogin(WebView view,String url){
+        if(loginPagePresented||view!=web||!url.equals(view.getUrl()))return;
+        loginPagePresented=true;entryPending=false;retryScheduled=false;entryGeneration++;
+        syncing=false;if(fox!=null)fox.active(false);progress.setVisibility(android.view.View.GONE);
+        view.setAlpha(1f);view.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);view.setOnTouchListener(null);
+        campusSignIn.arrive(view,status);
+    }
+    private void loadEntry(){
+        if(!entryPending||navigationFailed||isFinishing()||isDestroyed())return;
+        int token=++entryGeneration;entryAttempts++;retryScheduled=false;
+        web.loadUrl(ENTRY);
+        handler.postDelayed(()->{if(entryPending&&token==entryGeneration&&!navigationFailed)retryEntry();},ENTRY_TIMEOUT_MS);
+    }
+    private void retryEntry(){
+        if(!entryPending||retryScheduled||navigationFailed||isFinishing()||isDestroyed())return;
+        if(entryAttempts>=2){setUnavailable("学校认证连接超时或不可达，请重试或切换网络。");return;}
+        retryScheduled=true;int token=++entryGeneration;web.stopLoading();status.setText("学校认证连接暂未完成，正在重试…");
+        handler.postDelayed(()->{if(entryPending&&token==entryGeneration&&!navigationFailed)loadEntry();},650L);
+    }
     private void setUnavailable(String message) {
+        entryPending=false;retryScheduled=false;entryGeneration++;navigationFailed=true;
+        if(web!=null)web.stopLoading();
         if(!verifiedOwner.isEmpty()&&!ownedSession())markOwnerPending();
         campusSignIn.hide(web);
         syncing = false;
         if(fox!=null)fox.active(false); progress.setVisibility(android.view.View.GONE);
-        navigationFailed = true;
+        if(web!=null)web.setVisibility(android.view.View.GONE);
         retry.setVisibility(android.view.View.VISIBLE);
         readReady = false;
         read.setEnabled(false);
@@ -259,7 +276,7 @@ public final class RegistrarActivity extends Activity {
         int pad=(int)(24*getResources().getDisplayMetrics().density); status.setPadding(pad,pad*2,pad,pad);
         progress.setIndeterminate(false); progress.setMax(KINDS.size());
         read.setEnabled(false);
-        nativeSaved.clear();directPlan=false;planTried=false;directPlanFailed=false;nativePlanTried=false;
+        nativeSaved.clear();ownerRecoveryAttempted=false;directPlan=false;planTried=false;directPlanFailed=false;
         verifyOwnerBeforeSync();
     }
 
@@ -278,7 +295,7 @@ public final class RegistrarActivity extends Activity {
         setResult(RESULT_CANCELED,ownerResult());
     }
     private android.content.Intent ownerResult(){
-        return new android.content.Intent().putExtra("ownerChanged",ownerChanged).putExtra("ownerUnknown",ownerUnknown).putExtra("ownerMigrated",ownerMigrated).putExtra("verifiedOwner",verifiedOwner);
+        return new android.content.Intent().putExtra("planDetails",getIntent().getBooleanExtra("planDetails",false)).putExtra("ownerChanged",ownerChanged).putExtra("ownerUnknown",ownerUnknown).putExtra("ownerMigrated",ownerMigrated).putExtra("verifiedOwner",verifiedOwner);
     }
     static boolean sameOwner(String persisted,String proved){
         return persisted!=null&&proved!=null&&persisted.matches("[a-f0-9]{64}")&&persisted.equals(proved);
@@ -299,7 +316,7 @@ public final class RegistrarActivity extends Activity {
             try(InputStream in=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] buf=new byte[8192];int n;long limit=System.nanoTime()+5_000_000_000L;
                 while((n=in.read(buf))!=-1){if(Thread.currentThread().isInterrupted()||System.nanoTime()>limit||out.size()+n>4*1024*1024)throw new IOException("profile");out.write(buf,0,n);}
-                if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)||!java.util.Objects.equals(cookie,jar.getCookie(url)))throw new IOException("session");
+                if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)||!RegistrarDirect.sameCookies(cookie,jar.getCookie(url)))throw new IOException("session");
                 return RegistrarPlanDirect.ownId(out.toString(StandardCharsets.UTF_8.name()));
             }
         }finally{conn.disconnect();}
@@ -356,146 +373,79 @@ public final class RegistrarActivity extends Activity {
         }));
     }
 
-    /** The three read-only JSON queries share only the current official authenticated
-     * WebView session, and run concurrently. Failed or incomplete queries fall
-     * back to the established school DOM workflow without clearing any cache. */
+    /** Direct read-only queries share the verified official login; no post-login webpage scraping. */
     private void syncNative(){
         final int token=++nativeGeneration;final CookieManager jar=CookieManager.getInstance();
         final String baseline=jar.getCookie(RegistrarDirect.MENU),ua=web.getSettings().getUserAgentString();
-        if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)){syncSection(0,0,false,false);return;}
-        final java.util.Map<String,JSONObject> results=new java.util.LinkedHashMap<>();final boolean[] ended={false};final int[] remaining={3};long start=android.os.SystemClock.elapsedRealtime();
-        status.setText("正在并行读取课表、考试、成绩…");
-        final Runnable finish=()->{
-            if(ended[0]||!syncing||isFinishing()||nativeGeneration!=token)return;ended[0]=true;
-            for(var f:nativeCalls)f.cancel(true);nativeCalls.clear();
-            if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)){status.setText("登录状态已改变，请重新认证。");setUnavailable("登录状态已改变，请重新认证。");return;}
+        if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)){setUnavailable("学校登录已失效，请重试认证。");return;}
+        if(!ownedSession()&&!ownerRecoveryAttempted){ownerRecoveryAttempted=true;verifyOwnerBeforeSync();return;}
+        final boolean details=getIntent().getBooleanExtra("planDetails",false);
+        final java.util.List<String> requested=details?List.of("plan"):KINDS;
+        final java.util.Set<String> resolved=new java.util.HashSet<>(),saved=new java.util.HashSet<>();
+        final java.util.Map<String,java.util.concurrent.Future<?>> jobs=new java.util.HashMap<>();
+        final int[] remaining={requested.size()};long start=android.os.SystemClock.elapsedRealtime();
+        status.setText(details?"正在读取培养计划课程…":"正在并行读取课表、考试、成绩和培养计划…");
+        final Runnable advance=()->{
+            if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token)return;
+            if(--remaining[0]>0){status.setText("正在同步教务 · 已读取 "+saved.size()+" / "+requested.size());return;}
+            if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)){
+                if(!ownerRecoveryAttempted){ownerRecoveryAttempted=true;verifyOwnerBeforeSync();return;}
+                setUnavailable("学校登录状态已改变，请重新认证。");return;
+            }
+            android.util.Log.i("UniOnePerf","registrar-native elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms complete-sections="+nativeSaved.size()+" partial-sections="+(saved.size()-nativeSaved.size()));
+            finishDirect(requested,details);
+        };
+        final java.util.function.BiConsumer<String,JSONObject> collect=(kind,value)->{
+            if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token||!resolved.add(kind))return;
+            if(value==null){advance.run();return;}
             Repository.IO.execute(()->{
-                final java.util.Set<String> saved=new java.util.HashSet<>();
-                for(var e:results.entrySet()){
-                    if(!RegistrarDirect.sessionSame(jar::getCookie,baseline))break;
-                    if(accept(e.getKey(),e.getValue().toString(),()->RegistrarDirect.sessionSame(jar::getCookie,baseline)))saved.add(e.getKey());
-                }
-                runOnUiThread(()->{
+                boolean accepted=accept(kind,value.toString(),()->RegistrarDirect.sessionSame(jar::getCookie,baseline));
+                handler.post(()->{
                     if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token)return;
-                    if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)){setUnavailable("登录状态已改变，请重新认证。");return;}
-                    for(String key:saved)if(results.get(key).optBoolean("complete"))nativeSaved.add(key);savedSections+=saved.size();
-                    android.util.Log.i("UniOnePerf","registrar-native elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms complete-sections="+nativeSaved.size()+" partial-sections="+(saved.size()-nativeSaved.size()));
-                    syncSection(0,0,false,false);
+                    if(accepted){if(saved.add(kind))savedSections++;if(value.optBoolean("complete")||(!details&&kind.equals("plan")&&value.optBoolean("nativePlanSummary")))nativeSaved.add(kind);}
+                    advance.run();
                 });
             });
         };
-        for(String kind:List.of("schedule","exams","grades")){
-            nativeCalls.add(directIO.submit(()->{
-                JSONObject read=null;try{read=RegistrarDirect.read(kind,AcademicTerm.now(),jar::getCookie,baseline,ua);}catch(Exception problem){android.util.Log.i("UniOnePerf","registrar-"+kind+" native-failure="+RegistrarDirect.failureCode(problem));}
-                JSONObject value=read;handler.post(()->{if(ended[0]||!syncing||nativeGeneration!=token)return;if(value!=null)results.put(kind,value);if(--remaining[0]==0)finish.run();});
-            }));
-        }
-        handler.postDelayed(finish,6500);
-    }
-
-    private void syncPlanNative(int index){
-        CookieManager jar=CookieManager.getInstance();String baseline=jar.getCookie(RegistrarDirect.MENU),ua=web.getSettings().getUserAgentString();
-        if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)){syncSection(index,0,false,false);return;}
-        final int token=++nativeGeneration;boolean[] ended={false};long start=android.os.SystemClock.elapsedRealtime();status.setText("正在读取培养计划和模块课程…");
-        java.util.concurrent.Future<?> job=directIO.submit(()->{
-            JSONObject read=null;try{read=RegistrarPlanDirect.read(jar::getCookie,baseline,ua);}catch(Exception e){String message=e.getMessage();String reason=message!=null&&List.of("tree_shape","owner_shape","course_shape","session","http_status","timeout","response_shape").contains(message)?message:RegistrarDirect.failureCode(e);android.util.Log.i("UniOnePerf","registrar-plan native-failure="+reason);}
-            JSONObject capture=read;handler.post(()->{
-                if(ended[0]||!syncing||nativeGeneration!=token||isFinishing())return;ended[0]=true;
-                if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)){setUnavailable("登录状态已改变，请重新认证。");return;}
-                if(capture==null){syncSection(index,0,false,false);return;}
-                Repository.IO.execute(()->{boolean saved=accept("plan",capture.toString(),()->RegistrarDirect.sessionSame(jar::getCookie,baseline));runOnUiThread(()->{
-                    if(!syncing||isFinishing()||nativeGeneration!=token)return;
-                    if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)){setUnavailable("登录状态已改变，请重新认证。");return;}
-                    android.util.Log.i("UniOnePerf","registrar-plan native elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms outcome="+(saved?(capture.optBoolean("complete")?"complete":"partial"):"failed"));
-                    if(saved){savedSections++;if(capture.optBoolean("complete")){syncSection(index+1,0,false,false);return;}}
-                    syncSection(index,0,false,false);
-                });});
+        for(String kind:requested){
+            java.util.concurrent.Future<?> job=directIO.submit(()->{
+                JSONObject result=null;
+                try{result=kind.equals("plan")?(details?RegistrarPlanDirect.read(jar::getCookie,baseline,ua):RegistrarPlanDirect.readSummary(jar::getCookie,baseline,ua)):RegistrarDirect.read(kind,AcademicTerm.now(),jar::getCookie,baseline,ua);}
+                catch(Exception e){android.util.Log.i("UniOnePerf","registrar-"+kind+" native-failure="+RegistrarDirect.failureCode(e));}
+                JSONObject value=result;handler.post(()->collect.accept(kind,value));
             });
-        });nativeCalls.add(job);
-        handler.postDelayed(()->{if(ended[0]||!syncing||nativeGeneration!=token)return;ended[0]=true;job.cancel(true);android.util.Log.i("UniOnePerf","registrar-plan native-failure=watchdog");syncSection(index,0,false,false);},28000);
+            jobs.put(kind,job);nativeCalls.add(job);
+            handler.postDelayed(()->{if(!syncing||isFinishing()||nativeGeneration!=token||resolved.contains(kind))return;java.util.concurrent.Future<?> pending=jobs.get(kind);if(pending!=null)pending.cancel(true);collect.accept(kind,null);},details?24000L:7000L);
+        }
     }
 
-    private void syncSection(int index, int attempt, boolean opened, boolean queried) {
-        if (!syncing || web == null) return;
-        if (index == KINDS.size()) {
-            syncing = false;
-            if(fox!=null)fox.active(false); progress.setVisibility(android.view.View.GONE);
-            read.setVisibility(android.view.View.VISIBLE);
-            read.setEnabled(readReady);
-            if (savedSections > 0) setResult(RESULT_OK,ownerResult());
-            if (missing.isEmpty()) {
-                finish();
-                return;
-            }
-            status.setText(missing.isEmpty() ? "教务同步完成"
-                    : (savedSections > 0 ? "部分内容未更新：" : "教务同步失败：")
-                    + String.join("、", missing) + "。已有数据已保留。");
-            return;
-        }
-        String kind = KINDS.get(index); progress.setProgress(index,true);
-        if(nativeSaved.contains(kind)){syncSection(index+1,0,false,false);return;}
-        if(kind.equals("plan")&&attempt==0&&!nativePlanTried&&authenticated){nativePlanTried=true;syncPlanNative(index);return;}
-        // Direct official plan page, bypassing menu construction/click. If the
-        // known school table is not present, use the previous navigation route.
-        if(kind.equals("plan")&&attempt==0&&!planTried&&authenticated){
-            planTried=true;directPlan=true;status.setText("正在同步培养计划…");web.loadUrl(RegistrarDirect.PLAN);
-            handler.postDelayed(()->syncSection(index,1,true,false),350);return;
-        }
-        if(kind.equals("plan")&&planTried&&directPlan&&(attempt>=12||directPlanFailed)){
-            directPlan=false;syncSection(index,0,false,false);return;
-        }
-        if (attempt == 0 && menuUrl != null && !menuUrl.equals(web.getUrl())) {
-            web.loadUrl(menuUrl);
-            handler.postDelayed(() -> syncSection(index, 1, false, false), 900);
-            return;
-        }
-        status.setText("正在同步" + NAMES.get(index) + "…  " + (index + 1) + " / " + KINDS.size());
-        if (attempt >= 28) {
-            if (retriedSection != index && menuUrl != null) {
-                retriedSection = index;
-                web.loadUrl(menuUrl);
-                handler.postDelayed(() -> syncSection(index, 1, false, false), 1400);
-                return;
-            }
-            missing.add(NAMES.get(index));
-            syncSection(index + 1, 0, false, false);
-            return;
-        }
-        String url = web.getUrl();
-        if (url == null || !isRegistrar(Uri.parse(url))) {
-            handler.postDelayed(() -> syncSection(index, attempt + 1, opened, queried), 550);
-            return;
-        }
-        web.evaluateJavascript(Operations.apply(RegistrarTables.scriptFor(kind),getIntent().getStringExtra("rules")==null?"{}":getIntent().getStringExtra("rules")), value -> {
-            if (!syncing || web == null) return;
-            Repository.IO.execute(()->{
-                boolean accepted=accept(kind,value);
-                runOnUiThread(()->{
-                    if(!syncing||web==null||isDestroyed()||isFinishing())return;
-            if (accepted) {
-                directPlan=false;savedSections++;
-                syncSection(index + 1, 0, false, false);
-                return;
-            }
-            if (!opened) {
-                web.evaluateJavascript(RegistrarTables.navigation(kind), action -> {
-                        handler.postDelayed(() -> syncSection(index, attempt + 1,
-                                "\"opened\"".equals(action), false), 550); });
-            } else if (!queried && attempt >= 3) {
-                web.evaluateJavascript(RegistrarTables.QUERY, action ->
-                        handler.postDelayed(() -> syncSection(index, attempt + 1, true, true), 550));
-            } else {
-                handler.postDelayed(() -> syncSection(index, attempt + 1, true, queried), 550);
-            }
-                });
-            });
-        });
+    private void finishDirect(List<String> requested,boolean details){
+        syncing=false;if(fox!=null)fox.active(false);progress.setVisibility(android.view.View.GONE);
+        for(String kind:requested)if(!nativeSaved.contains(kind))missing.add(NAMES.get(KINDS.indexOf(kind)));
+        if(savedSections>0)setResult(RESULT_OK,ownerResult());
+        else setResult(AUTHENTICATED,ownerResult());
+        if(missing.isEmpty()){finish();return;}
+        read.setVisibility(android.view.View.VISIBLE);read.setEnabled(readReady);retry.setVisibility(android.view.View.VISIBLE);
+        status.setText((savedSections>0?"部分内容未更新：":"教务同步失败：")+String.join("、",missing)+"。已有数据已保留。");
     }
 
-    private boolean accept(String kind,String value){return accept(kind,value,this::ownedSession);}
+    /** A legitimate cookie refresh requires a fresh first-party owner check before accepting records. */
+    private boolean reverifyOwnerForRead(String baseline){
+        CookieManager jar=CookieManager.getInstance();
+        if(verifiedOwner.isEmpty()||!RegistrarDirect.sessionSame(jar::getCookie,baseline))return false;
+        if(ownedSession())return true;
+        String proof=verifiedOwner;
+        if(!verifyExistingOwner(this,proof,baseline,registrarUserAgent))return false;
+        if(!proof.equals(verifiedOwner)||!RegistrarDirect.sessionSame(jar::getCookie,baseline))return false;
+        ownerSession=baseline;return true;
+    }
     private boolean accept(String kind,String value,java.util.function.BooleanSupplier validSession){
-        if(!ownedSession()||!validSession.getAsBoolean())return false;
-        if (value == null || "null".equals(value)) return false;
+        if(value==null||"null".equals(value))return false;
+        String readSession=CookieManager.getInstance().getCookie(RegistrarDirect.MENU);
+        if(!validSession.getAsBoolean()||!reverifyOwnerForRead(readSession)||!validSession.getAsBoolean()){
+            android.util.Log.i("UniOnePerf","registrar-"+kind+" save-failure=owner_session");return false;
+        }
+
         try {
                 JSONObject capture = new JSONObject(value);
                 JSONArray rows = capture.getJSONArray("rows");
@@ -506,11 +456,12 @@ public final class RegistrarActivity extends Activity {
                 AtomicFile file = store();
                 JSONObject data = file.getBaseFile().exists()
                         ? new JSONObject(new String(file.readFully(), StandardCharsets.UTF_8)) : new JSONObject();
-                if(!sameOwner(data.optString("verifiedOwner"),verifiedOwner))return false;String studentName=capture.optString("studentName");if(studentName.matches("[一-龥·]{2,8}"))data.put("studentName",studentName);
+                if(!sameOwner(data.optString("verifiedOwner"),verifiedOwner)){android.util.Log.i("UniOnePerf","registrar-"+kind+" save-failure=owner_cache");return false;}String studentName=capture.optString("studentName");if(studentName.matches("[一-龥·]{2,8}"))data.put("studentName",studentName);
                 if (capture.has("modules") && capture.getJSONArray("modules").length()>0)
                     data.put("modules",capture.getJSONArray("modules"));
                 data.put(kind, merge(kind,data.optJSONArray(kind),rows,capture.optBoolean("complete"),capture.optString("term")));
                 if(capture.optBoolean("complete")||knownEmpty)data.put("updated-"+kind,System.currentTimeMillis());
+                if(planSummary)data.put("updated-plan-summary",System.currentTimeMillis());
                 if(!ownedSession()||!validSession.getAsBoolean())return false;
                 FileOutputStream output = file.startWrite();
                 try {
