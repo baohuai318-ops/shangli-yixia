@@ -304,10 +304,10 @@ public class MainActivity extends Activity {
         super.onStart();
         if(greetingQuote.needsQuote()){
             android.content.SharedPreferences prefs=getSharedPreferences("home-greeting",MODE_PRIVATE);
-            int next=HomeGreeting.nextQuoteIndex(prefs.getInt("last-quote",-1),
-                    java.util.concurrent.ThreadLocalRandom.current().nextInt(HomeGreeting.quoteCount()));
-            greetingQuote.use(next);
-            prefs.edit().putInt("last-quote",next).apply();
+            HomeGreeting.QuoteDraw draw=HomeGreeting.drawQuote(prefs.getString("seen-quotes",""),
+                    prefs.getInt("last-quote",-1),java.util.concurrent.ThreadLocalRandom.current());
+            greetingQuote.use(draw.index());
+            prefs.edit().putInt("last-quote",draw.index()).putString("seen-quotes",draw.seen()).apply();
             if(greetingQuoteView!=null)greetingQuoteView.setText(currentGreetingQuote());
         }
     }

@@ -68,8 +68,27 @@ final class HomeGreeting {
         return greeting+"，"+(n.isEmpty()?"同学":n);
     }
     static int quoteCount(){return QUOTES.length;}
-    static int nextQuoteIndex(int previous,int initial){
-        return previous>=0&&previous<QUOTES.length ? (previous+1)%QUOTES.length : Math.floorMod(initial,QUOTES.length);
+    record QuoteDraw(int index,String seen){}
+    /** Draw uniformly from the unshown quotes and carry the entire round across restarts. */
+    static QuoteDraw drawQuote(String stored,int previous,java.util.Random random){
+        int count=QUOTES.length;
+        char[] seen=new char[count];
+        java.util.Arrays.fill(seen,'0');
+        if(stored!=null&&stored.length()==count&&stored.chars().allMatch(c->c=='0'||c=='1'))
+            seen=stored.toCharArray();
+        int available=0;
+        for(int i=0;i<count;i++)if(seen[i]=='0'&&i!=previous)available++;
+        if(available==0){
+            // Start a new round, keeping the previous quote eligible later, but not immediately.
+            java.util.Arrays.fill(seen,'0');
+            available=count-(previous>=0&&previous<count?1:0);
+        }
+        int pick=random.nextInt(available);
+        for(int i=0;i<count;i++)if(seen[i]=='0'&&i!=previous&&pick--==0){
+            seen[i]='1';
+            return new QuoteDraw(i,new String(seen));
+        }
+        throw new IllegalStateException("No greeting available");
     }
     static String quote(int index){return QUOTES[Math.floorMod(index,QUOTES.length)];}
     static String tomorrow(Agenda.Slot first){
