@@ -263,9 +263,19 @@ final class AttendanceApi {
         catch(JSONException invalid){throw new ReadFailure(Stage.IDENTITY,Category.FORMAT,200);}
         catch(IOException unknown){throw new ReadFailure(Stage.IDENTITY,Category.NETWORK,0);}
     }
-    static Snapshot refresh(Reader read)throws IOException {
+    interface WebIdentity { long read() throws IOException; }
+    /** This fallback is only exposed to browser-session read-only callers. */
+    private static long webIdentity(Reader read,WebIdentity profile)throws IOException {
+        try{return identity(read);}catch(ReadFailure failure){
+            if(failure.stage!=Stage.IDENTITY||failure.status!=404||profile==null)throw failure;
+            try{long uid=profile.read();if(uid>0)return uid;}catch(IOException unavailable){ }
+            throw failure;
+        }
+    }
+    static Snapshot refresh(Reader read)throws IOException {return refreshWeb(read,null);}
+    static Snapshot refreshWeb(Reader read,WebIdentity profile)throws IOException {
         long uid;
-        try{uid=identity(read);}catch(ReadFailure identityFailure){
+        try{uid=webIdentity(read,profile);}catch(ReadFailure identityFailure){
             // Some web sessions expose the activity list but not mobile profile metadata.
             // A 404 here is not a sign-in grant: allow an independently authorized list
             // response only, without declaring anyone's attendance confirmed or enabling history.
@@ -277,8 +287,9 @@ final class AttendanceApi {
         catch(IOException unknown){throw new ReadFailure(Stage.ONGOING,Category.NETWORK,0);}
     }
 
-    static State verify(Reader read,long expectedUid,Event event)throws IOException {
-        long uid=identity(read);
+    static State verify(Reader read,long expectedUid,Event event)throws IOException {return verifyWeb(read,null,expectedUid,event);}
+    static State verifyWeb(Reader read,WebIdentity profile,long expectedUid,Event event)throws IOException {
+        long uid=webIdentity(read,profile);
         if(uid!=expectedUid)throw new ReadFailure(Stage.SESSION,Category.CHANGED,0);
         if(event.courseId<=0)return State.UNKNOWN;
         try{return parseHistory(read.get(history(event.courseId,uid)),event.id);}

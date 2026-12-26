@@ -25,12 +25,16 @@ New-Item -ItemType Directory -Force $classes,$dex,$tests | Out-Null
 $Output = (Resolve-Path $Output).Path
 Run (Join-Path $tools 'aapt2.exe') @('compile','--dir',"$PSScriptRoot/res",'-o',"$Output/resources.zip")
 Run (Join-Path $tools 'aapt2.exe') @('link','--java',"$Output/generated",'-I',$android,'--manifest',"$PSScriptRoot/AndroidManifest.xml",'-o',"$Output/staging.apk","$Output/resources.zip")
+# ZXing Core 3.5.3 (Apache-2.0); pinned checksum before building.
+$qrJar=Join-Path $Output 'zxing-core-3.5.3.jar'
+if(!(Test-Path $qrJar)){Invoke-WebRequest 'https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar' -OutFile $qrJar -TimeoutSec 30}
+if((Get-FileHash $qrJar -Algorithm SHA256).Hash -ne '8D8064C1636FDAEF7189DD9055C7D59950A8940A12F2293956446EC3C109FD82'){throw 'Unexpected ZXing artifact'}
 $sources = @("$Output/generated/org/unione/app/R.java") + @(Get-ChildItem "$PSScriptRoot/src" -Recurse -Filter *.java | ForEach-Object FullName)
-Run $java (@('--release','17','-encoding','UTF-8','-cp',$android,'-d',$classes) + $sources)
+Run $java (@('--release','17','-encoding','UTF-8','-cp',"$android;$qrJar",'-d',$classes) + $sources)
 $compiledJar = Join-Path $intermediate "classes.jar"
 Run (Join-Path $javaBin 'jar.exe') @('cf',$compiledJar,'-C',$classes,'.')
-Run (Join-Path $tools 'd8.bat') @('--lib',$android,'--min-api','28','--output',$dex,$compiledJar)
-Run (Join-Path $javaBin 'jar.exe') @('uf',"$Output/staging.apk",'-C',$dex,'classes.dex')
+Run (Join-Path $tools 'd8.bat') @('--lib',$android,'--min-api','28','--output',$dex,$compiledJar,$qrJar)
+Run (Join-Path $javaBin 'jar.exe') @('uf',"$Output/staging.apk",'-C',$dex,'classes.dex','-C',$PSScriptRoot,'ZXING-LICENSE.txt')
 Run (Join-Path $tools 'zipalign.exe') @('-f','4',"$Output/staging.apk","$Output/aligned.apk")
 if ($Release) {
     if (!$env:UNIONE_KEYSTORE -or !$env:UNIONE_PASS) {throw 'Missing release signing credentials'}

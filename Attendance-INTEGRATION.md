@@ -33,3 +33,19 @@
 - 代码不调用相机和定位硬件，不新增权限、不存储或传输真实码/坐标。当前写入 transport 不存在；任何输入或声称已成功的回执均不可改变学校考勤状态。实际提交和独立的学校本人记录核对仍需正式接通授权后另行验收。
 
 此模块的设备/会话证据类型只是**未来正式接入的契约**，离线测试用对象不是校方授权。不得在生产构造假的证明以打开输入或写入接口。参考 QR 字段见 GPL-3.0 项目的 `TronClassQrParser.kt` 与 `RollcallWriteResult.kt`，Java 实现独立编写。
+
+## 0.7.0 原生客户端账号核对
+
+配置位于 res/values/attendance_oauth.xml。默认关闭。按平台为本应用登记的公开客户端信息填写 client、authorize、token、account、scope、uid_field 并启用布尔开关。回调为 org.unione.app:/attendance/oauth。要求外部浏览器、授权码、PKCE S256、无客户端密钥。当前实现接受学校域名下 HTTPS 端点，若平台另有端点需先核准信任范围。
+
+account 为该客户端获准调用的本人资源，需返回本人在一网畅学的数字用户 ID。禁止将学号或未经映射的 OIDC sub 当作签到 UID。仅支持 Bearer，令牌仅用于本次读取。使用同一校园会话重新查询本人并比对。身份查询返回 404、换号、拒绝、过期或应用进程重启后需重新核对。校园浏览器会话与系统浏览器可能要求分别登录。
+
+现场提交还需要平台明确支持的写入范围、活动匹配、真实设备登记及校验协议、提交响应和本人记录复核。此分支仅核对账号。未签发设备凭据时保留原有写入门控。学习通需单独匹配其客户端配置和本人身份。
+
+离线测试运行 test-native.ps1，AttendanceOAuthTest 使用内存响应验证 PKCE、一次性回调和本人匹配。未进行现场提交。
+
+## Submission feedback (LiTang-inspired)
+Compared LiTang (https://github.com/extrisha/litang, GPL-3.0, 9077b61) for its result/status presentation. The implementation is independent: no response body, credential, device impersonation or simulated location is retained or introduced. Successful HTTP delivery is distinct from an authenticated personal attendance receipt. The existing independent-client and real-device authorization checks are unchanged. Offline result tests: 29 cases; native build and existing tests pass. Actual school write remains dependent on granted mobile-client authorization and a live activity.
+
+## 0.7.2 stable-base native integration
+Attendance-only work is based on the published 0.7.2 source and latest announcement revision. The QR scanner no longer opens a WebView or requires a browser cookie when a valid native classroom session has already been granted. A single-use, short-lived in-process ticket binds the selected activity, course and student; the real submit adapter rechecks the student session, activity and its authorization before any write. No generated codes, synthetic location, other client credentials, or permission bypass are used. All identity and independent-client gates remain in place. Native test script passes and QR fixture + scan-ticket tests pass. Real school submission requires its registration and an active event.

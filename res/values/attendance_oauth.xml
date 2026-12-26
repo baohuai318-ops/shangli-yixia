@@ -1,0 +1,16 @@
+<resources>
+    <!-- Configure only after native-client registration. Never put a client secret in the APK. -->
+    <bool name="attendance_oauth_enabled">false</bool>
+    <string name="attendance_client" translatable="false"></string>
+    <string name="attendance_authorize" translatable="false">https://1906.usst.edu.cn:8600/auth/realms/usst/protocol/openid-connect/auth</string>
+    <string name="attendance_token" translatable="false">https://1906.usst.edu.cn:8600/auth/realms/usst/protocol/openid-connect/token</string>
+    <string name="attendance_account" translatable="false">https://1906.usst.edu.cn:8600/auth/realms/usst/protocol/openid-connect/userinfo</string>
+    <string name="attendance_scope" translatable="false">openid</string>
+    <!-- Optional, only for an explicit identity-provider to classroom UID mapping. -->
+    <string name="attendance_uid_field" translatable="false"></string>
+    <!-- Enable only for an issuer grant whose audience includes the classroom service. -->
+    <integer name="attendance_organization">0</integer>
+    <!-- Only the provider-documented current device binding in its authenticated login reply. -->
+    <string name="attendance_bound_device_field" translatable="false"></string>
+    <string name="attendance_write_scope" translatable="false"></string>
+</resources>

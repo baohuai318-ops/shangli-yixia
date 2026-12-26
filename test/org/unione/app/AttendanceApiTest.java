@@ -74,6 +74,13 @@ public final class AttendanceApiTest {
         check(webList.userId()==0&&webList.events().stream().allMatch(e->e.state()==AttendanceApi.State.UNKNOWN));
         rejects(()->AttendanceApi.verify(url->"{\"id\":34}",0,webList.events().get(0)));
         try{AttendanceApi.refresh(url->{throw new AttendanceApi.ReadFailure(AttendanceApi.stage(url),AttendanceApi.Category.HTTP,404);});throw new AssertionError("expected ongoing error");}catch(AttendanceApi.ReadFailure ex){check(ex.stage==AttendanceApi.Stage.ONGOING);}
+        check(AttendanceWebIdentity.parse("<input id='userId' value='34'>")==34);
+        check(AttendanceWebIdentity.parse("<input value=34 id=\"userId\" type=hidden>")==34);
+        rejects(()->AttendanceWebIdentity.parse("<script>var html=\"<input id='userId' value='34'>\";</script>"));
+        rejects(()->AttendanceWebIdentity.parse("<input id='userId' value='34'><input id='userId' value='35'>"));
+        var recovered=AttendanceApi.refreshWeb(url->{if(url.equals(AttendanceApi.ME))throw new AttendanceApi.ReadFailure(AttendanceApi.Stage.IDENTITY,AttendanceApi.Category.HTTP,404);return active;},()->34);
+        check(recovered.userId()==34&&recovered.events().size()==3);
+        rejects(()->AttendanceApi.refreshWeb(url->{throw new AttendanceApi.ReadFailure(AttendanceApi.Stage.IDENTITY,AttendanceApi.Category.DENIED,403);},()->34));
         System.out.println("AttendanceApi: "+count+" checks passed");
     }
 }

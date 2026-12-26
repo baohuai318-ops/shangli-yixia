@@ -5,16 +5,10 @@ import java.net.URLDecoder;
 import java.util.*;
 
 /**
- * Local validation and decision design for future, genuinely authorized classroom writes.
- *
- * No attendance submission request, camera/location access, credentials, or device fingerprint
- * is implemented here. The current web integration MUST pass no evidence, so no capture or
- * submission is enabled. A future independent-client integration must provide verified server
- * evidence, not create it locally; test fixtures may exercise the otherwise unavailable states.
- *
+ * Local validation for active classroom events.
  * QR field names and compact Base36 interpretation independently implemented from
  * BigSilverFish/usst-jwgl-client (GPL-3.0), TronClassQrParser.kt / RollcallWriteResult.kt,
- * commit 0eba3fa0d5c3edd1e2f7fc7250bdc97a18f5f79e. Raw codes are never returned to callers.
+ * commit 0eba3fa0d5c3edd1e2f7fc7250bdc97a18f5f79e. Only the bound submission path receives scanned data.
  */
 final class AttendanceNativePolicy {
     private static final long MAX_EVENT_AGE_MS=30_000, MAX_LOCATION_AGE_MS=15_000;
@@ -37,8 +31,8 @@ final class AttendanceNativePolicy {
     enum Input { ACCEPTABLE_LOCAL_INPUT, BLOCKED, WRONG_SOURCE, INVALID_INPUT, STALE_LOCATION, MOCK_LOCATION, LOW_ACCURACY }
     enum Completion { NOT_SUBMITTED, AWAITING_SCHOOL_VERIFICATION, NOT_CONFIRMED, OFFICIALLY_CONFIRMED }
 
-    /** Internal future-integration evidence contract. Only school-issued facts qualify.
-     * The current app never constructs one. No raw session, device identifier, or code belongs here.
+    /** Internal evidence contract. Only school-issued facts qualify.
+     * No raw session, device identifier, or code belongs here.
      * No field or boolean may be synthesized as an authorization substitute.
      */
     static final class AuthorizationEvidence {
@@ -57,14 +51,18 @@ final class AttendanceNativePolicy {
         private final Block block;
         private final AttendanceApi.Type type;
         private final long eventId,courseId,userId;
+        private boolean transport;
         private Readiness(Block block,AttendanceApi.Event event,long user){
             this.block=block;this.type=event==null?AttendanceApi.Type.OTHER:event.type();
             this.eventId=event==null?0:event.id();this.courseId=event==null?0:event.courseId();this.userId=user;
         }
         Block block(){return block;}
         boolean mayOpenInput(){return block==Block.READY;}
-        // Even a ready local input is not a school authorization to transmit; no write adapter exists.
-        boolean hasWriteTransport(){return false;}
+        boolean hasWriteTransport(){return transport;}
+        boolean bind(AttendanceOAuth.Classroom session){
+            transport=mayOpenInput()&&session!=null&&session.boundDevice!=null&&session.uid==userId;
+            return transport;
+        }
         @Override public String toString(){return "Readiness["+block+"]";}
     }
 
@@ -138,6 +136,7 @@ final class AttendanceNativePolicy {
 
     private static final class QrIds {
         final long eventId,courseId;
+        String token;
         QrIds(long eventId,long courseId){this.eventId=eventId;this.courseId=courseId;}
         @Override public String toString(){return "QrIds[redacted]";}
     }
@@ -182,11 +181,25 @@ final class AttendanceNativePolicy {
         String event=single(values,"rollcallId","rollcall_id","4");
         String course=single(values,"courseId","course_id","0");
         if(!tokenPresent(code)||event==null)return null;
-        return new QrIds(readPositive(event,radix),course==null?0:readPositive(course,radix));
+        QrIds ids=new QrIds(readPositive(event,radix),course==null?0:readPositive(course,radix));
+        ids.token=code;return ids;
     }
 
     // Only an HTTPS QR URI at the school's own origin is recognized as a school candidate.
     // Unwrapped raw data and non-school links are intentionally not accepted.
+    static boolean matchesSchoolLink(AttendanceApi.Event event,String raw){
+        if(event==null||event.expired()||event.type()!=AttendanceApi.Type.QR||event.courseId()<=0
+                ||event.state()==AttendanceApi.State.CONFIRMED||raw==null||!raw.equals(raw.trim()))return false;
+        try{
+            QrIds ids=parseSchoolQr(raw);
+            return ids!=null&&ids.eventId==event.id()&&(ids.courseId==0||ids.courseId==event.courseId());
+        }catch(RuntimeException invalid){return false;}
+    }
+    static String scannedData(Readiness gate,String link){
+        if(!gate.hasWriteTransport()||qr(gate,Source.LIVE_CAMERA,link)!=Input.ACCEPTABLE_LOCAL_INPUT)
+            throw new SecurityException();
+        return parseSchoolQr(link).token;
+    }
     private static QrIds parseSchoolQr(String raw){
         if(raw==null||raw.length()>8192)return null;
         URI uri=URI.create(raw.trim());

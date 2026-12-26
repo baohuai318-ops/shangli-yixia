@@ -1,5 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.unione.app" android:versionCode="41" android:versionName="0.7.2">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -23,7 +29,18 @@
         <activity android:name=".CampusAnnouncementActivity" android:exported="false"/>
         <activity android:name=".CoursePortalActivity$School" android:process=":school" android:exported="false"/>
         <activity android:name=".CoursePortalActivity$Chaoxing" android:process=":chaoxing" android:exported="false"/>
+        <activity android:name=".AttendanceCallback" android:process=":school"
+            android:enabled="@bool/attendance_oauth_enabled" android:exported="true"
+            android:noHistory="true" android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="org.unione.app"/>
+            </intent-filter>
+        </activity>
         <activity android:name=".AttendanceActivity" android:process=":school" android:exported="false"/>
+        <activity android:name=".ClassroomScanActivity" android:process=":school" android:exported="false"/>
         <activity android:name=".TaskStatusActivity" android:process=":school" android:exported="false"/>
         <activity android:name=".CxSubmitActivity" android:process=":chaoxing" android:exported="false"/>
         <activity android:name=".SchoolSubmitActivity" android:process=":school" android:exported="false"/>
