@@ -1194,11 +1194,11 @@ public class MainActivity extends Activity {
         });
         link("隐私政策","查看",()->PrivacyPolicy.show(this));
         if(Telemetry.available(this)){
-            if(Telemetry.needsNotice(this))usageNotice();
+
             Switch stats=new Switch(this);stats.setText(Telemetry.LABEL);stats.setTextSize(16);stats.setPadding(0,dp(10),0,dp(10));
             stats.setChecked(Telemetry.enabled(this));
             stats.setOnCheckedChangeListener((button,on)->Telemetry.choose(this,on));body.addView(stats);
-            note("每日统计一次匿名活跃安装及版本，可随时关闭");
+            note("默认开启，每日匿名统计活跃安装及版本，可随时关闭");
         }
         rule();
         body.addView(label("服务地址", 20, INK, true));
