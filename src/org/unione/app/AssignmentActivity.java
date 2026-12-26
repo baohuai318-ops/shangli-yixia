@@ -66,7 +66,7 @@ public final class AssignmentActivity extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(12);body.addView(box,lp);return box;
     }
     Button button(LinearLayout box,String t,Runnable onClick){
-        Button b=new Button(this);b.setText(t);b.setAllCaps(false);b.setTextColor(getColor(R.color.accent));b.setElevation(0);b.setStateListAnimator(null);GradientDrawable fill=new GradientDrawable();fill.setColor(getColor(R.color.tint));fill.setCornerRadius(dp(24));b.setBackground(fill);b.setMinHeight(dp(48));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);b.setLayoutParams(lp);b.setOnClickListener(v->onClick.run());box.addView(b);return b;
+        Button b=AssignmentChrome.button(this);b.setText(t);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);b.setLayoutParams(lp);b.setOnClickListener(v->onClick.run());box.addView(b);return b;
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);Intent i=getIntent();
@@ -101,7 +101,7 @@ public final class AssignmentActivity extends Activity {
         LinearLayout draft=card();draftPanel=draft;
         line(draft,"作业草稿",18,R.color.ink,true);
         line(draft,"保存草稿不会提交给老师。",14,R.color.muted,false);
-        text=new EditText(this);text.setGravity(Gravity.TOP|Gravity.START);text.setMinLines(4);text.setHint("输入自己的作业文字");
+        text=new EditText(this);AssignmentChrome.editor(text);text.setGravity(Gravity.TOP|Gravity.START);text.setMinLines(4);text.setHint("输入自己的作业文字");
         text.setText(drafts.getString(key+"-text",""));draft.addView(text,-1,-2);
         try{org.json.JSONArray arr=new org.json.JSONArray(drafts.getString(key+"-images","[]"));for(int n=0;n<arr.length();n++)pictures.add(Uri.parse(arr.getString(n)));}catch(Exception ignored){}
         attachments=new LinearLayout(this);attachments.setOrientation(1);draft.addView(attachments);renderAttachments();
@@ -114,7 +114,7 @@ public final class AssignmentActivity extends Activity {
             13,R.color.muted,false);
         button(draft,"保存本机草稿",()->{save();Toast.makeText(this,"已保存到本机，未提交",Toast.LENGTH_SHORT).show();});
         if("USST".equals(source))button(draft,"准备提交到一网畅学",this::prepareSubmission);else if(cxEligible(i)){button(draft,"\u6253\u5f00\u5b66\u4e60\u901a\u4f5c\u4e1a",()->openCx(false));}else line(draft,"未核实本学期作业来源，暂仅保留本机草稿。",14,R.color.warning,false);
-        button(draft,"清除本机草稿",()->new AlertDialog.Builder(this).setMessage("清除该作业在本机的文字和图片草稿？")
+        button(draft,"清除本机草稿",()->new AssignmentChrome.Dialog(this).setMessage("清除该作业在本机的文字和图片草稿？")
             .setNegativeButton("取消",null).setPositiveButton("清除",(dialog,n)->{
             text.setText("");List<Uri> removed=new ArrayList<>(pictures);pictures.clear();save();for(Uri u:removed)releaseIfUnused(this,u);renderAttachments();
         }).show());
@@ -192,7 +192,7 @@ public final class AssignmentActivity extends Activity {
         if(list)link=i.getStringExtra("officialUrl");if(!SchoolSubmitActivity.allowed(link)){Toast.makeText(this,"未找到当前作业的学校授权入口",Toast.LENGTH_LONG).show();return;}
         final String taskLink=link;final ArrayList<String> urls=new ArrayList<>(),names=new ArrayList<>();
         for(Uri u:pictures){urls.add(u.toString());names.add(displayName(u));}
-        new AlertDialog.Builder(this).setTitle("准备正式提交").setMessage("将已选择的 "+urls.size()+" 张图片及作业文字加载到学校作业表单。确认交付前不会提交给老师。")
+        new AssignmentChrome.Dialog(this).setTitle("准备正式提交").setMessage("将已选择的 "+urls.size()+" 张图片及作业文字加载到学校作业表单。确认交付前不会提交给老师。")
             .setNegativeButton("取消",null).setPositiveButton("继续准备",(d,n)->{
                 Intent submit=new Intent(this,SchoolSubmitActivity.class).putExtra("url",taskLink).putExtra("listUrl",i.getStringExtra("officialUrl")).putExtra("title",i.getStringExtra("title")).putExtra("text",text.getText().toString()).putExtra("submissionKey",key).putStringArrayListExtra("pictures",urls).putStringArrayListExtra("names",names);
                 startActivityForResult(submit,603);
@@ -205,7 +205,7 @@ public final class AssignmentActivity extends Activity {
         String prior=SubmissionJournal.state(this,key);
         if(!statusOnly&&!prior.isBlank()){
             if("PENDING".equals(prior)&&!recovery){
-                new AlertDialog.Builder(this).setTitle("\u6838\u5bf9\u4e0a\u6b21\u4ea4\u4ed8")
+                new AssignmentChrome.Dialog(this).setTitle("\u6838\u5bf9\u4e0a\u6b21\u4ea4\u4ed8")
                     .setMessage("\u53ea\u6709\u5b98\u65b9\u660e\u786e\u663e\u793a\u672a\u63d0\u4ea4\uff0c\u4e14\u5168\u90e8\u9898\u76ee\u5747\u65e0\u5df2\u6709\u4f5c\u7b54\uff0c\u624d\u80fd\u6062\u590d\u8fd9\u6b21\u4ea4\u4ed8\u3002")
                     .setNegativeButton("\u53d6\u6d88",null).setPositiveButton("\u6838\u5bf9\u5e76\u7ee7\u7eed",(d,n)->openCx(false,true)).show();return;
             }

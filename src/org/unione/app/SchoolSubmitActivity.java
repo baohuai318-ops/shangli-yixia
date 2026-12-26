@@ -19,7 +19,7 @@ public final class SchoolSubmitActivity extends Activity {
     private boolean safeList(String url){return allowed(url)&&Uri.parse(url).getPath().matches("/course/[0-9]+/homework")&&Uri.parse(url).getQuery()==null;}
     private boolean official(Uri u){return "https".equals(u.getScheme())&&u.getUserInfo()==null&&"1906.usst.edu.cn".equals(u.getHost())&&(u.getPort()==-1||u.getPort()==443);}
     private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
-    private Button action(String t,Runnable r){Button b=new Button(this);b.setText(t);b.setAllCaps(false);b.setTextColor(getColor(R.color.accent));b.setElevation(0);b.setStateListAnimator(null);GradientDrawable d=new GradientDrawable();d.setColor(getColor(R.color.tint));d.setCornerRadius(dp(24));b.setBackground(d);b.setOnClickListener(v->r.run());return b;}
+    private Button action(String t,Runnable r){Button b=AssignmentChrome.button(this);b.setText(t);b.setOnClickListener(v->r.run());return b;}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);Intent i=getIntent();String source=i.getStringExtra("url");wanted=i.getStringExtra("title");listUrl=i.getStringExtra("listUrl");if(!safeList(listUrl))listUrl=safeList(source)?source:null;writing=i.getStringExtra("text");submissionKey=i.getStringExtra("submissionKey");pictures=i.getStringArrayListExtra("pictures");names=i.getStringArrayListExtra("names");
         if(writing==null)writing="";if(pictures==null)pictures=new ArrayList<>();if(names==null)names=new ArrayList<>();
@@ -31,7 +31,7 @@ public final class SchoolSubmitActivity extends Activity {
         TextView title=new TextView(this);title.setText(wanted);Chrome.type(title,24);title.setTextColor(getColor(R.color.ink));title.setPadding(0,dp(18),0,dp(8));root.addView(title);
         status=new TextView(this);status.setText("正在核对学校作业表单…");status.setTextSize(16);status.setTextColor(getColor(R.color.ink));status.setPadding(0,dp(12),0,dp(12));root.addView(status);
         TextView review=new TextView(this);review.setText("本次文字 "+writing.codePointCount(0,writing.length())+" 字 · "+pictures.size()+" 张图片");review.setTextColor(getColor(R.color.muted));root.addView(review);
-        send=action("正式交付作业",this::confirm);send.setEnabled(false);root.addView(send,-1,-2);
+        send=action("正式交付作业",this::confirm);AssignmentChrome.styleButton(send,true);send.setEnabled(false);root.addView(send,-1,-2);
         web=new WebView(this);web.setAlpha(0f);web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
         WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(true);settings.setSupportMultipleWindows(false);settings.setCacheMode(WebSettings.LOAD_NO_CACHE);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
@@ -44,6 +44,12 @@ public final class SchoolSubmitActivity extends Activity {
             public void onPermissionRequest(PermissionRequest request){request.deny();}
         });
         web.setWebViewClient(new WebViewClient(){
+            @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
+                if(v==web){web=null;generation++;WebRendererRecovery.dispose(v);
+                    fail(sending?"学校作业页面中断，提交状态待核对，请勿重复交付。":"学校作业页面暂时中断，请重新打开作业。");
+                }else WebRendererRecovery.dispose(v);
+                return true;
+            }
             public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){if(!r.isForMainFrame())return false;if(!official(r.getUrl())){fail("学校作业会话需要重新认证；未交付。");return true;}return false;}
             public void onPageFinished(WebView v,String url){if(!official(Uri.parse(url))){fail("未到达学校作业页面。");return;}poll(++generation);}
             public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError error){if(r.isForMainFrame())fail("学校作业页面读取失败；未确认交付。");}
@@ -181,9 +187,9 @@ public final class SchoolSubmitActivity extends Activity {
        """;
     private void confirm(){
         if(stopped)return;
-        if(sending&&confirmationOffered){new AlertDialog.Builder(this).setTitle("确认交付").setMessage("学校请求再次确认这次作业交付。").setNegativeButton("取消",null).setPositiveButton("正式确认",(d,n)->confirmSchool()).show();return;}
+        if(sending&&confirmationOffered){new AssignmentChrome.Dialog(this).setTitle("确认交付").setMessage("学校请求再次确认这次作业交付。").setNegativeButton("取消",null).setPositiveButton("正式确认",(d,n)->confirmSchool()).show();return;}
         if(!ready||sending)return;
-        new AlertDialog.Builder(this).setTitle("交付作业").setMessage("现在将实际向老师交付此作业。确认内容与附件无误后继续。").setNegativeButton("再检查",null).setPositiveButton("正式交付",(d,n)->sendNow()).show();
+        new AssignmentChrome.Dialog(this).setTitle("交付作业").setMessage("现在将实际向老师交付此作业。确认内容与附件无误后继续。").setNegativeButton("再检查",null).setPositiveButton("正式交付",(d,n)->sendNow()).show();
     }
     private void sendNow(){
         if(!ready||sending||stopped)return;if(!SubmissionJournal.put(this,submissionKey,"PENDING")){fail("无法记录交付状态，已停止。");return;}sending=true;submittedAt=android.os.SystemClock.elapsedRealtime();ready=false;send.setEnabled(false);status.setText("正在向学校交付作业，请等待回执…");
@@ -213,7 +219,7 @@ public final class SchoolSubmitActivity extends Activity {
     }
     private void verifiedReceipt(){
         if(stopped)return;stopped=true;SubmissionJournal.put(this,submissionKey,"VERIFIED");status.setText("学校已确认作业交付");setResult(RESULT_OK,new Intent().putExtra("submitted",true));send.setEnabled(false);
-        new AlertDialog.Builder(this).setTitle("作业已提交").setPositiveButton("完成",(d,n)->finish()).show();
+        new AssignmentChrome.Dialog(this).setTitle("作业已提交").setPositiveButton("完成",(d,n)->finish()).show();
     }
     private void fail(String note){if(stopped)return;stopped=true;ready=false;send.setEnabled(false);status.setText(note);handler.removeCallbacksAndMessages(null);}
     @Override protected void onDestroy(){stopped=true;handler.removeCallbacksAndMessages(null);if(web!=null){web.stopLoading();web.destroy();}super.onDestroy();}

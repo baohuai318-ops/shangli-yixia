@@ -126,7 +126,7 @@ public final class CxSubmitActivity extends Activity {
         draftScope=CxNativeDrafts.scope(this);draftBinding=CxNativeDrafts.hash(termKey,courseId,classId,workId,key,title);
         if(draftScope.isBlank()){Toast.makeText(this,"本机草稿存储暂不可用，请重试。",Toast.LENGTH_LONG).show();finish();return;}
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(18),dp(12),dp(18),dp(12));root.setBackgroundColor(getColor(R.color.paper));
-        Button back=new Button(this);back.setText("返回");back.setOnClickListener(v->onBackPressed());root.addView(back,-1,-2);
+        Button back=AssignmentChrome.button(this);back.setText("返回");back.setOnClickListener(v->onBackPressed());root.addView(back,-2,-2);
         root.addView(text(title,22,R.color.ink),-1,-2);
         int legacyLocalCount=i.getIntExtra("legacyLocalCount",0);
         if(!statusOnly&&!reviewOnly&&legacyLocalCount>0)root.addView(text("旧版的 "+Math.min(legacyLocalCount,10)+" 张本机草稿图片不会自动提交；请在对应题目重新选择附件。",12,R.color.muted),-1,-2);
@@ -134,12 +134,12 @@ public final class CxSubmitActivity extends Activity {
         review=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(1);
         prompt=text("",15,R.color.ink);body.addView(prompt,-1,-2);
         draftStatus=text("本机草稿自动保存",12,R.color.muted);body.addView(draftStatus,-1,-2);
-        clearDraft=new Button(this);clearDraft.setText("清除本机逐题草稿");clearDraft.setVisibility(View.GONE);clearDraft.setOnClickListener(v->clearNativeDraft());body.addView(clearDraft,-1,-2);
+        clearDraft=AssignmentChrome.button(this);clearDraft.setText("清除本机逐题草稿");clearDraft.setVisibility(View.GONE);clearDraft.setOnClickListener(v->clearNativeDraft());body.addView(clearDraft,-1,-2);
         if(statusOnly||reviewOnly)draftStatus.setVisibility(View.GONE);
         questionsPanel=new LinearLayout(this);questionsPanel.setOrientation(1);body.addView(questionsPanel,-1,-2);
-        retry=new Button(this);retry.setText("重新读取题目和公式图");retry.setVisibility(View.GONE);retry.setOnClickListener(v->retryForm());body.addView(retry,-1,-2);
+        retry=AssignmentChrome.button(this);retry.setText("重新读取题目和公式图");retry.setVisibility(View.GONE);retry.setOnClickListener(v->retryForm());body.addView(retry,-1,-2);
         review.addView(body);root.addView(review,new LinearLayout.LayoutParams(-1,0,1));
-        proceed=new Button(this);proceed.setAllCaps(false);proceed.setText("确认正式提交");proceed.setEnabled(false);proceed.setOnClickListener(v->confirmNative());root.addView(proceed,-1,-2);if(statusOnly||reviewOnly)proceed.setVisibility(View.GONE);
+        proceed=AssignmentChrome.button(this);proceed.setAllCaps(false);proceed.setText("确认正式提交");AssignmentChrome.styleButton(proceed,true);proceed.setEnabled(false);proceed.setOnClickListener(v->confirmNative());root.addView(proceed,-1,-2);if(statusOnly||reviewOnly)proceed.setVisibility(View.GONE);
         try{
             WebProfiles.prepare(false);
             web=new WebView(this);web.setAlpha(1f);web.setFocusable(false);web.setClickable(false);web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -153,20 +153,27 @@ public final class CxSubmitActivity extends Activity {
             web.setWebChromeClient(new WebChromeClient(){
                 @Override public boolean onJsConfirm(WebView view,String url,String message,JsResult result){
                     if(!live()||stage!=Stage.SENDING||!form(Uri.parse(url))||!providerPrompt(message)||providerConfirmRequested||providerConfirmed||!openNow()||!CxNativeDrafts.current(CxSubmitActivity.this,draftScope)||!"PENDING".equals(SubmissionJournal.state(CxSubmitActivity.this,key))){result.cancel();fail("学习通出现未知确认，未确认交付。");return true;}
-                    dialogOpen=true;new AlertDialog.Builder(CxSubmitActivity.this).setTitle("学习通确认").setMessage(message)
+                    dialogOpen=true;new AssignmentChrome.Dialog(CxSubmitActivity.this).setTitle("学习通确认").setMessage(message)
                         .setNegativeButton("取消",(d,n)->{dialogOpen=false;result.cancel();fail("已取消交付；请刷新作业核对。");})
                         .setPositiveButton("继续提交",(d,n)->{dialogOpen=false;if(!live()||stage!=Stage.SENDING||!form(current())||!openNow()||!CxNativeDrafts.current(CxSubmitActivity.this,draftScope)||!"PENDING".equals(SubmissionJournal.state(CxSubmitActivity.this,key))){result.cancel();fail("作答页或账号已变化，未确认交付。");return;}providerConfirmRequested=true;providerConfirmed=true;providerConfirmedAt=android.os.SystemClock.elapsedRealtime();result.confirm();scheduleReceipt(1800);})
                         .setOnCancelListener(d->{dialogOpen=false;result.cancel();fail("已取消交付；请刷新作业核对。");}).show();return true;
                 }
                 @Override public boolean onJsAlert(WebView view,String url,String message,JsResult result){
                     if(!live()||stage!=Stage.SENDING||!providerConfirmed||!official(Uri.parse(url))||message==null||message.isBlank()||message.length()>300){result.cancel();fail("出现未识别的学习通提示。");return true;}
-                    dialogOpen=true;new AlertDialog.Builder(CxSubmitActivity.this).setTitle("学习通提示").setMessage(message)
+                    dialogOpen=true;new AssignmentChrome.Dialog(CxSubmitActivity.this).setTitle("学习通提示").setMessage(message)
                         .setPositiveButton("核对提交状态",(d,n)->{dialogOpen=false;result.confirm();scheduleReceipt(300);})
                         .setOnCancelListener(d->{dialogOpen=false;result.cancel();fail("未确认交付，请刷新作业。");}).show();return true;
                 }
                 @Override public void onPermissionRequest(PermissionRequest req){req.deny();}
             });
             web.setWebViewClient(new WebViewClient(){
+                @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
+                    if(v==web){
+                        web=null;generation++;busy=false;WebRendererRecovery.dispose(v);
+                        fail(pending||providerConfirmRequested?"学习通页面中断，提交状态待核对，请勿重复提交。":"学习通页面暂时中断，请重新打开作业。");
+                    }else WebRendererRecovery.dispose(v);
+                    return true;
+                }
                 @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                     if(!r.isForMainFrame())return false;
                     Uri u=r.getUrl();
@@ -239,7 +246,7 @@ public final class CxSubmitActivity extends Activity {
                         draftCleared=true;draftDirty=false;keptDrafts.clear();CxNativeDrafts.clearWork(this,draftScope,key);
                         stage=Stage.STOPPED;pending=false;handler.removeCallbacksAndMessages(null);status.setText("学习通已确认提交");proceed.setEnabled(false);
                         setResult(RESULT_OK,new Intent().putExtra("submitted",true).putExtra("status",o.optString("status")));
-                        new AlertDialog.Builder(this).setTitle("作业已提交").setPositiveButton("完成",(d,n)->finish()).show();return;
+                        new AssignmentChrome.Dialog(this).setTitle("作业已提交").setPositiveButton("完成",(d,n)->finish()).show();return;
                     }
                     if(statusOnly&&"draft".equals(state)){fail("学习通当前显示已暂存草稿，尚未正式提交。");return;}
                     if(statusOnly&&"not-submitted".equals(state)){fail("学习通当前显示未提交，可能仍有自动保存的草稿；不会重复写入。");return;}
@@ -342,7 +349,7 @@ public final class CxSubmitActivity extends Activity {
         if(questions!=null&&questions.length()>0)beginQuestionNavigation();
         for(int i=0;questions!=null&&i<questions.length();i++){
             JSONObject q=questions.optJSONObject(i);if(q==null)continue;
-            LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(10),dp(10),dp(10),dp(14));
+            LinearLayout card=new LinearLayout(this);card.setOrientation(1);AssignmentChrome.card(card);
             card.addView(text((i+1)+" · "+q.optString("kind"),17,R.color.accent),-1,-2);
             String stem=q.optString("prompt");if(!stem.isBlank()){TextView tv=text(stem,15,R.color.ink);tv.setTextIsSelectable(true);card.addView(tv,-1,-2);addCopyPrompt(card,stem,q.optJSONArray("options"));}
             JSONArray choices=q.optJSONArray("options");for(int j=0;choices!=null&&j<choices.length();j++){JSONObject c=choices.optJSONObject(j);if(c!=null)card.addView(text(c.optString("letter")+". "+c.optString("text"),14,R.color.ink),-1,-2);}
@@ -454,7 +461,7 @@ public final class CxSubmitActivity extends Activity {
             JSONObject q=data.optJSONObject(n);if(q==null){fail("题目资料不完整。");return;}
             String id=q.optString("id"),kind=q.optString("kind");
             if(!id.matches("[0-9]{1,24}")||!seen.add(id)||!KINDS.contains(kind)){fail("题目身份不完整。");return;}
-            LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(10),dp(10),dp(10),dp(14));
+            LinearLayout card=new LinearLayout(this);card.setOrientation(1);AssignmentChrome.card(card);
             card.addView(text((n+1)+" · "+switch(kind){case "judge"->"判断题";case "single"->"单选题";case "multi"->"多选题";case "blank"->"填空题";default->"简答题";},17,R.color.accent),-1,-2);
             String stem=q.optString("prompt");if(!stem.isBlank()){TextView stemView=text(stem,15,R.color.ink);stemView.setTextIsSelectable(true);card.addView(stemView,-1,-2);addCopyPrompt(card,stem,q.optJSONArray("choices"));}
             JSONArray images=q.optJSONArray("images");
@@ -471,8 +478,8 @@ public final class CxSubmitActivity extends Activity {
             String retained=keptDrafts.getOrDefault(id,"");
             if("judge".equals(kind)){
                 RadioGroup options=new RadioGroup(this);options.setOrientation(RadioGroup.VERTICAL);
-                RadioButton yes=new RadioButton(this);yes.setId(View.generateViewId());yes.setText("A · TRUE（正确）");
-                RadioButton no=new RadioButton(this);no.setId(View.generateViewId());no.setText("B · FALSE（错误）");
+                RadioButton yes=new RadioButton(this);AssignmentChrome.option(yes);yes.setId(View.generateViewId());yes.setText("A · TRUE（正确）");
+                RadioButton no=new RadioButton(this);AssignmentChrome.option(no);no.setId(View.generateViewId());no.setText("B · FALSE（错误）");
                 options.addView(yes);options.addView(no);card.addView(options,-1,-2);
                 AnswerField f=new AnswerField(id,kind,null,options,yes.getId(),no.getId());fields.add(f);
                 if("TRUE".equals(retained))options.check(yes.getId());else if("FALSE".equals(retained))options.check(no.getId());
@@ -488,7 +495,7 @@ public final class CxSubmitActivity extends Activity {
                     JSONObject option=choices.optJSONObject(z);String letter=option==null?"":option.optString("letter"),label=option==null?"":option.optString("text");
                     if(!letter.equals(String.valueOf((char)('A'+z)))||label.isBlank()||label.length()>4000){fail("选项身份未能核对。");return;}
                     try{meta.put(new JSONObject().put("letter",letter).put("text",label));}catch(Exception e){fail("选项格式无效。");return;}
-                    CompoundButton b=single!=null?new RadioButton(this):new CheckBox(this);b.setId(View.generateViewId());b.setText(letter+" · "+label);
+                    CompoundButton b=single!=null?new RadioButton(this):new CheckBox(this);AssignmentChrome.option(b);b.setId(View.generateViewId());b.setText(letter+" · "+label);
                     options.addView(b,-1,-2);entries.put(letter,b);
                 }
                 card.addView(options,-1,-2);
@@ -505,14 +512,14 @@ public final class CxSubmitActivity extends Activity {
                 if(!retained.isEmpty())try{JSONObject saved=new JSONObject(retained);if(ids.toString().equals(saved.optJSONArray("ids").toString()))savedValues=saved.optJSONArray("values");}catch(Exception ignored){}
                 for(int z=0;z<ids.length();z++){
                     String name=ids.optString(z);if(!name.matches("(?i)answer"+id+"(?:[_-][0-9]{1,2})?")||!names.add(name)){fail("填空框身份未能核对。");return;}
-                    EditText editor=new EditText(this);editor.setSingleLine(true);editor.setHint("第 "+(z+1)+" 空");
+                    EditText editor=new EditText(this);AssignmentChrome.editor(editor);editor.setSingleLine(true);editor.setHint("第 "+(z+1)+" 空");
                     if(savedValues!=null)editor.setText(savedValues.optString(z));else if(!priorSaved&&data.length()==1&&ids.length()==1&&!writing.isBlank())editor.setText(writing);
                     card.addView(editor,-1,-2);editors.add(editor);
                     editor.addTextChangedListener(watcher());
                 }
                 fields.add(new AnswerField(id,kind,null,null,0,0,Map.of(),null,editors,ids));
             }else{
-                EditText editor=new EditText(this);editor.setGravity(android.view.Gravity.TOP|android.view.Gravity.START);
+                EditText editor=new EditText(this);AssignmentChrome.editor(editor);editor.setGravity(android.view.Gravity.TOP|android.view.Gravity.START);
                 editor.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
                 editor.setMinLines(3);editor.setHint("填写本题完整答案");
                 if(!retained.isEmpty())editor.setText(retained);else if(!priorSaved&&data.length()==1&&!writing.isBlank())editor.setText(writing);
@@ -521,8 +528,8 @@ public final class CxSubmitActivity extends Activity {
                 if(q.optBoolean("attachmentCapable")){
                     if(!recovery&&CxAttachmentUpload.sessionMatches(current().toString())){
                         LinearLayout rows=new LinearLayout(this);rows.setOrientation(1);card.addView(rows,-1,-2);attachmentRows.put(id,rows);
-                        Button pick=new Button(this);pick.setAllCaps(false);pick.setText("添加附件（图片 / 文件）");pick.setOnClickListener(v->pickAttachment(id));card.addView(pick,-1,-2);attachmentButtons.put(id,pick);
-                        Button camera=new Button(this);camera.setAllCaps(false);camera.setText("拍照添加");camera.setOnClickListener(v->takePhoto(id));card.addView(camera,-1,-2);cameraButtons.put(id,camera);
+                        Button pick=AssignmentChrome.button(this);pick.setAllCaps(false);pick.setText("添加附件（图片 / 文件）");pick.setOnClickListener(v->pickAttachment(id));card.addView(pick,-1,-2);attachmentButtons.put(id,pick);
+                        Button camera=AssignmentChrome.button(this);camera.setAllCaps(false);camera.setText("拍照添加");camera.setOnClickListener(v->takePhoto(id));card.addView(camera,-1,-2);cameraButtons.put(id,camera);
                         renderAttachments(id);
                     }else{
                         discardQuestionPhotos(id);selectedAttachments.remove(id);card.addView(text(recovery?"上次交付待核对，为防止重复上传，恢复作答时不启用附件。":"附件需要已授权的学习通网盘会话；当前仅支持文字。",12,R.color.muted),-1,-2);
@@ -535,10 +542,10 @@ public final class CxSubmitActivity extends Activity {
     }
     private void beginQuestionNavigation(){
         LinearLayout nav=new LinearLayout(this);nav.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        previousQuestion=new Button(this);previousQuestion.setText("上一题");previousQuestion.setOnClickListener(v->chooseQuestion(visibleQuestion-1));
-        nextQuestion=new Button(this);nextQuestion.setText("下一题");nextQuestion.setOnClickListener(v->chooseQuestion(visibleQuestion+1));
-        Button answerCard=new Button(this);answerCard.setText("答题卡");answerCard.setOnClickListener(v->openAnswerCard());
-        nav.addView(previousQuestion,new LinearLayout.LayoutParams(0,-2,1));nav.addView(answerCard,new LinearLayout.LayoutParams(0,-2,1));nav.addView(nextQuestion,new LinearLayout.LayoutParams(0,-2,1));
+        previousQuestion=AssignmentChrome.button(this);previousQuestion.setText("上一题");previousQuestion.setOnClickListener(v->chooseQuestion(visibleQuestion-1));
+        nextQuestion=AssignmentChrome.button(this);nextQuestion.setText("下一题");nextQuestion.setOnClickListener(v->chooseQuestion(visibleQuestion+1));
+        Button answerCard=AssignmentChrome.button(this);answerCard.setText("答题卡");answerCard.setOnClickListener(v->openAnswerCard());
+        nav.addView(previousQuestion,new LinearLayout.LayoutParams(0,-2,1));LinearLayout.LayoutParams middle=new LinearLayout.LayoutParams(0,-2,1);middle.setMargins(dp(6),0,dp(6),0);nav.addView(answerCard,middle);nav.addView(nextQuestion,new LinearLayout.LayoutParams(0,-2,1));
         questionPosition=text("",13,R.color.muted);questionPosition.setGravity(android.view.Gravity.CENTER);
         questionsPanel.addView(nav,-1,-2);questionsPanel.addView(questionPosition,-1,-2);
     }
@@ -568,10 +575,10 @@ public final class CxSubmitActivity extends Activity {
             }
             labels[i]="第 "+(i+1)+" 题"+indicator;
         }
-        new AlertDialog.Builder(this).setTitle("答题卡").setSingleChoiceItems(labels,visibleQuestion,(dialog,index)->{dialog.dismiss();chooseQuestion(index);}).setNegativeButton("取消",null).show();
+        new AssignmentChrome.Dialog(this).setTitle("答题卡").setSingleChoiceItems(labels,visibleQuestion,(dialog,index)->{dialog.dismiss();chooseQuestion(index);}).setNegativeButton("取消",null).show();
     }
     private void addCopyPrompt(LinearLayout card,String stem,JSONArray choices){
-        Button copy=new Button(this);copy.setAllCaps(false);copy.setText("复制题干文字");copy.setOnClickListener(v->{
+        Button copy=AssignmentChrome.button(this);copy.setAllCaps(false);copy.setText("复制题干文字");copy.setOnClickListener(v->{
             StringBuilder plain=new StringBuilder(stem);
             for(int i=0;choices!=null&&i<choices.length();i++){JSONObject c=choices.optJSONObject(i);if(c!=null&&!c.optString("text").isBlank())plain.append("\n").append(c.optString("letter")).append(". ").append(c.optString("text"));}
             ClipboardManager clip=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
@@ -643,7 +650,7 @@ public final class CxSubmitActivity extends Activity {
         LinearLayout rows=attachmentRows.get(id);if(rows==null)return;rows.removeAllViews();
         for(CxAttachmentUpload.Input file:new ArrayList<>(selectedAttachments.getOrDefault(id,List.of()))){
             LinearLayout row=new LinearLayout(this);row.setOrientation(1);row.addView(text(file.name()+" · "+CxAttachmentPolicy.sizeText(file.size()),13,R.color.ink),-1,-2);
-            Button remove=new Button(this);remove.setAllCaps(false);remove.setText("移除此附件");remove.setOnClickListener(v->{
+            Button remove=AssignmentChrome.button(this);remove.setAllCaps(false);remove.setText("移除此附件");remove.setOnClickListener(v->{
                 if(stage!=Stage.READY||pending)return;List<CxAttachmentUpload.Input> items=selectedAttachments.get(id);if(items!=null){items.remove(file);CxPhotoProvider.delete(this,file.uri());if(items.isEmpty())selectedAttachments.remove(id);}renderAttachments(id);refreshReady();
             });row.addView(remove,-1,-2);rows.addView(row,-1,-2);
         }
@@ -761,7 +768,7 @@ public final class CxSubmitActivity extends Activity {
     }
     private void clearNativeDraft(){
         if(!live()||statusOnly||pending||fields.isEmpty()||!journalEditable())return;
-        new AlertDialog.Builder(this).setMessage("清除这些题目的本机草稿？不会修改学习通上的作答。")
+        new AssignmentChrome.Dialog(this).setMessage("清除这些题目的本机草稿？不会修改学习通上的作答。")
                 .setNegativeButton("取消",null).setPositiveButton("清除",(d,n)->{
                     if(!CxNativeDrafts.current(this,draftScope)){fail("账号已变化，请重新打开作业。");return;}
                     buildingFields=true;
@@ -777,7 +784,7 @@ public final class CxSubmitActivity extends Activity {
     }
     private void confirmNative(){
         if(!live()||stage!=Stage.READY||processingPhoto||!listNotSubmitted||!allImagesReady||collect(true)==null||!openNow()||!form(current())||!journalEditable())return;
-        new AlertDialog.Builder(this).setTitle("正式提交到学习通").setMessage((recovery?"上一回状态待确认；已重新核对了官方作业列表和全部空白答题框。确认本次重新作答并提交？\n\n":"")+(deadline==0?"\u5b98\u65b9\u672a\u663e\u793a\u622a\u6b62\u65f6\u95f4\uff0c\u5f53\u524d\u7b54\u9898\u9875\u53ef\u63d0\u4ea4\u3002\n\n":"")+"确认提交全部 "+fields.size()+" 道题的答案？"+(attachmentCount()>0?"\n将先把 "+attachmentCount()+" 个您选择的附件上传至学习通网盘，再写入原作业。":"")+"\n学习通可能在输入过程中自动保存，确认后会开始写入。")
+        new AssignmentChrome.Dialog(this).setTitle("正式提交到学习通").setMessage((recovery?"上一回状态待确认；已重新核对了官方作业列表和全部空白答题框。确认本次重新作答并提交？\n\n":"")+(deadline==0?"\u5b98\u65b9\u672a\u663e\u793a\u622a\u6b62\u65f6\u95f4\uff0c\u5f53\u524d\u7b54\u9898\u9875\u53ef\u63d0\u4ea4\u3002\n\n":"")+"确认提交全部 "+fields.size()+" 道题的答案？"+(attachmentCount()>0?"\n将先把 "+attachmentCount()+" 个您选择的附件上传至学习通网盘，再写入原作业。":"")+"\n学习通可能在输入过程中自动保存，确认后会开始写入。")
             .setNegativeButton("取消",null).setPositiveButton("确认交付",(d,n)->beginSubmission()).show();
     }
     private void beginSubmission(){
@@ -840,7 +847,7 @@ public final class CxSubmitActivity extends Activity {
             if("modal-wait".equals(state)){handler.postDelayed(this::step,300);return;}
             if(!"confirmation-required".equals(state)){fail("学习通显示未答完或未知提示，未确认交付。请核对状态。");return;}
             dialogOpen=true;
-            new AlertDialog.Builder(this).setTitle("学习通最终确认")
+            new AssignmentChrome.Dialog(this).setTitle("学习通最终确认")
                     .setMessage("学习通已显示 Submit？。确认交付全部 "+approvedAnswers.size()+" 道题的已核对答案？")
                     .setNegativeButton("取消",(d,n)->{dialogOpen=false;fail("已取消最终交付，请核对官方状态。");})
                     .setPositiveButton("确认提交",(d,n)->{
@@ -883,7 +890,7 @@ public final class CxSubmitActivity extends Activity {
         if(!live())return;uploadCanceled=true;flushDraft();stage=Stage.STOPPED;handler.removeCallbacksAndMessages(null);if(web!=null)web.stopLoading();
         if(proceed!=null)proceed.setEnabled(false);if(status!=null)status.setText(message);
         setResult(RESULT_CANCELED,new Intent().putExtra("pending",pending||recovery).putExtra("failure",message).putExtra("readOnlyState",statusOnly&&message.startsWith("学习通当前显示未提交")?"NOT_SUBMITTED":"UNKNOWN"));
-        new AlertDialog.Builder(this).setMessage(message).setPositiveButton("返回",(d,n)->finish()).show();
+        new AssignmentChrome.Dialog(this).setMessage(message).setPositiveButton("返回",(d,n)->finish()).show();
     }
     @Override protected void onPause(){flushDraft();super.onPause();}
     @Override public void onBackPressed(){flushDraft();if(pending&&stage!=Stage.STOPPED)fail("交付状态待确认，返回后请核对，勿重复提交。");else finish();}
