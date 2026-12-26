@@ -24,10 +24,6 @@ public final class CardRefreshService extends Service {
             WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setSupportMultipleWindows(false);s.setCacheMode(WebSettings.LOAD_NO_CACHE);
             CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
             web.setWebViewClient(new WebViewClient(){
-                @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
-                    if(v==web){web=null;WebRendererRecovery.dispose(v);finish(null);}else WebRendererRecovery.dispose(v);
-                    return true;
-                }
                 public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest q){
                     if(!q.isForMainFrame())return false;
                     Uri u=q.getUrl();String h=u.getHost();if(h==null||u.getUserInfo()!=null||!h.endsWith(".usst.edu.cn")){fallback();return true;}

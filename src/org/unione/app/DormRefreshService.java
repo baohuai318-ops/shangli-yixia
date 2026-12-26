@@ -50,10 +50,6 @@ public final class DormRefreshService extends Service {
             if(chrome.find())s.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "+chrome.group()+" Safari/537.36");
             CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
             web.setWebViewClient(new WebViewClient(){
-                @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
-                    if(v==web){web=null;WebRendererRecovery.dispose(v);fail("renderer");}else WebRendererRecovery.dispose(v);
-                    return true;
-                }
                 @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){
                     if(!req.isForMainFrame())return false;
                     Uri u=req.getUrl();

@@ -108,7 +108,7 @@ public final class CardSpendingService extends Service {
                 @Override public void onPageFinished(WebView v,String url){poll(++generation,0);}
                 @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())handler.post(()->fallback());}
                 @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){if(r.isForMainFrame())handler.post(()->fallback());}
-                @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail d){if(v==web){web=null;WebRendererRecovery.dispose(v);finish(null);}else WebRendererRecovery.dispose(v);return true;}
+                @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail d){handler.post(()->finish(null));return true;}
             });
             web.loadUrl(CARD);
             handler.postDelayed(()->finish(null),LIMIT);

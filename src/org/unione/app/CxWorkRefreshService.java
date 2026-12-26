@@ -244,10 +244,6 @@ public final class CxWorkRefreshService extends Service {
             if(chrome.find())s.setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "+chrome.group()+" Safari/537.36");
             s.setUseWideViewPort(true);CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(w,true);
             w.setWebViewClient(new WebViewClient(){
-                @Override public boolean onRenderProcessGone(WebView v,android.webkit.RenderProcessGoneDetail detail){
-                    if(v==job.web){job.web=null;WebRendererRecovery.dispose(v);fail(job,"同步暂时中断，请稍后重试。");}else WebRendererRecovery.dispose(v);
-                    return true;
-                }
                 @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){
                     if(!request.isForMainFrame())return false;
                     Uri target=request.getUrl();
