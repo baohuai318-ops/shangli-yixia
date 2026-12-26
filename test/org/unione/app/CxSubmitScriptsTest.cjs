@@ -169,14 +169,16 @@ function choices(opts={}){
        querySelectorAll:s=>s==='span.choice'+id+'.num_option'?[badge]:s==='.answer_p'?[answer]:[],
        click:()=>{mutations++;selected=isMulti?selected.includes(letter)?selected.replace(letter,''):selected+letter:letter;}});
     });
-    return {q:node('',{id:'question'+id,attrs:{data:id},querySelector:s=>s==='.colorShallow'?node(isMulti?'多选题':'单选题'):s==='.qtContent'?node('Synthetic options'):null,
+    return {q:node('',{id:'question'+id,attrs:{data:id},querySelector:s=>s==='.colorShallow'?node(opts.unknownType&&id==='221'?'编程题':opts.expanded?(isMulti?'（多选题，3分）':'（单选题，3分）'):(isMulti?'多选题':'单选题')):s==='.qtContent'?node(opts.expanded?'Synthetic problem '+id:'Synthetic options'):s==='.mark_name'?node('Synthetic homework'):null,
       querySelectorAll:s=>s===(isMulti?'[role=checkbox]':'[role=radio]')?(opts.ambiguous&&id==='202'?[nodes[0],nodes[0]]:nodes):[]}), selected:()=>selected};
  }
  const a=choice('201',false),b=choice('202',true);
  const blanks=[new w.HTMLInputElement('answer203_1',opts.savedBlank?'previous':''),new w.HTMLInputElement(opts.wrongId?'answer999_2':'answer203_2','')];
  const q=node('',{id:'question203',attrs:{data:'203'},querySelector:s=>s==='.colorShallow'?node('填空题'):s==='.qtContent'?node('Synthetic blanks'):null,querySelectorAll:s=>s==='input,textarea'?blanks:[]});
  const submit=node('Submit',{click:()=>submits++});
- const doc={readyState:'complete',title:'Synthetic homework',querySelectorAll:s=>s==='.questionLi'?[a.q,b.q,q]:s.startsWith('h1,')?[node('Synthetic homework')]:s.startsWith('button,a,')?[submit]:[]};
+ const rows=[a.q,b.q,q];if(opts.expanded)for(let i=204;i<=221;i++)rows.push(choice(String(i),false).q);
+ if(opts.hidden)rows[rows.length-1].getClientRects=()=>[];
+ const doc={readyState:'complete',title:'Synthetic homework',querySelectorAll:s=>s==='.questionLi'?(opts.partial?[a.q]:rows):s==='.infoHead'&&opts.expanded?[node('共21题')]:s.startsWith('h1,')?[node('Synthetic homework')]:s.startsWith('button,a,')?[submit]:[]};
  class DOMParser{parseFromString(){return {body:{querySelector:()=>null,querySelectorAll:()=>[]}};}}
  const context={window,document:doc,location:new URL(url.replace('/task','/dowork')),URL,DOMParser,getComputedStyle:()=>({display:'block',visibility:'visible'})};
  return {run:n=>JSON.parse(JSON.stringify(vm.runInNewContext(scripts[n],context))),count:()=>({mutations,submits}),a,b,blanks};
@@ -261,3 +263,16 @@ console.log('Attachment embed guards: explicit official metadata, existing-answe
 
 at=richAttachment();assert.equal(at.run('attachmentTextFill').state,'filled');assert.equal(at.run('attachmentTextSubmit').state,'awaiting-receipt');
 at=richAttachment({wrongText:true});assert.equal(at.run('attachmentTextFill').reason,'editor-mismatch');assert.equal(at.count().submits,0);
+
+// Synthetic 21-item form: Chinese count and scored labels, duplicate assignment
+// heading, full supported form, incomplete/hidden and unknown-type guards.
+let expanded=choices({expanded:true}),full=expanded.run('choiceInspect');
+assert.equal(full.state,'ready');assert.equal(full.questions.length,21);
+assert.equal(full.questions[0].prompt,'Synthetic problem 201');
+assert.equal(full.questions[20].prompt,'Synthetic problem 221');
+assert.equal(full.questions[0].kind,'single');assert.equal(full.questions[1].kind,'multi');
+assert.equal(full.questions[2].kind,'blank');
+assert.deepEqual(expanded.count(),{mutations:0,submits:0});
+for(const partial of [{partial:true},{hidden:true}])assert.equal(choices({expanded:true,...partial}).run('choiceInspect').reason,'question-count-mismatch');
+assert.equal(choices({expanded:true,unknownType:true}).run('choiceInspect').reason,'unsupported-question');
+console.log('21-question Chinese form, correct stems and unknown/partial form guards passed');

@@ -62,8 +62,27 @@ final class CxReviewScripts {
           if(!m)return '';if(m[2]&&Number(m[1])>Number(m[2]))return '';return m[1]+(m[2]?'/'+m[2]:'');
         };
         const digits=s=>/^[0-9]{1,5}(?:\\.[0-9]{1,3})?$/.test(s)?s:'';
-        const candidates=[...document.querySelectorAll('.questionLi,.singleQuesId,.questionBlock,.TiMu')].filter(visible);
-        const rows=candidates.filter(e=>!candidates.some(x=>x!==e&&x.contains(e)));
+        const allCandidates=[...document.querySelectorAll('.questionLi,.singleQuesId,.questionBlock,.TiMu')];
+        const direct=[...document.querySelectorAll('.questionLi')];
+        const candidates=direct.length?direct:allCandidates;
+        const counts=[];
+        for(const h of [...document.querySelectorAll('.infoHead'),...document.querySelectorAll('.questionCount,.question-count,.questionNum,.question-num,.questionIndex,.question-index')].filter(visible)){
+          const t=text(h);
+          for(const pattern of [/Number of questions\\s*[:：]\\s*(\\d+)/ig,/(?:题目数量|题目总数|试题总数|题目数|题数|总题数)\\s*[:：]\\s*(\\d+)/g,/共\\s*(\\d+)\\s*(?:道)?\\s*题/g,/第\\s*\\d+\\s*[／/]\\s*(\\d+)\\s*题/g])
+            for(const m of t.matchAll(pattern))counts.push(Number(m[1]));
+        }
+        for(const h of [...document.querySelectorAll('p,span,div')].filter(visible)){
+          if(candidates.some(q=>q===h||q.contains?.(h)))continue;
+          const m=text(h).match(/^(?:第\\s*\\d+\\s*[／/]\\s*(\\d+)\\s*题|共\\s*(\\d+)\\s*(?:道)?\\s*题)$/);
+          if(m)counts.push(Number(m[1]||m[2]));
+        }
+        const distinct=[...new Set(counts)],expected=distinct.length===1?distinct[0]:0;
+        const allRows=candidates.filter(e=>!candidates.some(x=>x!==e&&e.contains(x)));
+        // For review only, a page may keep all question panels in the DOM and hide
+        // inactive ones. Read those only when the explicit count matches.
+        const hiddenVerified=expected>0&&expected===allRows.length;
+        const rows=hiddenVerified?allRows:allRows.filter(visible);
+        const rowText=e=>clean(e?.innerText||e?.textContent||'');
         if(rows.length>80)return {state:'too-many'};
         let overall='',scoreAmbiguous=false;
         if(submitted&&!pending){
@@ -82,20 +101,28 @@ final class CxReviewScripts {
           }
           if(scores.length===1)overall=scores[0];else scoreAmbiguous=scores.length>1;
         }
-        const questions=[],seen=new Set();let existing=false,limited=false,total=0;
+        const questions=[],seen=new Set();let existing=false,limited=distinct.length>1||expected>0&&expected!==rows.length,total=0;
         for(const q of rows){
-          const stem=[...q.querySelectorAll('.qtContent,.mark_name,.mark_title,.Zy_TItle,.stemDiv .Picdiv,.questionContent,.stem_title,.workTextWrap')].find(visible);
+          let stem=null,prompt='';
+          for(const sel of ['.qtContent','.stemDiv .Picdiv','.Picdiv','.stemDiv','.questionContent','.stem_title','.subject_title','.stem','.mark_title','.Zy_TItle','.mark_name','.workTextWrap']){
+            const node=[...q.querySelectorAll(sel)].find(e=>hiddenVerified||visible(e));
+            if(!node)continue;
+            if(node.querySelector('.answerBg,.mark_letter,.stuAnswerContent,.myAnswer,.rightAnswer,.correctAnswer,textarea,input,button'))continue;
+            const value=rowText(node).slice(0,16000);
+            if(tidy(value)===tidy(c.title)||(!value&&!node.querySelectorAll('img').length))continue;
+            stem=node;prompt=value;break;
+          }
           if(!stem){limited=true;continue;}
-          const prompt=text(stem).slice(0,16000),images=stem.querySelectorAll('img').length;
+          const images=stem.querySelectorAll('img').length;
           if(!prompt&&!images){limited=true;continue;}
           const qid=(q.getAttribute('data')||q.id||'').replace(/^question/,'');if(qid&&seen.has(qid)){limited=true;continue;}if(qid)seen.add(qid);
-          const kind=text(q.querySelector('.colorShallow,.question-type,.stemGray')).slice(0,80);
-          const opts=[...q.querySelectorAll('.answerBg,ul.mark_letter > li,ul.qtDetail > li,.options li')].filter(visible);
+          const kind=rowText(q.querySelector('.colorShallow,.question-type,.stemGray')).slice(0,80);
+          const opts=[...q.querySelectorAll('.answerBg,ul.mark_letter > li,ul.qtDetail > li,.options li')].filter(e=>hiddenVerified||visible(e));
           const options=[],letters=new Set();
           for(const e of opts.filter(e=>!opts.some(x=>x!==e&&x.contains(e)))){
-            const letter=text(e.querySelector('.num_option,.letter,.option_num'))||text(e).match(/^([A-J])[.、\\s]/)?.[1]||'';
+            const letter=rowText(e.querySelector('.num_option,.letter,.option_num'))||rowText(e).match(/^([A-J])[.、\\s]/)?.[1]||'';
             const answer=e.querySelector('.answer_p,.option_content,.text');
-            const content=answer?text(answer):text(e).replace(/^[A-J][.、\\s]+/,'');
+            const content=answer?rowText(answer):rowText(e).replace(/^[A-J][.、\\s]+/,'');
             if(/^[A-J]$/.test(letter)&&content&&!letters.has(letter)&&content.length<=4000){letters.add(letter);options.push({letter,text:content});}
           }
           let myAnswer='';
@@ -130,7 +157,7 @@ final class CxReviewScripts {
           if(unique.length===1)return {state:'link',url:unique[0]};
           if(!draft&&!existing&&!explicitAction)return {state:'waiting'};
         }
-        return {state:'ready',questions,score:overall,scoreAmbiguous,feedback,draft,existing,limited,explicitAction};
+        return {state:'ready',questions,totalQuestions:expected,score:overall,scoreAmbiguous,feedback,draft,existing,limited:limited||expected>0&&questions.length!==expected,explicitAction};
       })()
       """;
 }

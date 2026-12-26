@@ -105,13 +105,25 @@ final class CxSubmitScripts {
         const qs=[...document.querySelectorAll('.questionLi')].filter(visible);
         if(qs.length===0)return {state:'waiting'};
         if(qs.length>40)return block('too-many-questions');
-        if(c.mode==='inspect'){
-          const head=[...document.querySelectorAll('.infoHead')].filter(visible);
-          if(head.length===1){
-            const total=original(head[0].innerText).match(/Number of questions\\s*[:：]\\s*([0-9]+)/i);
-            if(total&&Number(total[1])!==qs.length)return block('question-count-mismatch');
+        // Verify both Chinese and English headers in every mode, not only inspect.
+        // A hidden or paginated question set must never be treated as a complete form.
+        const allCount=document.querySelectorAll('.questionLi').length;
+        const totals=[];
+        const headerNodes=[...document.querySelectorAll('.infoHead'),...document.querySelectorAll('.questionCount,.question-count,.questionNum,.question-num,.questionIndex,.question-index')].filter(visible);
+        for(const h of headerNodes){
+          const t=original(h.innerText);
+          for(const pattern of [/Number of questions\\s*[:：]\\s*(\\d+)/ig,/(?:题目数量|题目总数|试题总数|题目数|题数|总题数)\\s*[:：]\\s*(\\d+)/g,/共\\s*(\\d+)\\s*(?:道)?\\s*题/g,/第\\s*\\d+\\s*[／/]\\s*(\\d+)\\s*题/g]){
+            for(const m of t.matchAll(pattern))totals.push(Number(m[1]));
           }
         }
+        // Some mobile layouts place the exact page indicator outside infoHead.
+        // Only use standalone counters outside question content.
+        for(const h of [...document.querySelectorAll('p,span,div')].filter(visible)){
+          if(qs.some(q=>q===h||q.contains?.(h)))continue;
+          const m=original(h.innerText).match(/^(?:第\\s*\\d+\\s*[／/]\\s*(\\d+)\\s*题|共\\s*(\\d+)\\s*(?:道)?\\s*题)$/);
+          if(m)totals.push(Number(m[1]||m[2]));
+        }
+        if(allCount!==qs.length||totals.some(n=>n!==qs.length))return block('question-count-mismatch');
         const closed=[...document.querySelectorAll('p,span,div,h2,h3')].filter(visible).map(e=>original(e.innerText)).filter(t=>t.length<100);
         if(closed.some(t=>/^(?:Expired|Homework expired|Submission closed|Not available|已截止|已结束|作业已截止|不可提交)$/i.test(t)))return block('submission-closed');
         const containsNonText=e=>!!e?.querySelector?.('img,video,audio,embed,object,iframe,table,a[href],svg,[data-objectid],[data-attachment]');
@@ -207,18 +219,30 @@ final class CxSubmitScripts {
           const id=idOf(q);
           if(!/^\\d{1,24}$/.test(id)||seen.has(id))return block('question-identity');
           seen.add(id);
-          const rawKind=clean(q.querySelector('.colorShallow')?.innerText).replace(/[（()）]/g,'').replace(/\\d+(?:\\.\\d+)?分$/,'');
+          const typeNodes=['.colorShallow','.question-type','.stemGray','.type_tit','.newZy_TItle'].map(sel=>q.querySelector(sel)).filter(visible);
+          const normalizeKind=t=>clean(t).replace(/^(?:第)?\\d+[.、：:]/,'').replace(/\\d+(?:\\.\\d+)?(?:分|points?|pts?)/ig,'').replace(/[（()）\\[\\]【】,，、:：;；]/g,'');
+          const kinds=typeNodes.map(n=>normalizeKind(n.innerText)).filter(Boolean);
+          const recognized=kinds.filter(k=>/^(?:判断题|判断|TrueorFalse|True\\/False|单选题|单项选择题|单选|单项选择|SingleChoice|SingleAnswer|MultipleChoice|多选题|多项选择题|多选|多项选择|MultipleAnswers|MultipleSelection|MultipleResponse|填空题|填空|FillintheBlank|FillintheBlanks|Fill-in-the-blank|Fill-in-the-blanks|简答题|问答题|主观题|论述题|简答|问答|ShortAnswer)$/i.test(k));
+          const rawKind=recognized[0]||kinds[0]||'';
           if(c.mode==='inspect'&&!rawKind)return block('question-type-loading');
-          const judge=/^(?:判断题|TrueorFalse|True\\/False)$/i.test(rawKind);
+          const judge=/^(?:判断题|判断|TrueorFalse|True\\/False)$/i.test(rawKind);
           const ambiguousEnglish=/^MultipleChoice$/i.test(rawKind);
-          const single=/^(?:单选题|单项选择题|SingleChoice|SingleAnswer)$/i.test(rawKind)||ambiguousEnglish&&[...q.querySelectorAll('[role=radio]')].some(visible)&&![...q.querySelectorAll('[role=checkbox]')].some(visible);
-          const multi=/^(?:多选题|多项选择题|MultipleAnswers|MultipleSelection|MultipleResponse)$/i.test(rawKind)||ambiguousEnglish&&[...q.querySelectorAll('[role=checkbox]')].some(visible)&&![...q.querySelectorAll('[role=radio]')].some(visible);
-          const blanks=/^(?:填空题|FillintheBlank|FillintheBlanks|Fill-in-the-blank|Fill-in-the-blanks)$/i.test(rawKind);
-          if(!judge&&!single&&!multi&&!blanks&&!/^(?:简答题|问答题|主观题|论述题|ShortAnswer)$/i.test(rawKind))return block('unsupported-question');
+          const single=/^(?:单选题|单项选择题|单选|单项选择|SingleChoice|SingleAnswer)$/i.test(rawKind)||ambiguousEnglish&&[...q.querySelectorAll('[role=radio]')].some(visible)&&![...q.querySelectorAll('[role=checkbox]')].some(visible);
+          const multi=/^(?:多选题|多项选择题|多选|多项选择|MultipleAnswers|MultipleSelection|MultipleResponse)$/i.test(rawKind)||ambiguousEnglish&&[...q.querySelectorAll('[role=checkbox]')].some(visible)&&![...q.querySelectorAll('[role=radio]')].some(visible);
+          const blanks=/^(?:填空题|填空|FillintheBlank|FillintheBlanks|Fill-in-the-blank|Fill-in-the-blanks)$/i.test(rawKind);
+          if(!judge&&!single&&!multi&&!blanks&&!/^(?:简答题|问答题|主观题|论述题|简答|问答|ShortAnswer)$/i.test(rawKind))return block('unsupported-question');
           if(q.querySelector('.stuAnswerContent,.stuAnswer,.studentAnswer'))return block('existing-response');
-          const heading=q.querySelector('.mark_name'),stem=q.querySelector('.qtContent'),questionBody=stem||heading;
+          // Priority is significant: actual question content precedes broad headings.
+          // Never expose or bind the assignment's overall title as a question stem.
+          let questionBody=null,prompt='';
+          for(const sel of ['.qtContent','.stemDiv .Picdiv','.Picdiv','.stemDiv','.questionContent','.stem_title','.subject_title','.stem','.mark_title','.Zy_TItle','.mark_name','.workTextWrap']){
+            const node=q.querySelector(sel);if(!visible(node))continue;
+            if(node.querySelector('.answerBg,.mark_letter,.stuAnswerContent,.myAnswer,.rightAnswer,.correctAnswer,textarea,input,button'))continue;
+            const value=original(node.innerText).slice(0,16000);
+            if(clean(value)===clean(c.title)||(!value&&!node.querySelectorAll('img').length))continue;
+            questionBody=node;prompt=value;break;
+          }
           if(!questionBody)return block('missing-question-text');
-          const prompt=original(questionBody.innerText).slice(0,16000);
           const photos=[...questionBody.querySelectorAll('img')];
           if(!prompt&&!photos.length)return block('missing-question-text');
           if((imagesTotal+=photos.length)>40)return block('too-many-images');
@@ -238,7 +262,7 @@ final class CxSubmitScripts {
               if(node.tagName!=='DIV'||node.getAttribute('aria-disabled')==='true'||node.disabled)return block('judgment-disabled');
               const labels=[...node.querySelectorAll('span.choice'+id+'.num_option')].filter(visible),answers=[...node.querySelectorAll('.answer_p')].filter(visible);
               if(labels.length!==1||answers.length!==1)return block('ambiguous-judgment');
-              const letter=original(labels[0].innerText),value=original(answers[0].innerText).toUpperCase();
+              const letter=original(labels[0].innerText),raw=original(answers[0].innerText).toUpperCase(),value=/^(?:TRUE|正确|对|√)$/.test(raw)?'TRUE':/^(?:FALSE|错误|错|×)$/.test(raw)?'FALSE':'';
               if(!((letter==='A'&&value==='TRUE')||(letter==='B'&&value==='FALSE'))||options[value])return block('unsupported-judgment');
               options[value]={node,label:labels[0],letter};
             }

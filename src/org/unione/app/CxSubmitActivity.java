@@ -32,6 +32,10 @@ public final class CxSubmitActivity extends Activity {
     private WebView web;private TextView status,prompt,draftStatus;private Button proceed,retry,clearDraft;
     private LinearLayout questionsPanel;private ScrollView review;
     private final List<AnswerField> fields=new ArrayList<>();
+    private final List<View> questionCards=new ArrayList<>();
+    private TextView questionPosition;
+    private Button previousQuestion,nextQuestion;
+    private int visibleQuestion;
     private final ArrayDeque<Formula> formulaQueue=new ArrayDeque<>();
     private final LinkedHashMap<String,String> keptDrafts=new LinkedHashMap<>();
     private String draftScope="",draftBinding="",draftForm="";
@@ -326,7 +330,7 @@ public final class CxSubmitActivity extends Activity {
 
     private void showReview(JSONObject data){
         if(!live()||!reviewOnly||!reviewWork(current())||!CxNativeDrafts.current(this,draftScope)){fail("账号或作业已变化，未读取详情。");return;}
-        stage=Stage.READY;handler.removeCallbacksAndMessages(null);questionsPanel.removeAllViews();proceed.setVisibility(View.GONE);
+        stage=Stage.READY;handler.removeCallbacksAndMessages(null);questionsPanel.removeAllViews();questionCards.clear();proceed.setVisibility(View.GONE);
         String label=reviewStatus.isBlank()?"状态未核验":reviewStatus;
         status.setText("学习通作业 · "+label);prompt.setText("官方详情（仅查看）");
         if(data.optBoolean("draft"))questionsPanel.addView(text("学习通显示已有暂存草稿，尚未正式提交。",14,R.color.accent),-1,-2);
@@ -335,6 +339,7 @@ public final class CxSubmitActivity extends Activity {
         else if("submitted".equals(reviewState))questionsPanel.addView(text(data.optBoolean("scoreAmbiguous")?"本页得分存在歧义，未确认总分。":"本页未读取到官方总分。",14,R.color.muted),-1,-2);
         String feedback=data.optString("feedback");if(!feedback.isBlank()){TextView comment=text("教师评语：\n"+feedback,16,R.color.ink);comment.setTextIsSelectable(true);questionsPanel.addView(comment,-1,-2);}
         JSONArray questions=data.optJSONArray("questions");
+        if(questions!=null&&questions.length()>0)beginQuestionNavigation();
         for(int i=0;questions!=null&&i<questions.length();i++){
             JSONObject q=questions.optJSONObject(i);if(q==null)continue;
             LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(10),dp(10),dp(10),dp(14));
@@ -345,9 +350,13 @@ public final class CxSubmitActivity extends Activity {
             String answer=q.optString("myAnswer");if(!answer.isBlank()){TextView tv=text("我的作答：\n"+answer,14,R.color.ink);tv.setTextIsSelectable(true);card.addView(tv,-1,-2);}
             String earned=q.optString("score");if(!earned.isBlank())card.addView(text("本题得分 "+earned,14,R.color.accent),-1,-2);
             String comment=q.optString("feedback");if(!comment.isBlank()){TextView tv=text("教师批语：\n"+comment,14,R.color.ink);tv.setTextIsSelectable(true);card.addView(tv,-1,-2);}
-            questionsPanel.addView(card,-1,-2);
+            questionsPanel.addView(card,-1,-2);questionCards.add(card);
         }
-        if(data.optBoolean("limited"))questionsPanel.addView(text("部分题目结构未能核验，仅展示已读取内容。",13,R.color.muted),-1,-2);
+        finishQuestionNavigation();
+        if(data.optBoolean("limited")){
+            int count=data.optInt("totalQuestions"),loaded=questions==null?0:questions.length();
+            questionsPanel.addView(text(count>0?"已读取 "+loaded+" / "+count+" 题；尚有题目未完整核验。":"部分题目结构未能核验，仅展示已读取内容。",13,R.color.muted),-1,-2);
+        }
         if(data.optBoolean("explicitAction"))questionsPanel.addView(text("官方页面显示撤回或重交入口，但学习通撤回接口尚未验证；本页不会编辑或撤回任何已交作业。",13,R.color.muted),-1,-2);
     }
     private void resetFormWait(){
@@ -368,7 +377,8 @@ public final class CxSubmitActivity extends Activity {
     private static String formReason(String why){
         return switch(why){
             case "existing-response" -> "学习通中检测到已有作答。为了避免覆盖，请先检查原作答。";
-            case "unsupported-question","unsupported-judgment","unsupported-choice" -> "该作业包含尚不支持的题型，暂不提交。";
+            case "unsupported-question" -> "本页出现未识别的题型标记，暂不能确认完整作答。";
+            case "unsupported-judgment","unsupported-choice" -> "本页选项结构或内容尚未完整识别，暂不能确认作答。";
             case "submission-closed" -> "学习通显示作答已截止，无法提交。";
             case "untrusted-route","work-identity","untrusted-form" -> "没有核对到原作业的官方作答表单。";
             case "deadline-invalid","ambiguous-deadline" -> "学校公布的作答时间无法核对，暂不提交。";
@@ -429,7 +439,7 @@ public final class CxSubmitActivity extends Activity {
         buildingFields=true;draftDirty=false;
         draftStatus.setText(priorSaved&&!keptDrafts.isEmpty()?"已恢复本机逐题草稿":"本机草稿自动保存");
         clearDraft.setVisibility(View.VISIBLE);
-        rendering=true;allImagesReady=false;imagesFailed=false;fields.clear();formulaQueue.clear();attachmentRows.clear();attachmentButtons.clear();cameraButtons.clear();questionsPanel.removeAllViews();
+        rendering=true;allImagesReady=false;imagesFailed=false;fields.clear();formulaQueue.clear();attachmentRows.clear();attachmentButtons.clear();cameraButtons.clear();questionsPanel.removeAllViews();questionCards.clear();
         final int round=++captureRound;
         handler.postDelayed(()->{
             if(live()&&stage==Stage.READY&&rendering&&round==captureRound){
@@ -438,6 +448,7 @@ public final class CxSubmitActivity extends Activity {
             }
         },CAPTURE_WAIT);
         prompt.setText("逐题填写并核对（共 "+data.length()+" 题）");retry.setVisibility(View.GONE);proceed.setEnabled(false);
+        beginQuestionNavigation();
         Set<String> seen=new HashSet<>();
         for(int n=0;n<data.length();n++){
             JSONObject q=data.optJSONObject(n);if(q==null){fail("题目资料不完整。");return;}
@@ -518,9 +529,46 @@ public final class CxSubmitActivity extends Activity {
                     }
                 }else{discardQuestionPhotos(id);selectedAttachments.remove(id);}
             }
-            questionsPanel.addView(card,-1,-2);
+            questionsPanel.addView(card,-1,-2);questionCards.add(card);
         }
-        buildingFields=false;captureNext();
+        finishQuestionNavigation();buildingFields=false;captureNext();
+    }
+    private void beginQuestionNavigation(){
+        LinearLayout nav=new LinearLayout(this);nav.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        previousQuestion=new Button(this);previousQuestion.setText("上一题");previousQuestion.setOnClickListener(v->chooseQuestion(visibleQuestion-1));
+        nextQuestion=new Button(this);nextQuestion.setText("下一题");nextQuestion.setOnClickListener(v->chooseQuestion(visibleQuestion+1));
+        Button answerCard=new Button(this);answerCard.setText("答题卡");answerCard.setOnClickListener(v->openAnswerCard());
+        nav.addView(previousQuestion,new LinearLayout.LayoutParams(0,-2,1));nav.addView(answerCard,new LinearLayout.LayoutParams(0,-2,1));nav.addView(nextQuestion,new LinearLayout.LayoutParams(0,-2,1));
+        questionPosition=text("",13,R.color.muted);questionPosition.setGravity(android.view.Gravity.CENTER);
+        questionsPanel.addView(nav,-1,-2);questionsPanel.addView(questionPosition,-1,-2);
+    }
+    private void finishQuestionNavigation(){
+        if(!questionCards.isEmpty())chooseQuestion(0);
+    }
+    private void chooseQuestion(int index){
+        if(index<0||index>=questionCards.size())return;
+        visibleQuestion=index;
+        for(int i=0;i<questionCards.size();i++)questionCards.get(i).setVisibility(i==index?View.VISIBLE:View.GONE);
+        if(questionPosition!=null)questionPosition.setText("第 "+(index+1)+" / "+questionCards.size()+" 题");
+        previousQuestion.setEnabled(index>0);nextQuestion.setEnabled(index<questionCards.size()-1);
+        if(review!=null)review.post(()->review.scrollTo(0,0));
+    }
+    private void openAnswerCard(){
+        if(questionCards.isEmpty())return;
+        String[] labels=new String[questionCards.size()];
+        Map<String,String> drafted=reviewOnly?Map.of():collect(false);
+        for(int i=0;i<labels.length;i++){
+            String indicator="";
+            if(!reviewOnly&&i<fields.size()){
+                AnswerField f=fields.get(i);
+                boolean complete;
+                if("blank".equals(f.kind()))complete=f.blanks().stream().allMatch(e->!e.getText().toString().isBlank());
+                else complete=drafted!=null&&drafted.containsKey(f.id())||!selectedAttachments.getOrDefault(f.id(),List.of()).isEmpty();
+                indicator=complete?" · 已作答":" · 未作答";
+            }
+            labels[i]="第 "+(i+1)+" 题"+indicator;
+        }
+        new AlertDialog.Builder(this).setTitle("答题卡").setSingleChoiceItems(labels,visibleQuestion,(dialog,index)->{dialog.dismiss();chooseQuestion(index);}).setNegativeButton("取消",null).show();
     }
     private void addCopyPrompt(LinearLayout card,String stem,JSONArray choices){
         Button copy=new Button(this);copy.setAllCaps(false);copy.setText("复制题干文字");copy.setOnClickListener(v->{
