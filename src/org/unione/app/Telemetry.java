@@ -20,7 +20,7 @@ import org.json.JSONObject;
 /** First-foreground-use daily aggregates. No campus data, persistent device ID, or background wakeup. */
 final class Telemetry {
     static final String LABEL="参与使用统计";
-    static final String DISCLOSURE="为了解每日活跃安装数和版本分布，上理一下每天首次使用时在前台发送北京时间日期、当天随机去重码与应用版本；版本变化可再次同步，但当日仍只计一次。不发送姓名、学号、密码、课表、成绩、作业、设备标识或校园会话。服务处理连接所需 IP，但统计数据库不保存 IP 或精确访问时间。默认参与，可立即关闭，也可随时在设置关闭；不影响功能、公告和更新。";
+    static final String DISCLOSURE="为了解每日活跃安装数和版本分布，上理一下每天首次使用时在前台发送北京时间日期、当天随机去重码与应用版本；版本变化可再次同步，但当日仍只计一次。不发送姓名、学号、密码、课表、成绩、作业、设备标识或校园会话。服务处理连接所需 IP，但统计数据库不保存 IP 或精确访问时间。首次在设置内明确选择参与后才上报，可随时关闭；不影响功能、公告和更新。";
     private static final String PREFS="anonymous-usage";
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static final ExecutorService NET=Executors.newSingleThreadExecutor();
@@ -42,8 +42,8 @@ final class Telemetry {
             return "cdb621deecdbb0961819d76ecd7c4b1dd7becd4fe0ee7d1860a4dc4467b06665".contentEquals(hex);
         }catch(Exception e){return false;}
     }
-    static boolean enabled(Context c){return prefs(c).getBoolean("consent",true);}
-    private static boolean ready(Context c){return enabled(c)&&prefs(c).getBoolean("daily-disclosure-seen",false);}
+    static boolean enabled(Context c){return prefs(c).getBoolean("daily-disclosure-seen",false)&&prefs(c).getBoolean("consent",false);}
+    private static boolean ready(Context c){return enabled(c);}
     static void choose(Context c,boolean on){
         SharedPreferences.Editor edit=prefs(c).edit().putBoolean("consent",on).putBoolean("daily-disclosure-seen",true).remove("daily-secret");
         if(!on)edit.remove("token");

@@ -368,10 +368,10 @@ public class MainActivity extends Activity {
     private void usageNotice(){
         LinearLayout card=column();card.setBackground(ripple(getColor(R.color.surface),dp(20)));card.setPadding(dp(15),dp(12),dp(15),dp(10));
         card.addView(label("每日匿名使用统计",15,INK,true));spaceIf(card,3);
-        card.addView(label("仅统计日期、当天随机去重码与版本，默认参与，可随时关闭。",13,MUTED,false));
+        card.addView(label("仅统计日期、当天随机去重码与版本，您可选择参与或关闭。",13,MUTED,false));
         LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.END);TextView privacy=touch("了解详情",13,MUTED,()->PrivacyPolicy.show(this));privacy.setPadding(dp(8),dp(9),dp(8),dp(9));actions.addView(privacy);
         TextView off=touch("关闭统计",13,ACCENT,()->{Telemetry.choose(this,false);show();});off.setPadding(dp(10),dp(9),dp(10),dp(9));actions.addView(off);
-        TextView okay=touch("知道了",13,ACCENT,()->{Telemetry.choose(this,true);show();});okay.setPadding(dp(10),dp(9),dp(10),dp(9));actions.addView(okay);card.addView(actions);
+        TextView okay=touch("参与统计",13,ACCENT,()->{Telemetry.choose(this,true);show();});okay.setPadding(dp(10),dp(9),dp(10),dp(9));actions.addView(okay);card.addView(actions);
         body.addView(card,-1,-2);space(12);
     }
     private void attendancePanel(){
