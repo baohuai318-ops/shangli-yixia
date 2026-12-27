@@ -35,7 +35,7 @@ public final class RegistrarActivity extends Activity {
     private boolean entryPending,loginPagePresented,retryScheduled;
     private int entryGeneration,entryAttempts;
     private static final long ENTRY_TIMEOUT_MS=12000L;
-    private boolean syncing;
+    private volatile boolean syncing;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static final List<String> KINDS = List.of("schedule", "exams", "grades", "plan");
     private static final List<String> NAMES = List.of("课表", "考试", "成绩", "培养计划");
@@ -49,7 +49,7 @@ public final class RegistrarActivity extends Activity {
         String key=getIntent().getStringExtra("scheduleTerm");AcademicTerm term=AcademicTerm.identify(key==null?"":key);
         return term!=null&&term.key().equals(key)?term:null;
     }
-    private int nativeGeneration;private boolean ownerRecoveryAttempted; private boolean directPlan,planTried,directPlanFailed;
+    private volatile int nativeGeneration;private boolean ownerRecoveryAttempted; private boolean directPlan,planTried,directPlanFailed;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -205,7 +205,8 @@ public final class RegistrarActivity extends Activity {
         if (web == null) attachWebView();
         campusSignIn.prepare(web);
         navigationFailed = false;
-        authenticated=false;menuUrl=null;verifiedOwner="";ownerSession="";nativeGeneration++;
+        syncing=false;authenticated=false;menuUrl=null;verifiedOwner="";ownerSession="";nativeGeneration++;
+        for(var f:nativeCalls)f.cancel(true);nativeCalls.clear();
         readReady = false;
         read.setEnabled(false);
         read.setVisibility(android.view.View.GONE);
@@ -273,6 +274,7 @@ public final class RegistrarActivity extends Activity {
         syncing = true;
         fox.active(true); progress.setVisibility(android.view.View.VISIBLE);
         read.setVisibility(android.view.View.GONE);
+        retry.setVisibility(android.view.View.GONE);
         missing.clear();
         savedSections = 0;
         retriedSection = -1;
@@ -335,6 +337,9 @@ public final class RegistrarActivity extends Activity {
     private boolean ownedSession(){
         return !verifiedOwner.isEmpty()&&RegistrarDirect.sessionSame(CookieManager.getInstance()::getCookie,ownerSession);
     }
+    private boolean currentRead(int token,CookieManager jar,String baseline){
+        return RegistrarDirect.currentRead(()->syncing&&nativeGeneration==token&&!isFinishing()&&!isDestroyed(),jar::getCookie,baseline);
+    }
     private void verifyOwnerBeforeSync(){
         final int t=++nativeGeneration;final CookieManager jar=CookieManager.getInstance();final String baseline=jar.getCookie(RegistrarDirect.MENU),ua=web.getSettings().getUserAgentString();
         markOwnerPending();
@@ -353,17 +358,19 @@ public final class RegistrarActivity extends Activity {
                 if(t!=nativeGeneration||!syncing||isFinishing()||isDestroyed())return;
                 if(proof.isEmpty()||!RegistrarDirect.sessionSame(jar::getCookie,baseline)){setUnavailable("无法确认当前教务账号，请重试认证。");return;}
                 Repository.IO.execute(()->{
+                    if(t!=nativeGeneration||!syncing||isFinishing()||isDestroyed())return;
                     boolean changed=false,migrated=false,ok=false;
                     try{
                         AtomicFile f=store();JSONObject data=f.getBaseFile().exists()?new JSONObject(new String(f.readFully(),StandardCharsets.UTF_8)):new JSONObject();
                         boolean hadData=data.length()>0;String prior=data.optString("verifiedOwner"),transition=readOwnerTransition(this).optString("state");
                         changed="changed".equals(transition)||(prior.matches("[a-f0-9]{64}")&&!sameOwner(prior,proof));
                         migrated=!changed&&((hadData&&!prior.matches("[a-f0-9]{64}"))||"migrated".equals(transition));
+                        if(!currentRead(t,jar,baseline))throw new IOException("session");
                         if(changed){if(!writeOwnerTransition("changed",proof))throw new IOException("transition");}
                         else{if(migrated){if(!writeOwnerTransition("migrated",proof))throw new IOException("transition");if(!prior.matches("[a-f0-9]{64}"))data=new JSONObject();}
                         data.put("verifiedOwner",proof);
-                        if(!RegistrarDirect.sessionSame(jar::getCookie,baseline))throw new IOException("session");
-                        FileOutputStream os=f.startWrite();try{os.write(data.toString().getBytes(StandardCharsets.UTF_8));if(!RegistrarDirect.sessionSame(jar::getCookie,baseline))throw new IOException("session");f.finishWrite(os);ok=true;}catch(Exception e){f.failWrite(os);}}
+                        if(!currentRead(t,jar,baseline))throw new IOException("session");
+                        FileOutputStream os=f.startWrite();try{os.write(data.toString().getBytes(StandardCharsets.UTF_8));if(!currentRead(t,jar,baseline))throw new IOException("session");f.finishWrite(os);ok=true;}catch(Exception e){f.failWrite(os);}}
                     }catch(Exception ignored){}
                     final boolean reset=changed,legacy=migrated,accepted=ok;
                     handler.post(()->{
@@ -382,7 +389,11 @@ public final class RegistrarActivity extends Activity {
         final int token=++nativeGeneration;final CookieManager jar=CookieManager.getInstance();
         final String baseline=jar.getCookie(RegistrarDirect.MENU),ua=web.getSettings().getUserAgentString();
         if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)){setUnavailable("学校登录已失效，请重试认证。");return;}
-        if(!ownedSession()&&!ownerRecoveryAttempted){ownerRecoveryAttempted=true;verifyOwnerBeforeSync();return;}
+        if(!ownedSession()){
+            if(!ownerRecoveryAttempted){ownerRecoveryAttempted=true;verifyOwnerBeforeSync();}
+            else setUnavailable("学校登录状态已改变，请重新认证。");
+            return;
+        }
         final boolean details=getIntent().getBooleanExtra("planDetails",false);
         final AcademicTerm scheduleTerm=selectedScheduleTerm();
         final AcademicTerm currentScheduleTerm=TeachingCalendar.termFor(java.time.LocalDate.now(AcademicTerm.SHANGHAI));
@@ -408,7 +419,7 @@ public final class RegistrarActivity extends Activity {
             if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token||!resolved.add(kind))return;
             if(value==null){advance.run();return;}
             Repository.IO.execute(()->{
-                boolean accepted=accept(kind,value.toString(),requestedScheduleTerm,currentScheduleTerm,()->RegistrarDirect.sessionSame(jar::getCookie,baseline));
+                boolean accepted=accept(kind,value.toString(),requestedScheduleTerm,currentScheduleTerm,()->currentRead(token,jar,baseline));
                 handler.post(()->{
                     if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token)return;
                     if(accepted){if(saved.add(kind))savedSections++;if(value.optBoolean("complete")||(!details&&kind.equals("plan")&&value.optBoolean("nativePlanSummary")))nativeSaved.add(kind);else failures.put(kind,"partial");}else failures.put(kind,"cache");
@@ -424,7 +435,7 @@ public final class RegistrarActivity extends Activity {
                 JSONObject value=result;handler.post(()->collect.accept(kind,value));
             });
             jobs.put(kind,job);nativeCalls.add(job);
-            handler.postDelayed(()->{if(!syncing||isFinishing()||nativeGeneration!=token||resolved.contains(kind))return;java.util.concurrent.Future<?> pending=jobs.get(kind);failures.putIfAbsent(kind,"timeout");if(pending!=null)pending.cancel(true);collect.accept(kind,null);},details?34000L:22000L);
+            handler.postDelayed(()->{if(!syncing||isFinishing()||nativeGeneration!=token||resolved.contains(kind))return;java.util.concurrent.Future<?> pending=jobs.get(kind);failures.putIfAbsent(kind,"timeout");if(pending!=null)pending.cancel(true);collect.accept(kind,null);},details?40000L:kind.equals("schedule")?35000L:22000L);
         }
     }
 
