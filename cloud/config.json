@@ -1,22 +1,22 @@
 {
-  "revision": 21,
-  "expires": 1829844020,
+  "revision": 22,
+  "expires": 1829913537,
   "featureFlags": {
     "registrar": true,
     "USST": true,
     "CHAOXING": true
   },
   "latestVersion": {
-    "code": 45,
-    "name": "0.7.6",
-    "url": "https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.7.6.apk",
-    "sha256": "0b3d97de563d44fb58312900fe7abb80affdf9b035836fd40c74754eeeac7c02"
+    "code": 46,
+    "name": "0.7.7",
+    "url": "https://shangli-yixia-downloads.pages.dev/downloads/shangli-yixia-0.7.7.apk",
+    "sha256": "0ee6b8b712045cd8b0e267860abb8043369a2415f13f3c3911d702f2992d937b"
   },
   "selectors": {},
   "announcement": {
-    "id": "notice-21",
-    "title": "上理一下 0.7.6 更新",
-    "content": "优化课表周次边界，周课表和学期课表均支持切换学期。已选但尚未排课的课程可单独显示。各学期缓存独立保留，下学期具体数据以教务开放和本人同步结果为准。",
+    "id": "notice-22",
+    "title": "上理一下 0.7.7 更新",
+    "content": "修复首次登录或重新同步时部分课表、培养计划读取失败的情况；增加课表备用读取方式与异常数据处理，提升教务同步稳定性。建议更新后重新同步一次。",
     "popup": false
   },
   "announcements": [
@@ -36,6 +36,12 @@
       "id": "notice-20",
       "title": "上理一下 0.7.5 更新",
       "content": "优化学习通题干与题型识别、作业逐题交互；统一学习通和一网畅学作答与弹窗设计，改善 WebView 渲染恢复和底部导航动效，首页新增 112 条随机短句。部分官方动态单题页面仍需真机核验。建议在应用内更新。",
+      "popup": false
+    },
+    {
+      "id": "notice-21",
+      "title": "上理一下 0.7.6 更新",
+      "content": "优化课表周次边界，周课表和学期课表均支持切换学期。已选但尚未排课的课程可单独显示。各学期缓存独立保留，下学期具体数据以教务开放和本人同步结果为准。",
       "popup": false
     }
   ]
