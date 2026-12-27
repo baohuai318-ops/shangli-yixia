@@ -131,9 +131,11 @@ final class RegistrarDirect {
         return requested.key();
     }
     private static final class RouteFailure extends IOException {
-        final String fast,standard;
-        RouteFailure(String fast,String standard){super("schedule routes");this.fast=fast;this.standard=standard;}
+        final String fast,standard,prefix;
+        RouteFailure(String fast,String standard){this("S",fast,standard);}
+        RouteFailure(String prefix,String fast,String standard){super("read routes");this.prefix=prefix;this.fast=fast;this.standard=standard;}
     }
+    static IOException planRouteFailure(Exception legacy,Exception modern){return new RouteFailure("P",failureCode(legacy),failureCode(modern));}
     static String failureCode(Exception problem){
         if(problem instanceof RouteFailure route)return route.standard;
         if(problem instanceof java.net.SocketTimeoutException)return "timeout";
@@ -157,12 +159,12 @@ final class RegistrarDirect {
         };
     }
     static String diagnosticCode(Exception problem){
-        if(problem instanceof RouteFailure route)return "S-"+route.fast+"/"+route.standard;
+        if(problem instanceof RouteFailure route)return route.prefix+"-"+route.fast+"/"+route.standard;
         return failureCode(problem);
     }
     static String safeDiagnostic(String code){
         if(code==null)return "io_other";
-        if(code.matches("S-[a-z_]+/[a-z_]+")){
+        if(code.matches("[SP]-[a-z_]+/[a-z_]+")){
             String[] pieces=code.substring(2).split("/");
             if(knownDiagnostic(pieces[0])&&knownDiagnostic(pieces[1]))return code;
         }
@@ -172,7 +174,7 @@ final class RegistrarDirect {
         return Set.of("timeout","network","temporary_http","http_status","session","owner_shape","partial","cache","tree_shape","course_shape","row_shape","schedule_shape","term_shape","ambiguous","pagination","response_shape","json_shape","empty_rows","date_shape","io_other","plan_title","plan_parent","plan_number","plan_conflict","plan_id","plan_attrs","plan_pass","plan_nodes","plan_roots","plan_graph").contains(code);
     }
     static boolean retryable(Exception e){return Set.of("timeout","network","temporary_http").contains(failureCode(e));}
-    static String failureLabel(String code){if(code.startsWith("S-")&&code.contains("/"))code=code.substring(code.indexOf('/')+1);return switch(code){
+    static String failureLabel(String code){if((code.startsWith("S-")||code.startsWith("P-"))&&code.contains("/"))code=code.substring(code.indexOf('/')+1);return switch(code){
         case "timeout"->"连接超时";case "network"->"网络连接失败";case "temporary_http","http_status"->"教务接口暂不可用";
         case "session","owner_shape"->"认证状态需要确认";case "partial"->"仅读取到部分数据";case "cache"->"未能安全保存";
         case "tree_shape","course_shape","row_shape","schedule_shape","term_shape","ambiguous","pagination","response_shape","json_shape","empty_rows","date_shape","plan_title","plan_parent","plan_number","plan_conflict","plan_id","plan_attrs","plan_pass","plan_nodes","plan_roots","plan_graph"->"教务返回格式未兼容";

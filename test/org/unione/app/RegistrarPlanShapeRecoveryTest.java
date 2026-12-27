@@ -74,7 +74,13 @@ class RegistrarPlanShapeRecoveryTest {
         String conflict=repeatedInSameItem.replaceFirst("yxxf='5'","yxxf='7'");
         boolean rejectedConflict=false;try{RegistrarPlanDirect.syncTree(legacyRoot+conflict);}catch(java.io.IOException expected){rejectedConflict=true;}check(rejectedConflict);
         String extra="<li fxfyqjd_id='R'><p class='title1' id='literal-invalid-id' yxxf='5' yqzdxf='10' sftg='0'>未知&nbsp;</p></li>";
-        check(RegistrarPlanDirect.syncTree(legacyRoot+legacyChild+extra).partial());
+        // Noncanonical decorative renderers do not replace the exact old authoritative tree.
+        check(!RegistrarPlanDirect.syncTree(legacyRoot+legacyChild+extra).partial());
+        String alternative="<li fxfyqjd_id='R'><p id=\"pA\" class='title1' yxxf='0' yqzdxf='20' sftg='0'>备用渲染&nbsp;</p></li>";
+        check(RegistrarPlanDirect.syncTree(legacyRoot+legacyChild+alternative).modules().getJSONObject(0).getDouble("earned")==5);
+        check(RegistrarDirect.safeDiagnostic("P-plan_nodes/plan_conflict").equals("P-plan_nodes/plan_conflict"));
+        try{RegistrarPlanDirect.syncTree(root+node("R","D",attrs,"\"+dynamic+\"&nbsp;"));throw new AssertionError("expected diagnostic");}
+        catch(java.io.IOException expected){check(RegistrarDirect.diagnosticCode(expected).equals("P-plan_nodes/plan_title"));}
         try{RegistrarPlanDirect.tree(root+node("R","D",attrs,"\"+dynamic+\"&nbsp;"));throw new AssertionError("expected diagnostic");}
         catch(java.io.IOException expected){check(RegistrarDirect.diagnosticCode(expected).equals("plan_title"));}
         try{RegistrarDirect.scheduleWithFallback(()->{throw new java.io.IOException("wrong timetable semester");},()->{throw new java.io.IOException("unknown timetable slot");});throw new AssertionError("expected diagnostic");}
