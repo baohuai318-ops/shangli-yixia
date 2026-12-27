@@ -28,6 +28,20 @@ final class RegistrarPlanDirect {
     private static final Pattern END=Pattern.compile("(?i)&nbsp;|&#(?:160|x0*a0);|\\x{a0}|</p\\s*>");
     private static final Pattern JOIN=Pattern.compile("([\"'])\\s*\\+\\s*([\"'])");
     private static final Pattern DYNAMIC_ID=Pattern.compile("p?[\"']\\s*\\+\\s*[A-Za-z_$][\\w.$]*\\s*\\+\\s*[\"']");
+    private static final Pattern LEGACY_NODE=Pattern.compile("<p class='title1' id='p([0-9A-Za-z_-]{1,100})' yxxf='([0-9.]*)' yqzdxf='([0-9.]*)' sftg='([01]*)'>\"\\s*\\+\\s*\"([^\"&<>]+)&nbsp;");
+    private static boolean templateId(String id,String attributes){
+        if(DYNAMIC_ID.matcher(id).matches())return true;
+        // Generated JS template IDs include quote/concatenation delimiters,
+        // sometimes bracket notation. They do not identify actual modules.
+        if(id.startsWith("p")&&id.contains("+")&&(id.contains("\"")||id.contains("'")))return true;
+        return id.equals("p")&&Pattern.compile("(?i)\\bid\\s*=\\s*(['\"])p\\1\\s*\\+").matcher(attributes).find();
+    }
+    private static boolean planAttributes(Map<String,String> a){
+        return a.containsKey("yxxf")||a.containsKey("yqzdxf")||a.containsKey("sftg");
+    }
+    private static boolean explicitValues(Map<String,String> a){
+        return !a.getOrDefault("yxxf","").isBlank()||!a.getOrDefault("yqzdxf","").isBlank()||!a.getOrDefault("sftg","").isBlank();
+    }
     private static String title(String html,int start)throws IOException{
         Matcher end=END.matcher(html).region(start,Math.min(html.length(),start+1100));
         if(!end.find())throw new IOException("plan_title");
@@ -101,6 +115,86 @@ final class RegistrarPlanDirect {
         return row;
     }
     static Tree tree(String html)throws Exception{return tree(html,false);}
+    static Tree syncTree(String html)throws Exception{
+        Tree modern=null;Exception original=null;
+        try{modern=tree(html,true);if(!modern.partial())return modern;}catch(Exception e){original=e;}
+        try{
+            Tree legacy=legacyTree(html);
+            if(!legacy.partial()||modern==null)return legacy;
+        }catch(Exception ignored){}
+        if(modern!=null)return modern;
+        throw original==null?new IOException("tree_shape"):original;
+    }
+    private static String legacyParentAt(String html,int at)throws IOException{
+        Matcher p=PARENT.matcher(html).region(Math.max(0,at-3000),at);
+        int offset=-1;String parent=null;
+        while(p.find()){offset=p.start();parent=p.group(2);}
+        if(parent==null)throw new IOException("plan_parent");
+        // A second rendering inside the same list item may reuse its marker,
+        // but crossing an item boundary may not inherit it.
+        String prefix=html.substring(offset,at).toLowerCase(Locale.ROOT);
+        if(prefix.contains("</li")||prefix.contains("<li"))throw new IOException("plan_parent");
+        return parent;
+    }
+    /** Restore the exact 0.7.6 first-party tree shape, with modern identity and
+     * graph checks. Extra script templates are not real nodes. Unknown actual
+     * literal records are explicitly partial; contradictory data is rejected. */
+    private static Tree legacyTree(String html)throws Exception{
+        if(html==null||html.length()>MAX)throw new IOException("tree_shape");
+        Matcher m=LEGACY_NODE.matcher(html),p=PARENT.matcher(html);
+        Map<String,Node> nodes=new LinkedHashMap<>();
+        boolean parentFound=p.find();String parent=null;int parentOffset=-1,rows=0;
+        while(m.find()){
+            while(parentFound&&p.start()<m.start()){parent=p.group(2);parentOffset=p.start();parentFound=p.find();}
+            if(++rows>1536)throw new IOException("plan_nodes");
+            String earned=m.group(2),required=m.group(3),pass=m.group(4);
+            if(earned.isEmpty()&&required.isEmpty()&&pass.isEmpty())continue;
+            if(parent==null||m.start()-parentOffset>3000||earned.isEmpty()||required.isEmpty()||!pass.matches("[01]"))throw new IOException("plan_parent");
+            // Do not inherit a marker from another list item.
+            String prefix=html.substring(parentOffset,m.start()).toLowerCase(Locale.ROOT);
+            if(prefix.contains("</li")||prefix.contains("<li"))throw new IOException("plan_parent");
+            String label=m.group(5).trim();
+            if(label.isBlank()||label.length()>200)throw new IOException("plan_title");
+            Node n=new Node(m.group(1),parent,label,number(earned),number(required),pass);
+            Node old=nodes.get(n.id());
+            nodes.put(n.id(),old==null?n:mergeNode(old,n));
+        }
+        if(nodes.size()<2||nodes.size()>384)throw new IOException("plan_nodes");
+        boolean partial=false;
+        Matcher tags=TAG.matcher(html);
+        int previous=0;
+        while(tags.find()){
+            String attributes=unquote(tags.group(1));
+            Matcher a=ATTR.matcher(attributes);Map<String,String> fields=new HashMap<>();boolean duplicate=false;
+            while(a.find()){String value=a.group(2)==null?a.group(3):a.group(2);if(fields.putIfAbsent(a.group(1).toLowerCase(Locale.ROOT),value.trim())!=null)duplicate=true;}
+            if(!planAttributes(fields))continue;
+            String id=fields.getOrDefault("id","");int last=previous;previous=tags.end();
+            if(templateId(id,attributes)||!explicitValues(fields))continue;
+            if(!id.matches("p[0-9A-Za-z_-]{1,100}")){partial=true;continue;}
+            Node n=nodes.get(id.substring(1));
+            if(n==null){partial=true;continue;}
+            if(duplicate)throw new IOException("plan_attrs");
+            String par=legacyParentAt(html,tags.start());
+            if(!n.parent().equals(par))throw new IOException("plan_conflict");
+            Double earned=number(fields.get("yxxf")),required=number(fields.get("yqzdxf"));
+            String pass=fields.getOrDefault("sftg","");
+            if(earned!=null&&!earned.equals(n.earned())||required!=null&&!required.equals(n.required())||!pass.isBlank()&&!pass.equalsIgnoreCase("null")&&!pass.equals(n.pass()))throw new IOException("plan_conflict");
+            try{
+                String label=title(html,tags.end());
+                if(!label.equals(n.name()))throw new IOException("plan_conflict");
+            }catch(IOException e){if("plan_conflict".equals(e.getMessage()))throw e;}
+        }
+        Node root=null;Map<String,List<Node>> children=new LinkedHashMap<>();
+        for(Node n:nodes.values()){
+            if(n.parent().isEmpty()){if(root!=null)throw new IOException("plan_roots");root=n;}
+            else{if(!nodes.containsKey(n.parent())||n.id().equals(n.parent()))throw new IOException("plan_graph");children.computeIfAbsent(n.parent(),k->new ArrayList<>()).add(n);}
+        }
+        if(root==null||!children.containsKey(root.id()))throw new IOException("plan_roots");
+        JSONArray modules=new JSONArray();List<Node> leaves=new ArrayList<>();Set<String> seen=new HashSet<>();seen.add(root.id());
+        for(Node n:children.get(root.id()))visit(n,1,children,seen,modules,leaves);
+        if(seen.size()!=nodes.size()||leaves.isEmpty())throw new IOException("plan_graph");
+        return new Tree(leaves,modules,progress(root),partial,partial);
+    }
     // The reader can expose an explicitly partial snapshot. Strict callers never accept a damaged tree.
     private static Tree tree(String html,boolean recover)throws Exception{
         if(html==null||html.length()>MAX)throw new IOException("tree_shape");
@@ -120,11 +214,15 @@ final class RegistrarPlanDirect {
                 if(a.putIfAbsent(attr.group(1).toLowerCase(Locale.ROOT),value.trim())!=null)duplicate=true;
             }
             boolean title=Arrays.asList(a.getOrDefault("class","").split("\\s+")).contains("title1");
-            if(!title&&!a.containsKey("yxxf")&&!a.containsKey("yqzdxf")&&!a.containsKey("sftg"))continue;
+            // A title1 styling class is not by itself curriculum data.
+            if(!planAttributes(a))continue;
             if(++rawNodes>1536)throw new IOException("tree_shape");
             String id=a.getOrDefault("id","");int last=previous;previous=tag.end();
-            if(DYNAMIC_ID.matcher(id).matches())continue;
-            if(!id.matches("p[0-9A-Za-z_-]{1,100}")){partial=true;if(firstProblem==null)firstProblem="plan_id";continue;}
+            if(templateId(id,attributes))continue;
+            if(!id.matches("p[0-9A-Za-z_-]{1,100}")){
+                if(!explicitValues(a))continue;
+                partial=true;if(firstProblem==null)firstProblem="plan_id";continue;
+            }
             id=id.substring(1);
             try{
                 if(!title||duplicate)throw new IOException("plan_attrs");
@@ -408,7 +506,7 @@ final class RegistrarPlanDirect {
     static JSONObject readSummary(Function<String,String> cookies,String baseline,String ua)throws Exception{
         String html=fetch(RegistrarDirect.PLAN,null,cookies,baseline,ua);
         if(html.contains("authserver/login"))throw new IOException("session");
-        Tree tree=tree(html,true);
+        Tree tree=syncTree(html);
         return summary(tree);
     }
     private static JSONObject summary(Tree tree)throws JSONException{
@@ -417,7 +515,7 @@ final class RegistrarPlanDirect {
     }
     static JSONObject read(Function<String,String> cookies,String baseline,String ua)throws Exception{
         // The tree is authoritative even if category course queries fail; mark partial.
-        String html=fetch(RegistrarDirect.PLAN,null,cookies,baseline,ua);if(html.contains("authserver")||html.contains("authserver/login"))throw new IOException("session");Tree tree=tree(html,true);
+        String html=fetch(RegistrarDirect.PLAN,null,cookies,baseline,ua);if(html.contains("authserver")||html.contains("authserver/login"))throw new IOException("session");Tree tree=syncTree(html);
         // Never issue detail requests with uncertain leaf IDs. Keep the original bound on network fan-out.
         if(tree.damaged()||tree.leaves().size()>96)return summary(tree).put("detailsAttempted",true);
         JSONArray rows=new JSONArray();boolean complete=!tree.partial();String student=null;

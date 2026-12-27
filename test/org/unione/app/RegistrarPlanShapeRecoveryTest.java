@@ -63,6 +63,18 @@ class RegistrarPlanShapeRecoveryTest {
         }
         rejects(root+complete+emptyLegacy.replace("fxfyqjd_id='R'","fxfyqjd_id='OTHER'"));
         rejects(root+emptyDynamic);
+        String legacyRoot="<li fxfyqjd_id=''><p class='title1' id='pR' yxxf='5' yqzdxf='10' sftg='0'>\"+\"总览&nbsp;</p></li>";
+        String legacyChild="<li fxfyqjd_id='R'><p class='title1' id='pA' yxxf='5' yqzdxf='10' sftg='0'>\"+\"模块&nbsp;</p></li>";
+        String decoration="<p class='title1'>装饰标题</p>";
+        String scriptTemplate="<li fxfyqjd_id='R'><p class='title1' id='p\"+data[i].xfyqjd_id+\"' yxxf='5' yqzdxf='10' sftg='0'>\"+data[i].title+\"&nbsp;</p></li>";
+        String repeatedInSameItem=legacyChild.replace("</li>",legacyChild.substring(legacyChild.indexOf("<p"),legacyChild.lastIndexOf("</li>"))+"</li>");
+        check(!RegistrarPlanDirect.syncTree(legacyRoot+legacyChild+decoration).partial());
+        check(!RegistrarPlanDirect.syncTree(legacyRoot+scriptTemplate+legacyChild).partial());
+        check(!RegistrarPlanDirect.syncTree(legacyRoot+repeatedInSameItem).partial());
+        String conflict=repeatedInSameItem.replaceFirst("yxxf='5'","yxxf='7'");
+        boolean rejectedConflict=false;try{RegistrarPlanDirect.syncTree(legacyRoot+conflict);}catch(java.io.IOException expected){rejectedConflict=true;}check(rejectedConflict);
+        String extra="<li fxfyqjd_id='R'><p class='title1' id='literal-invalid-id' yxxf='5' yqzdxf='10' sftg='0'>未知&nbsp;</p></li>";
+        check(RegistrarPlanDirect.syncTree(legacyRoot+legacyChild+extra).partial());
         try{RegistrarPlanDirect.tree(root+node("R","D",attrs,"\"+dynamic+\"&nbsp;"));throw new AssertionError("expected diagnostic");}
         catch(java.io.IOException expected){check(RegistrarDirect.diagnosticCode(expected).equals("plan_title"));}
         try{RegistrarDirect.scheduleWithFallback(()->{throw new java.io.IOException("wrong timetable semester");},()->{throw new java.io.IOException("unknown timetable slot");});throw new AssertionError("expected diagnostic");}
