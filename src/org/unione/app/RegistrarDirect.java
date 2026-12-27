@@ -220,7 +220,7 @@ final class RegistrarDirect {
                     for(int j=0;j<parts.length;j++){
                         Matcher m=SLOT.matcher(parts[j].replaceAll("\\s+",""));if(!m.matches())throw new IOException("unknown timetable slot");
                         int a=integer(m.group(2)),b=m.group(3)==null?a:integer(m.group(3));String weeks=m.group(4);
-                        if(a<1||b<a||b>13||!weeks.matches("[0-9周单双()（）,，、~—至\\-]+")||!weeks.matches(".*[0-9].*"))throw new IOException("unknown week range");
+                        if(a<1||b<a||b>13||!Agenda.validWeeks(weeks))throw new IOException("unknown week range");
                         String meeting="周"+m.group(1).replace("天","日")+" 第"+a+(b==a?"":"-"+b)+"节 "+weeks,room=places.length==0?"":places[j].trim();
                         add(validated,code+"/"+meeting+"/"+room,row(name,code,t).put("meeting",meeting).put("room",room).put("credit",credit));
                     }

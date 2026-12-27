@@ -45,6 +45,12 @@ public final class RegistrarDirectTest {
         attempts[0]=0;rejects(()->RegistrarDirect.retryRead(()->{attempts[0]++;throw new java.io.IOException("session");}));check(attempts[0]==1);
         attempts[0]=0;rejects(()->RegistrarDirect.retryRead(()->{attempts[0]++;throw new java.io.IOException("temporary_http");}));check(attempts[0]==2);
         check(RegistrarDirect.failureLabel(RegistrarDirect.failureCode(new java.io.IOException("tree_shape"))).equals("教务返回格式未兼容"));
+        // Malformed weeks cannot crash the timetable renderer, or be marked as a valid course.
+        JSONObject badWeek=j(pending.toString()).put("sksj","星期三第1-2节{999999999999999999999999周}");
+        rejects(()->RegistrarDirect.parse("schedule",t,page(badWeek)));
+        JSONObject safeWeek=RegistrarDirect.parse("schedule",t,page(schedule,badWeek));
+        check(!safeWeek.getBoolean("complete")&&safeWeek.getJSONArray("rows").length()==2);
+        check(RegistrarDirect.parse("schedule",t,page(j(schedule.toString()).put("sksj","星期一第1节{1-16周(单周)}").put("jxdd","A201"))).getBoolean("complete"));
         JSONObject old=j("{\"TJLX\":\"1\",\"PM\":\"9\",\"NJZYRS\":\"100\",\"XNMC\":\"2025-2026\",\"XQMC\":\"2\",\"CZSJ\":\"2026-05-01 10:00:00\"}");
         JSONObject current=j(old.toString()).put("PM",8).put("CZSJ","2026-07-01 10:00:00");RegistrarDirect.Ranking rank=RegistrarDirect.parseRank(page(old,current));check(rank.rank()==8);check(rank.total()==100);check(rank.term().equals("2025-2026-2"));check(rank.statTime().equals("2026-07-01 10:00:00"));
         rejects(()->RegistrarDirect.parseRank(page(j(current.toString()).put("TJLX","2"))));rejects(()->RegistrarDirect.parseRank(page(current,j(current.toString()).put("PM",9))));rejects(()->RegistrarDirect.parseRank(page(j(current.toString()).put("PM",101))));
@@ -52,6 +58,11 @@ public final class RegistrarDirectTest {
         String tree="<li fxfyqjd_id=''><p class='title1' id='pROOT' yxxf='5' yqzdxf='10' sftg='0'>\" + \"测试专业&nbsp;</li>"+
             "<li fxfyqjd_id='ROOT'><p class='title1' id='pN1' yxxf='5' yqzdxf='10' sftg='0'>\" + \"模块&nbsp;</li>";
         RegistrarPlanDirect.Tree parsed=RegistrarPlanDirect.tree(tree);check(parsed.leaves().size()==1);check(parsed.modules().getJSONObject(0).getDouble("left")==5);check(parsed.modules().getJSONObject(0).getString("title").equals("模块"));
+        String sibling=tree.substring(tree.lastIndexOf("<li")).replace("pN1","pN2").replace("模块","模块&amp;模块");
+        RegistrarPlanDirect.Tree escaped=RegistrarPlanDirect.tree(tree+sibling);
+        check(escaped.leaves().size()==2&&escaped.leaves().get(1).name().equals("模块&模块"));
+        rejects(()->RegistrarPlanDirect.tree(tree+sibling.replace("fxfyqjd_id='ROOT'","").replace("&amp;","")));
+        rejects(()->RegistrarPlanDirect.tree(tree+sibling.replace("yxxf='5'","yxxf='?'").replace("&amp;","")));
         rejects(()->RegistrarPlanDirect.tree(tree.replace("fxfyqjd_id='ROOT'","fxfyqjd_id='missing'")));
         check(RegistrarPlanDirect.ownId("<label>学号：</label><p class='form-control-static'>1234567890</p>").equals("1234567890"));
         rejects(()->RegistrarPlanDirect.ownId("<label>姓名</label><p class='form-control-static'>1234567890</p>"));

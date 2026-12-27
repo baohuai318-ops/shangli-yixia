@@ -385,6 +385,9 @@ public final class RegistrarActivity extends Activity {
         if(!ownedSession()&&!ownerRecoveryAttempted){ownerRecoveryAttempted=true;verifyOwnerBeforeSync();return;}
         final boolean details=getIntent().getBooleanExtra("planDetails",false);
         final AcademicTerm scheduleTerm=selectedScheduleTerm();
+        final AcademicTerm currentScheduleTerm=TeachingCalendar.termFor(java.time.LocalDate.now(AcademicTerm.SHANGHAI));
+        final AcademicTerm requestedScheduleTerm=scheduleTerm!=null?scheduleTerm:currentScheduleTerm;
+        final AcademicTerm otherQueryTerm=AcademicTerm.now();
         final java.util.List<String> requested=scheduleTerm!=null?List.of("schedule"):details?List.of("plan"):KINDS;
         final java.util.Set<String> resolved=new java.util.HashSet<>(),saved=new java.util.HashSet<>();
         final java.util.Map<String,java.util.concurrent.Future<?>> jobs=new java.util.HashMap<>();
@@ -405,7 +408,7 @@ public final class RegistrarActivity extends Activity {
             if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token||!resolved.add(kind))return;
             if(value==null){advance.run();return;}
             Repository.IO.execute(()->{
-                boolean accepted=accept(kind,value.toString(),()->RegistrarDirect.sessionSame(jar::getCookie,baseline));
+                boolean accepted=accept(kind,value.toString(),requestedScheduleTerm,currentScheduleTerm,()->RegistrarDirect.sessionSame(jar::getCookie,baseline));
                 handler.post(()->{
                     if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token)return;
                     if(accepted){if(saved.add(kind))savedSections++;if(value.optBoolean("complete")||(!details&&kind.equals("plan")&&value.optBoolean("nativePlanSummary")))nativeSaved.add(kind);else failures.put(kind,"partial");}else failures.put(kind,"cache");
@@ -416,7 +419,7 @@ public final class RegistrarActivity extends Activity {
         for(String kind:requested){
             java.util.concurrent.Future<?> job=directIO.submit(()->{
                 JSONObject result=null;
-                try{RegistrarDirect.ReadQuery query=()->kind.equals("plan")?(details?RegistrarPlanDirect.read(jar::getCookie,baseline,ua):RegistrarPlanDirect.readSummary(jar::getCookie,baseline,ua)):RegistrarDirect.read(kind,scheduleTerm!=null?scheduleTerm:AcademicTerm.now(),jar::getCookie,baseline,ua);result=details?query.read():RegistrarDirect.retryRead(query);}
+                try{RegistrarDirect.ReadQuery query=()->kind.equals("plan")?(details?RegistrarPlanDirect.read(jar::getCookie,baseline,ua):RegistrarPlanDirect.readSummary(jar::getCookie,baseline,ua)):RegistrarDirect.read(kind,kind.equals("schedule")?requestedScheduleTerm:otherQueryTerm,jar::getCookie,baseline,ua);result=details?query.read():RegistrarDirect.retryRead(query);}
                 catch(Exception e){String code=RegistrarDirect.failureCode(e);failures.putIfAbsent(kind,code);android.util.Log.i("UniOnePerf","registrar-"+kind+" native-failure="+code);}
                 JSONObject value=result;handler.post(()->collect.accept(kind,value));
             });
@@ -445,7 +448,7 @@ public final class RegistrarActivity extends Activity {
         if(!proof.equals(verifiedOwner)||!RegistrarDirect.sessionSame(jar::getCookie,baseline))return false;
         ownerSession=baseline;return true;
     }
-    private boolean accept(String kind,String value,java.util.function.BooleanSupplier validSession){
+    private boolean accept(String kind,String value,AcademicTerm requestedScheduleTerm,AcademicTerm currentScheduleTerm,java.util.function.BooleanSupplier validSession){
         if(value==null||"null".equals(value))return false;
         String readSession=CookieManager.getInstance().getCookie(RegistrarDirect.MENU);
         if(!validSession.getAsBoolean()||!reverifyOwnerForRead(readSession)||!validSession.getAsBoolean()){
@@ -466,11 +469,9 @@ public final class RegistrarActivity extends Activity {
                 if (capture.has("modules") && capture.getJSONArray("modules").length()>0)
                     data.put("modules",capture.getJSONArray("modules"));
                 if(kind.equals("schedule")){
-                    AcademicTerm term=selectedScheduleTerm()!=null?selectedScheduleTerm():AcademicTerm.now();
-                    AcademicTerm current=TeachingCalendar.termFor(java.time.LocalDate.now(AcademicTerm.SHANGHAI));
-                    if(!ScheduleTermCache.apply(data,capture,term,current,System.currentTimeMillis()))return false;
+                    if(!ScheduleTermCache.apply(data,capture,requestedScheduleTerm,currentScheduleTerm,System.currentTimeMillis()))return false;
                 }else data.put(kind,merge(kind,data.optJSONArray(kind),rows,capture.optBoolean("complete"),capture.optString("term")));
-                if((capture.optBoolean("complete")||knownEmpty)&&(!kind.equals("schedule")||AcademicTerm.now().key().equals(capture.optString("term"))))data.put("updated-"+kind,System.currentTimeMillis());
+                if((capture.optBoolean("complete")||knownEmpty)&&(!kind.equals("schedule")||currentScheduleTerm.key().equals(capture.optString("term"))))data.put("updated-"+kind,System.currentTimeMillis());
                 if(planSummary)data.put("updated-plan-summary",System.currentTimeMillis());
                 if(!ownedSession()||!validSession.getAsBoolean())return false;
                 FileOutputStream output = file.startWrite();

@@ -47,6 +47,14 @@ public final class ScheduleTermCacheTest {
         JSONObject parsed=RegistrarDirect.parse("schedule",spring,new JSONObject().put("totalResult",1).put("items",new JSONArray().put(official)).toString());
         ok(parsed.getJSONArray("rows").getJSONObject(0).getString("meeting").equals("待排课"));
         ok(parsed.getJSONArray("rows").getJSONObject(0).getString("term").equals(spring.key()));
+        // A partly read, now-scheduled class must not leave a false pending label.
+        ok(ScheduleTermCache.apply(cache,capture(spring,true,row(spring,"Same course","待排课")),spring,fall,110));
+        ok(ScheduleTermCache.apply(cache,capture(spring,false,row(spring,"Same course","周三 第3-4节 1-16周")),spring,fall,111));
+        ok(termCount(cache,spring)==1);
+        ok(ScheduleTermCache.apply(cache,capture(spring,false,row(spring,"Same course","待排课")),spring,fall,112));
+        ok(termCount(cache,spring)==1);
+        ok(cache.getJSONObject("schedule-states").getJSONObject(spring.key()).getString("state").equals("partial"));
+        ok(termCount(cache,fall)==1&&termCount(cache,old)==1);
         System.out.println("ScheduleTermCacheTest: "+checks+" checks passed");
     }
 }
