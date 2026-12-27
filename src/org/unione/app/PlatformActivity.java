@@ -221,21 +221,7 @@ public class PlatformActivity extends Activity {
     }
 
     private Button toolbarButton(String text, boolean primary) {
-        Button button = new Button(this);
-        button.setText(text);
-        button.setTextSize(15);
-        button.setSingleLine();
-        button.setAllCaps(false);
-        button.setMinimumHeight(dp(48));
-        button.setPadding(dp(12), 0, dp(12), 0);
-        button.setTextColor(primary ? getColor(R.color.on_primary) : getColor(R.color.accent));
-        button.setStateListAnimator(null);
-        button.setElevation(0);
-        GradientDrawable fill = new GradientDrawable();
-        fill.setCornerRadius(getResources().getDimension(R.dimen.button_radius));
-        fill.setColor(primary ? getColor(R.color.accent) : getColor(R.color.surface));
-        button.setBackgroundTintList(null);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33000000), fill, null));
+        Button button = ButtonChrome.create(this,text,primary?ButtonChrome.Role.PRIMARY:ButtonChrome.Role.SURFACE);
         return button;
     }
 

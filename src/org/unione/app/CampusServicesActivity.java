@@ -42,7 +42,7 @@ public final class CampusServicesActivity extends Activity {
         LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setPadding(dp(16),dp(14),dp(16),dp(14));GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(dp(24));bg.setColor(getColor(R.color.surface));box.setBackground(bg);front.addView(box,-1,-2);
         status=text(box,"正在核对校园统一认证…",17,R.color.ink);
         found=text(box,"只读检查校园卡与宿舍服务，不提交充值或读取动态消费码。",14,R.color.muted);
-        Button retry=new Button(this);retry.setText("重新检查");retry.setAllCaps(false);retry.setTextColor(getColor(R.color.accent));retry.setOnClickListener(v->open());front.addView(retry,-1,-2);
+        Button retry=ButtonChrome.create(this,"重新检查",ButtonChrome.Role.TINT);retry.setOnClickListener(v->open());front.addView(retry,-1,-2);
         web=new WebView(this);web.setAlpha(0f);web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
         officialSignIn=new CampusSignIn(this,root,()->officialSignIn.submit(web,status));

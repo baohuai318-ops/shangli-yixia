@@ -173,7 +173,7 @@ public final class AssignmentActivity extends Activity {
         for(Uri u:new ArrayList<>(pictures)){
             LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
             TextView name=new TextView(this);name.setText(displayName(u));name.setTextColor(getColor(R.color.ink));name.setMaxLines(2);row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-            Button remove=new Button(this);remove.setText("移除");remove.setOnClickListener(v->{pictures.remove(u);save();releaseIfUnused(this,u);renderAttachments();});row.addView(remove);attachments.addView(row);
+            Button remove=ButtonChrome.create(this,"移除",ButtonChrome.Role.TINT);remove.setOnClickListener(v->{pictures.remove(u);save();releaseIfUnused(this,u);renderAttachments();});row.addView(remove);attachments.addView(row);
         }
     }
     void save(){

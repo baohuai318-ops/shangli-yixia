@@ -42,9 +42,7 @@ public final class RankActivity extends Activity {
         TextView v=new TextView(this);v.setText(s);Chrome.type(v,size);v.setTextColor(getColor(color));v.setPadding(dp(16),dp(10),dp(16),dp(8));return v;
     }
     private Button button(String name,Runnable action){
-        Button b=new Button(this);b.setText(name);b.setAllCaps(false);b.setElevation(0);b.setStateListAnimator(null);
-        b.setTextColor(getColor(R.color.accent));android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
-        bg.setColor(getColor(R.color.tint));bg.setCornerRadius(dp(20));b.setBackground(bg);b.setOnClickListener(v->action.run());return b;
+        Button b=ButtonChrome.create(this,name,ButtonChrome.Role.TINT);b.setOnClickListener(v->action.run());return b;
     }
 
     @Override public void onCreate(Bundle saved){

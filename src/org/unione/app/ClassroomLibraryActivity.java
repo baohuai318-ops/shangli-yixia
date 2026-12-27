@@ -31,7 +31,7 @@ public final class ClassroomLibraryActivity extends Activity {
     private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);Chrome.type(t,size);t.setTextColor(getColor(color));if(bold)t.setTypeface(null,1);t.setPadding(0,dp(4),0,dp(4));return t;}
     private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(getColor(color));d.setCornerRadius(dp(radius));return d;}
     private LinearLayout card(LinearLayout parent){LinearLayout b=column();b.setBackground(shape(R.color.surface,24));b.setPadding(dp(16),dp(14),dp(16),dp(14));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(12);parent.addView(b,lp);return b;}
-    private Button button(String label,boolean primary,Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextColor(getColor(primary?R.color.on_primary:R.color.accent));b.setBackground(shape(primary?R.color.accent:R.color.tint,22));b.setElevation(0);b.setStateListAnimator(null);b.setMinHeight(dp(44));b.setOnClickListener(v->action.run());return b;}
+    private Button button(String label,boolean primary,Runnable action){Button b=ButtonChrome.create(this,label,primary?ButtonChrome.Role.PRIMARY:ButtonChrome.Role.TINT);b.setOnClickListener(v->action.run());return b;}
     private void line(LinearLayout box,String title,String body){box.addView(text(title,17,R.color.ink,true));box.addView(text(body,15,R.color.muted,false));}
     private void title(String s){content.addView(text(s,30,R.color.ink,true));}
     private void space(LinearLayout box,int height){box.addView(new View(this),1,dp(height));}

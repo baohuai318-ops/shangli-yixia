@@ -36,7 +36,7 @@ public final class ClassroomScanActivity extends Activity implements SurfaceHold
         user=getIntent().getLongExtra("uid",-1);event=getIntent().getLongExtra("event",0);course=getIntent().getLongExtra("course",0);
         if(!TICKET.open(event,course,user,android.os.SystemClock.elapsedRealtime())){finish();return;}
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(getColor(R.color.paper));
-        back=new Button(this);back.setText("返回");back.setOnClickListener(v->finish());root.addView(back);
+        back=ButtonChrome.create(this,"‹ 返回",ButtonChrome.Role.BACK);back.setOnClickListener(v->finish());LinearLayout.LayoutParams backParams=new LinearLayout.LayoutParams(-2,-2);backParams.setMargins(ButtonChrome.dp(this,12),ButtonChrome.dp(this,8),0,0);root.addView(back,backParams);
         note=new TextView(this);Chrome.type(note,16);note.setTextColor(getColor(R.color.ink));
         note.setGravity(Gravity.CENTER);note.setPadding(16,24,16,24);
         note.setText("对准本节课的签到码，识别后由本人签到会话核对提交");root.addView(note);

@@ -1697,18 +1697,9 @@ public class MainActivity extends Activity {
     }
 
     private void action(String name, boolean primary, Runnable onClick) {
-        android.widget.Button view = new android.widget.Button(this);
-        view.setText(name);
-        view.setAllCaps(false);
-        view.setTextSize(16);
-        view.setTextColor(primary ? getColor(R.color.on_primary) : ACCENT);
-        view.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
-        view.setMinimumHeight(dp(52));
-        view.setPadding(dp(16), dp(12), dp(16), dp(12));
-        view.setStateListAnimator(null);
-        view.setElevation(0);
-        view.setBackgroundTintList(null);
-        view.setBackground(ripple(primary ? getColor(R.color.accent) : getColor(R.color.surface),dp(26)));
+        android.widget.Button view = ButtonChrome.create(this,name,primary?ButtonChrome.Role.PRIMARY:ButtonChrome.Role.SURFACE);
+        view.setTextSize(16);view.setMinHeight(dp(52));view.setMinimumHeight(dp(52));
+        view.setPadding(dp(16),dp(12),dp(16),dp(12));
         view.setOnClickListener(clicked -> onClick.run());
         LinearLayout.LayoutParams buttonParams=new LinearLayout.LayoutParams(-1,-2);buttonParams.topMargin=dp(6);buttonParams.bottomMargin=dp(2);body.addView(view,buttonParams);
     }

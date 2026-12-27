@@ -28,14 +28,7 @@ final class AssignmentChrome {
     }
     static Button button(Context c){Button b=new Button(c);styleButton(b,false);return b;}
     static void styleButton(Button b,boolean primary){
-        Context c=b.getContext();b.setAllCaps(false);b.setMinWidth(0);b.setMinimumWidth(0);
-        b.setMinHeight(dp(c,48));b.setMinimumHeight(dp(c,48));b.setTextSize(15);
-        b.setPadding(dp(c,12),dp(c,8),dp(c,12),dp(c,8));b.setElevation(0);b.setStateListAnimator(null);
-        b.setBackgroundTintList(null);b.setTextColor(states(c,primary?R.color.on_primary:R.color.accent,R.color.muted));
-        StateListDrawable fill=new StateListDrawable();
-        fill.addState(new int[]{-android.R.attr.state_enabled},shape(c,R.color.rule,22,0));
-        fill.addState(new int[]{},shape(c,primary?R.color.accent:R.color.tint,22,0));
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(primary?0x25ffffff:0x18a8334d),fill,null));
+        ButtonChrome.style(b,primary?ButtonChrome.Role.PRIMARY:ButtonChrome.Role.TINT);
     }
     static void option(CompoundButton b){
         Context c=b.getContext();b.setMinHeight(dp(c,48));b.setMinimumHeight(dp(c,48));b.setTextSize(15);

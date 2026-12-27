@@ -84,8 +84,7 @@ public final class TaskStatusActivity extends Activity {
         statusView.setTextSize(15);
         statusView.setText("正在核对学校作业状态…");
         root.addView(statusView,-1,-2);
-        Button back=new Button(this);
-        back.setText("取消");
+        Button back=ButtonChrome.create(this,"取消",ButtonChrome.Role.TINT);
         back.setOnClickListener(v->finish());
         root.addView(back,-2,-2);
         web=new WebView(this);

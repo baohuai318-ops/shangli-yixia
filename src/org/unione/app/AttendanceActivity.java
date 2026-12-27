@@ -317,14 +317,11 @@ public final class AttendanceActivity extends Activity {
         GradientDrawable d=new GradientDrawable();d.setColor(getColor(color));d.setCornerRadius(dp(radius));return d;
     }
     private Button button(String title,boolean primary,Runnable action){
-        Button b=new Button(this);b.setText(title);Chrome.type(b,14);b.setAllCaps(false);
-        b.setTextColor(getColor(primary?R.color.on_primary:R.color.accent));
-        b.setBackground(rounded(primary?R.color.accent:R.color.tint,20));
-        b.setStateListAnimator(null);b.setMinimumHeight(dp(44));b.setPadding(dp(12),dp(8),dp(12),dp(8));
+        Button b=ButtonChrome.create(this,title,primary?ButtonChrome.Role.PRIMARY:ButtonChrome.Role.TINT);
         b.setOnClickListener(v->action.run());return b;
     }
     private void gap(LinearLayout target,int height){View v=new View(this);target.addView(v,new LinearLayout.LayoutParams(-1,dp(height)));}
-    private void addButton(LinearLayout target,Button b){target.addView(b,new LinearLayout.LayoutParams(-1,dp(46)));}
+    private void addButton(LinearLayout target,Button b){target.addView(b,new LinearLayout.LayoutParams(-1,-2));}
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -338,12 +335,12 @@ public final class AttendanceActivity extends Activity {
         LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(18),dp(10),dp(18),dp(8));
         Button back=button("返回",false,this::finish);
-        bar.addView(back,new LinearLayout.LayoutParams(dp(68),dp(44)));
+        bar.addView(back,new LinearLayout.LayoutParams(-2,-2));
         TextView title=text("课堂签到",24,R.color.ink,true);
         title.setGravity(Gravity.CENTER);title.setAccessibilityHeading(true);
         bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         refresh=button("刷新",false,this::refreshNow);
-        bar.addView(refresh,new LinearLayout.LayoutParams(dp(68),dp(44)));
+        bar.addView(refresh,new LinearLayout.LayoutParams(-2,-2));
         root.addView(bar,new LinearLayout.LayoutParams(-1,-2));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);

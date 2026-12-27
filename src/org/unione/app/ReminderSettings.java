@@ -49,7 +49,7 @@ final class ReminderSettings {
     private static GradientDrawable bg(Activity a,int color,int radius){GradientDrawable g=new GradientDrawable();g.setColor(a.getColor(color));g.setCornerRadius(dp(a,radius));return g;}
     private static LinearLayout column(Activity a){LinearLayout l=new LinearLayout(a);l.setOrientation(1);return l;}
     private static LinearLayout card(Activity a,LinearLayout parent){LinearLayout b=column(a);b.setBackground(bg(a,R.color.surface,22));b.setPadding(dp(a,16),dp(a,12),dp(a,16),dp(a,12));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(a,12);parent.addView(b,lp);return b;}
-    private static Button button(Activity a,String label,Runnable action){Button b=new Button(a);b.setText(label);b.setAllCaps(false);b.setTextColor(a.getColor(R.color.accent));b.setElevation(0);b.setStateListAnimator(null);b.setBackground(bg(a,R.color.tint,18));b.setOnClickListener(v->action.run());return b;}
+    private static Button button(Activity a,String label,Runnable action){Button b=ButtonChrome.create(a,label,ButtonChrome.Role.TINT);b.setOnClickListener(v->action.run());return b;}
     private static void section(Activity a,LinearLayout root,String label){TextView t=text(a,label,18,R.color.ink,true);t.setPadding(0,dp(a,12),0,dp(a,8));root.addView(t);}
     private static void description(Activity a,LinearLayout root,String label){TextView t=text(a,label,13,R.color.muted,false);t.setPadding(0,dp(a,5),0,dp(a,8));root.addView(t);}
     private static Switch toggle(Activity a,String label,boolean checked){

@@ -57,27 +57,34 @@ public final class RegistrarActivity extends Activity {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         LinearLayout bar = new LinearLayout(this);
-        back = new Button(this);
-        back.setBackgroundResource(android.R.drawable.list_selector_background);
-        back.setTextColor(getColor(R.color.accent));
-        back.setStateListAnimator(null);
-        back.setText(getIntent().getBooleanExtra("startup", false) ? "稍后登录" : "返回");
+        bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        bar.setPadding(ButtonChrome.dp(this,12),ButtonChrome.dp(this,8),ButtonChrome.dp(this,12),ButtonChrome.dp(this,8));
+        boolean startup=getIntent().getBooleanExtra("startup",false);
+        back = ButtonChrome.create(this,startup?"‹ 稍后登录":"‹ 返回",ButtonChrome.Role.BACK);
         back.setOnClickListener(v -> finish());
-        read = new Button(this);
-        read.setText("同步教务");
+        read = ButtonChrome.create(this,"同步教务",ButtonChrome.Role.PRIMARY);
         read.setEnabled(false);
         read.setVisibility(android.view.View.GONE);
         read.setOnClickListener(v -> syncRegistrar());
-        retry = new Button(this);
-        retry.setText("重新认证");
+        retry = ButtonChrome.create(this,"重新认证",ButtonChrome.Role.TINT);
         retry.setVisibility(android.view.View.GONE);
         retry.setOnClickListener(v -> {
             markOwnerPending();open();
         });
-        bar.addView(back);
-        bar.addView(read, new LinearLayout.LayoutParams(0, -2, 1));
-        bar.addView(retry);
-        root.addView(bar);
+        // Keep all actions legible and tappable on narrow screens and large text.
+        boolean stack=getResources().getConfiguration().screenWidthDp<340||getResources().getConfiguration().fontScale>=1.35f;
+        if(stack){
+            LinearLayout top=new LinearLayout(this);top.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            top.addView(back,new LinearLayout.LayoutParams(0,-2,1));
+            LinearLayout.LayoutParams reauth=new LinearLayout.LayoutParams(0,-2,1);reauth.setMarginStart(ButtonChrome.dp(this,8));top.addView(retry,reauth);
+            bar.setOrientation(LinearLayout.VERTICAL);bar.addView(top,new LinearLayout.LayoutParams(-1,-2));
+            LinearLayout.LayoutParams action=new LinearLayout.LayoutParams(-1,-2);action.topMargin=ButtonChrome.dp(this,8);bar.addView(read,action);
+        }else{
+            bar.addView(back,new LinearLayout.LayoutParams(-2,-2));
+            LinearLayout.LayoutParams action=new LinearLayout.LayoutParams(0,-2,1);action.setMarginStart(ButtonChrome.dp(this,8));bar.addView(read,action);
+            LinearLayout.LayoutParams reauth=new LinearLayout.LayoutParams(-2,-2);reauth.setMarginStart(ButtonChrome.dp(this,8));bar.addView(retry,reauth);
+        }
+        root.addView(bar,new LinearLayout.LayoutParams(-1,-2));
         status = new TextView(this);
         int inset = (int)(16 * getResources().getDisplayMetrics().density);
         status.setPadding(inset + inset / 2, 0, inset, inset / 2);

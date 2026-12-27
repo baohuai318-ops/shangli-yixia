@@ -26,7 +26,7 @@ public final class TaskAttachmentActivity extends Activity {
     }
     private int dp(int d){return Math.round(d*getResources().getDisplayMetrics().density);}
     private TextView label(String value,int size,int color){TextView t=new TextView(this);t.setText(value);Chrome.type(t,size);t.setTextColor(getColor(color));t.setPadding(dp(16),dp(10),dp(16),dp(10));return t;}
-    private Button button(String text,Runnable onClick){Button t=new Button(this);t.setText(text);t.setAllCaps(false);t.setTextColor(getColor(R.color.accent));t.setElevation(0);t.setStateListAnimator(null);GradientDrawable b=new GradientDrawable();b.setColor(getColor(R.color.tint));b.setCornerRadius(dp(22));t.setBackground(b);t.setOnClickListener(v->onClick.run());return t;}
+    private Button button(String text,Runnable onClick){Button t=ButtonChrome.create(this,text,ButtonChrome.Role.TINT);t.setOnClickListener(v->onClick.run());return t;}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);url=getIntent().getStringExtra("url");name=getIntent().getStringExtra("name");
         if(!allowed(url)||name==null||name.isBlank()||name.length()>260){finish();return;}

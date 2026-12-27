@@ -67,18 +67,9 @@ final class CampusSignIn {
             onSubmit.run();
             return true;
         });
-        submit = new Button(activity);
-        submit.setText("登录");
+        submit = ButtonChrome.create(activity,"登录",ButtonChrome.Role.PRIMARY);
         submit.setTextSize(16);
-        submit.setTextColor(activity.getColor(R.color.on_primary));
-        submit.setAllCaps(false);
-        submit.setMinimumHeight(dp(52));
-        submit.setStateListAnimator(null);
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(activity.getColor(R.color.accent));
-        background.setCornerRadius(activity.getResources().getDimension(R.dimen.button_radius));
-        submit.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x33ffffff), background, null));
+        submit.setMinHeight(dp(52));submit.setMinimumHeight(dp(52));
         submit.setOnClickListener(v -> onSubmit.run());
         form.addView(submit, new LinearLayout.LayoutParams(-1, -2));
         TextView note = title("由上海理工大学验证，上理一下 不保存密码", 13, activity.getColor(R.color.muted));

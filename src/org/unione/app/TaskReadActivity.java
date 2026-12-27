@@ -26,7 +26,7 @@ public class TaskReadActivity extends Activity {
        WebProfiles.prepare(school);
        LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setGravity(Gravity.CENTER);root.setBackgroundColor(getColor(R.color.paper));
        status=new TextView(this);status.setText("正在读取作业正文…");status.setTextColor(getColor(R.color.ink));status.setTextSize(18);root.addView(status);
-       Button back=new Button(this);back.setText("取消");back.setOnClickListener(v->finish());root.addView(back,-2,-2);
+       Button back=ButtonChrome.create(this,"取消",ButtonChrome.Role.TINT);back.setOnClickListener(v->finish());root.addView(back,-2,-2);
        web=new WebView(this);web.setAlpha(0f);web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
        WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
        CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,!school);s.setCacheMode(WebSettings.LOAD_NO_CACHE);s.setSupportMultipleWindows(false);if(!school){java.util.regex.Matcher chrome=java.util.regex.Pattern.compile("Chrome/[0-9.]+").matcher(s.getUserAgentString());if(chrome.find()){s.setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "+chrome.group()+" Safari/537.36");s.setUseWideViewPort(true);}}

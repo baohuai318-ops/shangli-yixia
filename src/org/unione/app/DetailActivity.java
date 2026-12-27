@@ -44,7 +44,7 @@ public class DetailActivity extends Activity {
             }
         }
         if(active!=null){
-            Button apply=new Button(this);apply.setText("保存并刷新");apply.setOnClickListener(v->{
+            Button apply=ButtonChrome.create(this,"保存并刷新",ButtonChrome.Role.PRIMARY);apply.setOnClickListener(v->{
                 setResult(RESULT_OK,new Intent().putExtra("active",active).putExtra("ids",getIntent().getStringArrayExtra("ids")));finish();
             });content.addView(apply);
         }
