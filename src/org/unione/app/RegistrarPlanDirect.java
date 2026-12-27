@@ -20,7 +20,7 @@ final class RegistrarPlanDirect {
     private static final int MAX=4*1024*1024;
     record Node(String id,String parent,String name,Double earned,Double required,String pass){}
     record Tree(List<Node> leaves,JSONArray modules,JSONObject root,boolean partial,boolean damaged){}
-    private record RequirementMirror(String id,String parent,Double required,String pass){}
+    private record RequirementMirror(String id,String parent,Double earned,Double required,String pass){}
     private record EmptyTemplate(String id,String parent,String name){}
     private static final Pattern TAG=Pattern.compile("(?i)<p\\b([^<>]{0,4096})>");
     private static final Pattern ATTR=Pattern.compile("(?i)(?:^|\\s)([a-z][a-z0-9_-]*)\\s*=\\s*(?:'([^']*)'|\"([^\"]*)\")");
@@ -32,6 +32,7 @@ final class RegistrarPlanDirect {
         Matcher end=END.matcher(html).region(start,Math.min(html.length(),start+1100));
         if(!end.find())throw new IOException("plan_title");
         String literal=html.substring(start,end.start()).trim();
+        if(literal.startsWith("\\\"")||literal.startsWith("\\'"))literal=unquote(literal);
         // Join literal strings only. Never evaluate variables, expressions or HTML.
         if(literal.startsWith("\"")||literal.startsWith("'")){
             Matcher join=JOIN.matcher(literal);
@@ -135,16 +136,16 @@ final class RegistrarPlanDirect {
                 boolean emptyTemplate="".equals(a.get("yxxf"))&&"".equals(a.get("yqzdxf"))&&"".equals(a.get("sftg"));
                 String label;
                 try{label=title(html,tag.end());}catch(IOException unrendered){
-                    // A requirement-only alternate rendering may have a literal official ID
+                    // An alternate rendering may have a literal official ID
                     // but a JS title variable. Do not evaluate it or construct a title. Accept
                     // only when a separately complete node proves the exact identity and values.
-                    Matcher end=END.matcher(html).region(tag.end(),Math.min(html.length(),tag.end()+1100));
-                    if((emptyTemplate||!a.containsKey("yxxf")&&required!=null)&&end.find()){
-                        String shape=html.substring(tag.end(),end.start()).trim();
-                        if(shape.matches("[\\\"']\\s*\\+\\s*[A-Za-z_$][\\w.$]*\\s*\\+\\s*[\\\"']")){
-                            if(emptyTemplate)emptyTemplates.add(new EmptyTemplate(id,parent,null));
-                            else mirrors.add(new RequirementMirror(id,parent,required,pass));continue;
-                        }
+                    // The alternate title need not be interpreted at all when the
+                    // very same official node has independently verified complete
+                    // data and a literal title. Never evaluate the expression or
+                    // use its contents as a label.
+                    if(emptyTemplate){emptyTemplates.add(new EmptyTemplate(id,parent,null));continue;}
+                    if(required!=null||earned!=null||!pass.isEmpty()){
+                        mirrors.add(new RequirementMirror(id,parent,earned,required,pass));continue;
                     }
                     throw unrendered;
                 }
@@ -181,8 +182,8 @@ final class RegistrarPlanDirect {
         for(RequirementMirror mirror:mirrors){
             Node n=nodes.get(mirror.id());
             if(n==null||!n.parent().equals(mirror.parent())||n.earned()==null||n.required()==null||n.pass().isEmpty()
-                    ||!n.required().equals(mirror.required())||(!mirror.pass().isEmpty()&&!n.pass().equals(mirror.pass()))){
-                rejected.add(mirror.id());partial=true;if(firstProblem==null)firstProblem="plan_conflict";
+                    ||(mirror.required()!=null&&!n.required().equals(mirror.required()))||(mirror.earned()!=null&&!n.earned().equals(mirror.earned()))||(!mirror.pass().isEmpty()&&!n.pass().equals(mirror.pass()))){
+                rejected.add(mirror.id());partial=true;if(firstProblem==null)firstProblem=n==null?"plan_title":"plan_conflict";
             }
         }
         for(String id:rejected)nodes.remove(id);

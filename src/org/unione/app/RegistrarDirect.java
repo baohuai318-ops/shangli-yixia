@@ -111,9 +111,9 @@ final class RegistrarDirect {
     }
     static String termKey(String y,String s)throws IOException{
         y=y.replace('—','-').replace('–','-').replace('/','-').replaceFirst("学年$","").trim();
-        s=s.replaceFirst("^第([12])学期$","$1");
+        s=s.replaceFirst("^第([12])学期$","$1").replaceFirst("^([12])学期$","$1");
         if(y.matches("20[0-9]{2}"))y=y+"-"+(Integer.parseInt(y)+1);
-        s=switch(s){case "1","3","第一学期","一"->"1";case "2","12","第二学期","二"->"2";default->"";};
+        s=switch(s){case "1","3","第一学期","一","秋","秋季","秋季学期","秋学期","上学期"->"1";case "2","12","第二学期","二","春","春季","春季学期","春学期","下学期"->"2";default->"";};
         if(!y.matches("20[0-9]{2}-20[0-9]{2}")||s.isEmpty())throw new IOException("unknown term");
         String key=y+"-"+s;if(AcademicTerm.identify(key)==null)throw new IOException("unknown term");return key;
     }
@@ -261,22 +261,30 @@ final class RegistrarDirect {
     // unintelligible evidence only invalidates the affected row.
     private static boolean timetableTerm(JSONObject v,AcademicTerm requested)throws IOException{
         boolean year=false,semester=false,unknown=false;
-        for(String key:List.of("jxbmc","jxb","jxb_id")){
-            AcademicTerm actual=AcademicTerm.identify(value(v,key));
-            if(actual!=null&&!actual.equals(requested))throw new IOException("wrong timetable semester");
-        }
+        // Prefer the actual teaching-class display label. Its opaque IDs are
+        // not additional semester fields; their embedded digits may identify
+        // another administrative record, not this requested offering.
+        String label=first(v,"jxbmc","jxb","jxb_id");
+        AcademicTerm actual=AcademicTerm.identify(label);
+        if(actual!=null&&!actual.equals(requested))throw new IOException("wrong timetable semester");
         for(String key:List.of("xnmmc","xnmc","xnm","xqmmc","xqmc","xqm")){
             if(!v.has(key))continue;
             boolean isYear=key.startsWith("xn");
             String raw=value(v,key);
             if(raw.isBlank()){if(!v.isNull(key)&&!(v.opt(key) instanceof String))unknown=true;continue;}
-            String actual;
-            try{actual=isYear?termKey(raw,String.valueOf(requested.semester())):termKey(String.valueOf(requested.year()),raw);}
+            AcademicTerm combined=AcademicTerm.identify(raw);
+            if(combined!=null){if(!combined.equals(requested))throw new IOException("wrong timetable semester");year=true;semester=true;continue;}
+            String normalized;
+            try{normalized=isYear?termKey(raw,String.valueOf(requested.semester())):termKey(String.valueOf(requested.year()),raw);}
             catch(IOException invalid){unknown=true;continue;}
-            if(!actual.equals(requested.key()))throw new IOException("wrong timetable semester");
+            if(!normalized.equals(requested.key()))throw new IOException("wrong timetable semester");
             if(isYear)year=true;else semester=true;
         }
-        return !unknown&&year==semester;
+        // Both first-party queries are explicitly scoped to xnm/xqm. A row
+        // with one verified component and the other omitted is valid (as is
+        // the existing no-component format). A positive contradiction always
+        // fails, while unknown fields without any corroboration remain partial.
+        return !unknown||year||semester||actual!=null;
     }
     private static String weeks(String raw)throws IOException{
         String value=notation(raw).replaceAll("(?<![0-9])\\s+|\\s+(?![0-9])","")

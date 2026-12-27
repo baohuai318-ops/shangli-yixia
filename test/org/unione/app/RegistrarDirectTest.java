@@ -76,6 +76,24 @@ public final class RegistrarDirectTest {
         rejects(()->RegistrarDirect.parseStandardSchedule(t,wrongClass.toString()));
         JSONObject malformedSlot=new JSONObject(standardRaw.toString());malformedSlot.getJSONArray("kbList").getJSONObject(0).put("xqj","9");
         check(!RegistrarDirect.parseStandardSchedule(t,malformedSlot.toString()).getBoolean("complete"));
+        // Regression: scoped rows may have only one school term component,
+        // auxiliary opaque teaching IDs, or a localized semester label.
+        JSONObject oneComponent=j(schedule.toString()).put("xnm","2026");
+        check(RegistrarDirect.parse("schedule",t,page(oneComponent)).getBoolean("complete"));
+        JSONObject semesterOnly=j(pending.toString()).put("xqmmc","秋季学期");
+        check(RegistrarDirect.parse("schedule",t,page(semesterOnly)).getBoolean("complete"));
+        JSONObject opaque=j(schedule.toString()).put("jxb_id","(2025-2026-2)-internal").put("xnmc","2026-2027").put("xqmc","opaque");
+        check(RegistrarDirect.parse("schedule",t,page(opaque)).getBoolean("complete"));
+        rejects(()->RegistrarDirect.parse("schedule",t,page(j(oneComponent.toString()).put("xqm","12"))));
+        rejects(()->RegistrarDirect.parse("schedule",t,page(j(semesterOnly.toString()).put("xnm","2025"))));
+        rejects(()->RegistrarDirect.parse("schedule",t,page(j(pending.toString()).put("xqmc","opaque"))));
+        check(RegistrarDirect.parse("schedule",t,page(j(pending.toString()).put("xqmc","2026-2027学年第1学期"))).getBoolean("complete"));
+        rejects(()->RegistrarDirect.parse("schedule",t,page(j(pending.toString()).put("xqmc","2026-2027学年第2学期"))));
+        JSONObject standardOne=new JSONObject(standardRaw.toString());
+        standardOne.getJSONObject("xsxx").remove("XQMMC");
+        standardOne.getJSONArray("kbList").getJSONObject(0).put("xnm","2026");
+        standardOne.getJSONArray("sjkList").getJSONObject(0).put("xqm","3");
+        check(RegistrarDirect.parseStandardSchedule(t,standardOne.toString()).getBoolean("complete"));
         int[] fallbackCalls={0};
         JSONObject fastComplete=RegistrarDirect.parse("schedule",t,page(schedule));
         check(RegistrarDirect.scheduleWithFallback(()->fastComplete,()->{fallbackCalls[0]++;return standardCapture;})==fastComplete&&fallbackCalls[0]==0);

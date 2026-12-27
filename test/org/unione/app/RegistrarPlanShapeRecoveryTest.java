@@ -36,6 +36,7 @@ class RegistrarPlanShapeRecoveryTest {
         String attrs="sftg=\"0\" yqzdxf=\"10\" yxxf=\"5\"";
         check(RegistrarPlanDirect.tree(root+node("R","B",attrs,"' + '子' + '模块&nbsp;")).leaves().get(0).name().equals("子模块"));
         check(RegistrarPlanDirect.tree(root+node("R","C",attrs,"直接标题\u00a0")).leaves().get(0).name().equals("直接标题"));
+        check(RegistrarPlanDirect.tree(root+node("R","D",attrs,"\\\" + \\\"转义标题&nbsp;")).leaves().get(0).name().equals("转义标题"));
         rejects(root+node("R","D",attrs,"\"+dynamic+\"&nbsp;"));
         String dynamicMirror=node("R","A","yqzdxf='10'","\"+dynamicTitle+\"&nbsp;");
         check(RegistrarPlanDirect.tree(root+dynamicMirror+complete).modules().getJSONObject(0).getDouble("earned")==5);
@@ -43,7 +44,17 @@ class RegistrarPlanShapeRecoveryTest {
         rejects(root+dynamicMirror);
         rejects(root+complete+dynamicMirror.replace("yqzdxf='10'","yqzdxf='11'"));
         rejects(root+complete+dynamicMirror.replace("fxfyqjd_id='R'","fxfyqjd_id='OTHER'"));
-        rejects(root+node("R","A",full,"\"+dynamicTitle+\"&nbsp;")+complete);
+        String fullDynamic=node("R","A",full,"\"+dynamicTitle+\"&nbsp;");
+        check(RegistrarPlanDirect.tree(root+fullDynamic+complete).modules().getJSONObject(0).getString("title").equals("模块"));
+        check(RegistrarPlanDirect.tree(root+complete+fullDynamic).modules().getJSONObject(0).getDouble("earned")==5);
+        String markupMirror=node("R","A",full,"<span>标题</span>&nbsp;");
+        check(RegistrarPlanDirect.tree(root+markupMirror+complete).modules().getJSONObject(0).getString("title").equals("模块"));
+        rejects(root+markupMirror);
+        rejects(root+markupMirror.replace("yxxf='5'","yxxf='7'")+complete);
+        rejects(root+fullDynamic);
+        rejects(root+fullDynamic.replace("yxxf='5'","yxxf='6'")+complete);
+        rejects(root+fullDynamic.replace("sftg='0'","sftg='1'")+complete);
+        rejects(root+fullDynamic.replace("fxfyqjd_id='R'","fxfyqjd_id='OTHER'")+complete);
         String emptyAttrs="yxxf='' yqzdxf='' sftg=''";
         String emptyLegacy=node("R","A",emptyAttrs,"旧版忽略的空模板&nbsp;");
         String emptyDynamic=node("R","A",emptyAttrs,"\"+dynamicTitle+\"&nbsp;");
