@@ -83,7 +83,8 @@ final class RegistrarDirect {
             byte[] bytes=form(q.fields()).getBytes(StandardCharsets.UTF_8);c.setDoOutput(true);c.setFixedLengthStreamingMode(bytes.length);
             if(!sessionSame(cookies,baseline))throw new IOException("session changed");
             try(OutputStream out=c.getOutputStream()){out.write(bytes);}
-            if(c.getResponseCode()!=200||c.getContentLengthLong()>MAX)throw new IOException("official query unsuccessful");
+            int status=c.getResponseCode();if(status==500||status==502||status==503||status==504)throw new IOException("temporary_http");
+            if(status!=200||c.getContentLengthLong()>MAX)throw new IOException("official query unsuccessful");
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] b=new byte[8192];int n;long time=System.nanoTime()+5_000_000_000L;
                 while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted()||System.nanoTime()>time||out.size()+n>MAX)throw new IOException("official query timeout");out.write(b,0,n);}
@@ -118,20 +119,37 @@ final class RegistrarDirect {
     }
     static String failureCode(Exception problem){
         if(problem instanceof java.net.SocketTimeoutException)return "timeout";
+        if(problem instanceof java.net.ConnectException||problem instanceof java.net.UnknownHostException)return "network";
         if(problem instanceof org.json.JSONException)return "json_shape";
         if(problem instanceof java.time.DateTimeException)return "date_shape";
         String message=problem.getMessage();if(message==null)return "io_other";
         return switch(message){
-            case "no current official session","no scoped official session","session changed"->"session";
-            case "official query unsuccessful"->"http_status";case "official query timeout"->"timeout";
+            case "no current official session","no scoped official session","session changed","session"->"session";
+            case "official query unsuccessful","http_status"->"http_status";case "official query timeout","timeout"->"timeout";
+            case "temporary_http"->"temporary_http";
             case "invalid response","bad response","query error"->"response_shape";case "missing/nonpositive rows"->"empty_rows";
             case "incomplete result","unknown completeness","multiple pages","wrong page"->"pagination";
             case "missing field","missing row","invalid credits","invalid grade point"->"row_shape";
             case "unknown term","wrong timetable semester","unknown exam term"->"term_shape";
             case "unknown exam time","unknown timetable slot","unknown week range","unrecognized timetable"->"schedule_shape";
             case "ambiguous identity","ambiguous classroom association"->"ambiguous";
+            case "no verified timetable rows","no verified exam rows"->"row_shape";
+            case "tree_shape","course_shape","owner_shape","response_shape"->message;
             default->"io_other";
         };
+    }
+    static boolean retryable(Exception e){return Set.of("timeout","network","temporary_http").contains(failureCode(e));}
+    static String failureLabel(String code){return switch(code){
+        case "timeout"->"连接超时";case "network"->"网络连接失败";case "temporary_http","http_status"->"教务接口暂不可用";
+        case "session","owner_shape"->"认证状态需要确认";case "partial"->"仅读取到部分数据";case "cache"->"未能安全保存";
+        case "tree_shape","course_shape","row_shape","schedule_shape","term_shape","ambiguous","pagination","response_shape","json_shape","empty_rows","date_shape"->"教务返回格式未兼容";
+        default->"读取未完成";};}
+    @FunctionalInterface interface ReadQuery{JSONObject read()throws Exception;}
+    static JSONObject retryRead(ReadQuery query)throws Exception{
+        try{return query.read();}catch(Exception first){
+            if(!retryable(first)||Thread.currentThread().isInterrupted())throw first;
+            Thread.sleep(350);return query.read();
+        }
     }
     private record ResultPage(JSONArray rows,boolean complete){}
     private static ResultPage page(String raw,int limit,boolean allowPartial)throws Exception{
@@ -164,31 +182,70 @@ final class RegistrarDirect {
         }
         if(rows.isEmpty()&&partial)throw new IOException("no verified exam rows");return new JSONObject().put("kind","exams").put("rows",new JSONArray(rows.values())).put("complete",!partial).put("empty",rows.isEmpty()).put("term",requested.key());
     }
+    private static String timetableField(JSONObject row,String field,boolean required)throws IOException{
+        if(!row.has(field)||row.isNull(field)){
+            if(required&&!row.has(field))throw new IOException("unrecognized timetable");
+            return "";
+        }
+        Object raw=row.opt(field);
+        if(!(raw instanceof String)||((String)raw).length()>4096)throw new IOException("unrecognized timetable");
+        String value=((String)raw).trim();return value.equalsIgnoreCase("null")?"":value;
+    }
+    private static String[] timetableParts(String value){
+        String[] parts=value.split("[;；\\n]",-1);int end=parts.length;
+        while(end>0&&parts[end-1].isBlank())end--;
+        return Arrays.copyOf(parts,end);
+    }
+    private static JSONObject parseSchedule(AcademicTerm requested,String raw)throws Exception{
+        ResultPage p=page(raw,PAGE,true);JSONArray items=p.rows();Map<String,JSONObject> rows=new LinkedHashMap<>();
+        Set<String> conflicts=new HashSet<>();boolean partial=!p.complete();
+        for(int i=0;i<items.length();i++){
+            JSONObject v=items.optJSONObject(i);if(v==null){partial=true;continue;}
+            // An explicit semester mismatch invalidates the response, not just one row.
+            String t=requested.key(),cls=first(v,"jxbmc","jxb","jxb_id");AcademicTerm actual=AcademicTerm.identify(cls);
+            if(actual!=null&&!actual.equals(requested))throw new IOException("wrong timetable semester");
+            if(v.has("xnmmc")||v.has("xqmmc")){if(!term(v,"xnmmc","xqmmc").equals(t))throw new IOException("wrong timetable semester");}
+            try{
+                String name=need(v,"kcmc"),code=need(v,"kch","kch_id"),credit=credits(v);
+                String times=timetableField(v,"sksj",true),rooms=timetableField(v,"jxdd",false);
+                Map<String,JSONObject> validated=new LinkedHashMap<>();
+                if(times.isBlank()||times.equals("待排课")){
+                    if(!rooms.isBlank())throw new IOException("unrecognized timetable");
+                    add(validated,code+"/pending",row(name,code,t).put("meeting","待排课").put("room","").put("credit",credit));
+                }else{
+                    String[] parts=timetableParts(times),places=rooms.isBlank()?new String[0]:rooms.split("[;；\\n]",-1);
+                    int roomEnd=places.length;while(roomEnd>parts.length&&places[roomEnd-1].isBlank())roomEnd--;
+                    places=Arrays.copyOf(places,roomEnd);
+                    if(parts.length==0||(places.length!=0&&places.length!=parts.length))throw new IOException("ambiguous classroom association");
+                    for(int j=0;j<parts.length;j++){
+                        Matcher m=SLOT.matcher(parts[j].replaceAll("\\s+",""));if(!m.matches())throw new IOException("unknown timetable slot");
+                        int a=integer(m.group(2)),b=m.group(3)==null?a:integer(m.group(3));String weeks=m.group(4);
+                        if(a<1||b<a||b>13||!weeks.matches("[0-9周单双()（）,，、~—至\\-]+")||!weeks.matches(".*[0-9].*"))throw new IOException("unknown week range");
+                        String meeting="周"+m.group(1).replace("天","日")+" 第"+a+(b==a?"":"-"+b)+"节 "+weeks,room=places.length==0?"":places[j].trim();
+                        add(validated,code+"/"+meeting+"/"+room,row(name,code,t).put("meeting",meeting).put("room",room).put("credit",credit));
+                    }
+                }
+                for(var entry:validated.entrySet()){
+                    String key=entry.getKey();if(conflicts.contains(key)){partial=true;continue;}
+                    JSONObject prior=rows.putIfAbsent(key,entry.getValue());
+                    if(prior!=null&&!prior.toString().equals(entry.getValue().toString())){rows.remove(key);conflicts.add(key);partial=true;}
+                }
+            }catch(Exception invalid){partial=true;}
+        }
+        if(rows.isEmpty()&&partial)throw new IOException("no verified timetable rows");
+        return new JSONObject().put("kind","schedule").put("rows",new JSONArray(rows.values())).put("complete",!partial).put("empty",rows.isEmpty()).put("term",requested.key());
+    }
     static JSONObject parse(String kind,AcademicTerm requested,String raw)throws Exception{
         if("exams".equals(kind))return parseExams(requested,raw);
+        if("schedule".equals(kind))return parseSchedule(requested,raw);
         ResultPage p=page(raw,PAGE,true);JSONArray items=p.rows();Map<String,JSONObject> rows=new LinkedHashMap<>();
         for(int i=0;i<items.length();i++){
             JSONObject v=items.optJSONObject(i);if(v==null)throw new IOException("missing row");
-
-            String name=need(v,"kcmc"),code=first(v,"kch","kch_id");if(code.isBlank()&&!kind.equals("exams"))throw new IOException("missing field");
+            String name=need(v,"kcmc"),code=first(v,"kch","kch_id");if(code.isBlank())throw new IOException("missing field");
             if(kind.equals("grades")){
                 String t=term(v,"xnmmc","xqmmc"),grade=need(v,"bfzcj","cj"),gpa=value(v,"jd");
                 if(!gpa.isEmpty()&&(!gpa.matches("[0-9](?:\\.[0-9]{1,4})?")||Double.parseDouble(gpa)>5))throw new IOException("invalid grade point");
                 JSONObject r=row(name,code,t).put("grade",grade).put("credit",credits(v)).put("gpa",gpa);add(rows,code+"/"+t,r);
-            }else if(kind.equals("schedule")){
-                String t=requested.key(),cls=first(v,"jxbmc","jxb","jxb_id");AcademicTerm actual=AcademicTerm.identify(cls);if(actual!=null&&!actual.equals(requested))throw new IOException("wrong timetable semester");
-                if(v.has("xnmmc")||v.has("xqmmc")){if(!term(v,"xnmmc","xqmmc").equals(t))throw new IOException("wrong timetable semester");}
-                String times=value(v,"sksj"),rooms=value(v,"jxdd"),credit=credits(v);
-                if(times.isBlank()){if(!v.has("sksj")||!rooms.isBlank())throw new IOException("unrecognized timetable");JSONObject r=row(name,code,t).put("meeting","待排课").put("room","").put("credit",credit);add(rows,code+"/pending",r);continue;}
-                String[] parts=times.split("[;；\\n]",-1), places=rooms.isBlank()?new String[0]:rooms.split("[;；\\n]",-1);
-                if(places.length!=0&&places.length!=parts.length)throw new IOException("ambiguous classroom association");
-                for(int j=0;j<parts.length;j++){
-                    Matcher m=SLOT.matcher(parts[j].replaceAll("\\s+",""));if(!m.matches())throw new IOException("unknown timetable slot");
-                    int a=integer(m.group(2)),b=m.group(3)==null?a:integer(m.group(3));String weeks=m.group(4);
-                    if(a<1||b<a||b>13||!weeks.matches("[0-9周单双()（）,，、~—至\\-]+")||!weeks.matches(".*[0-9].*"))throw new IOException("unknown week range");
-                    String meeting="周"+m.group(1).replace("天","日")+" 第"+a+(b==a?"":"-"+b)+"节 "+weeks,room=places.length==0?"":places[j].trim();
-                    JSONObject r=row(name,code,t).put("meeting",meeting).put("room",room).put("credit",credit);add(rows,code+"/"+meeting+"/"+room,r);
-                }
             }else throw new IOException("unknown kind");
         }
         if(rows.isEmpty()&&!p.complete())throw new IOException("empty data");return new JSONObject().put("kind",kind).put("rows",new JSONArray(rows.values())).put("complete",p.complete()).put("empty",rows.isEmpty()).put("term",requested.key());

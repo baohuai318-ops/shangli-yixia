@@ -29,18 +29,18 @@ final class RegistrarPlanDirect {
         boolean parentFound=p.find();String parent=null;int parentOffset=-1,rawNodes=0;
         while(m.find()){
             while(parentFound&&p.start()<m.start()){parent=p.group(1);parentOffset=p.start();parentFound=p.find();}
-            if(++rawNodes>256)throw new IOException("tree_shape");
+            if(++rawNodes>768)throw new IOException("tree_shape");
             String earnedText=m.group(2),requiredText=m.group(3),pass=m.group(4);
             if(earnedText.isEmpty()&&requiredText.isEmpty()&&pass.isEmpty())continue;
             if(parent==null||m.start()-parentOffset>3000||earnedText.isEmpty()||requiredText.isEmpty()||!pass.matches("[01]"))throw new IOException("tree_shape");
             double earned=number(earnedText),required=number(requiredText);Node n=new Node(m.group(1),parent,m.group(5).trim(),earned,required,pass);
-            if(n.name().isBlank()||n.name().length()>200)throw new IOException("tree_shape");Node old=nodes.putIfAbsent(n.id(),n);if(old!=null&&!old.equals(n)||nodes.size()>64)throw new IOException("tree_shape");
+            if(n.name().isBlank()||n.name().length()>200)throw new IOException("tree_shape");Node old=nodes.putIfAbsent(n.id(),n);if(old!=null&&!old.equals(n)||nodes.size()>192)throw new IOException("tree_shape");
         }
         if(nodes.size()<2)throw new IOException("tree_shape");Node root=null;Map<String,List<Node>> children=new LinkedHashMap<>();
         for(Node n:nodes.values()){if(n.parent().isEmpty()){if(root!=null)throw new IOException("tree_shape");root=n;}else{if(!nodes.containsKey(n.parent())||n.id().equals(n.parent()))throw new IOException("tree_shape");children.computeIfAbsent(n.parent(),key->new ArrayList<>()).add(n);}}
         if(root==null||!children.containsKey(root.id()))throw new IOException("tree_shape");JSONArray modules=new JSONArray();List<Node> leaves=new ArrayList<>();Set<String> seen=new HashSet<>(),names=new HashSet<>();seen.add(root.id());
         for(Node n:children.get(root.id()))visit(n,1,children,seen,names,modules,leaves);
-        if(seen.size()!=nodes.size()||leaves.isEmpty()||leaves.size()>30)throw new IOException("tree_shape");return new Tree(leaves,modules);
+        if(seen.size()!=nodes.size()||leaves.isEmpty()||leaves.size()>96)throw new IOException("tree_shape");return new Tree(leaves,modules);
     }
     private static double number(String raw)throws IOException{if(!raw.matches("[0-9]{1,4}(?:\\.[0-9]{1,4})?"))throw new IOException("tree_shape");double d=Double.parseDouble(raw);if(d<0||d>1000)throw new IOException("tree_shape");return d;}
     private static void visit(Node n,int depth,Map<String,List<Node>> children,Set<String> seen,Set<String> names,JSONArray out,List<Node> leaves)throws Exception{
@@ -95,7 +95,7 @@ final class RegistrarPlanDirect {
         if(!RegistrarDirect.sessionSame(cookies,baseline)||ua==null||ua.contains("\r")||ua.contains("\n"))throw new IOException("session");String scoped=cookies.apply(url);if(scoped==null||scoped.isBlank()||scoped.contains("\r")||scoped.contains("\n")||scoped.length()>32768)throw new IOException("session");
         HttpsURLConnection c=(HttpsURLConnection)new URL(url).openConnection();try{c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setConnectTimeout(2500);c.setReadTimeout(3500);c.setRequestMethod(get?"GET":"POST");c.setRequestProperty("Cookie",scoped);c.setRequestProperty("User-Agent",ua);c.setRequestProperty("Referer",get?RegistrarDirect.MENU:REF);c.setRequestProperty("Accept",get?"text/html":"application/json, text/javascript, */*; q=0.01");
             if(!get){StringJoiner j=new StringJoiner("&");for(var e:fields.entrySet())j.add(URLEncoder.encode(e.getKey(),"UTF-8")+"="+URLEncoder.encode(e.getValue(),"UTF-8"));byte[] bytes=j.toString().getBytes(StandardCharsets.UTF_8);c.setRequestProperty("X-Requested-With","XMLHttpRequest");c.setRequestProperty("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");c.setDoOutput(true);c.setFixedLengthStreamingMode(bytes.length);if(!RegistrarDirect.sessionSame(cookies,baseline))throw new IOException("session");try(OutputStream out=c.getOutputStream()){out.write(bytes);}}
-            if(c.getResponseCode()!=200||c.getContentLengthLong()>MAX)throw new IOException("http_status");try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;long end=System.nanoTime()+5_000_000_000L;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted()||System.nanoTime()>end||out.size()+n>MAX)throw new IOException("timeout");out.write(b,0,n);}if(!RegistrarDirect.sessionSame(cookies,baseline)||!RegistrarDirect.sameCookies(scoped,cookies.apply(url)))throw new IOException("session");String raw=out.toString(StandardCharsets.UTF_8.name());if(raw.indexOf('\ufffd')>=0)throw new IOException("response_shape");return raw;}
+            int status=c.getResponseCode();if(status==500||status==502||status==503||status==504)throw new IOException("temporary_http");if(status!=200||c.getContentLengthLong()>MAX)throw new IOException("http_status");try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;long end=System.nanoTime()+5_000_000_000L;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted()||System.nanoTime()>end||out.size()+n>MAX)throw new IOException("timeout");out.write(b,0,n);}if(!RegistrarDirect.sessionSame(cookies,baseline)||!RegistrarDirect.sameCookies(scoped,cookies.apply(url)))throw new IOException("session");String raw=out.toString(StandardCharsets.UTF_8.name());if(raw.indexOf('\ufffd')>=0)throw new IOException("response_shape");return raw;}
         }finally{c.disconnect();}
     }
 }

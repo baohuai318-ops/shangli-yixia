@@ -28,6 +28,23 @@ public final class RegistrarDirectTest {
         rejects(()->RegistrarDirect.parse("schedule",t,page(j(schedule.toString()).put("jxdd","A201"))));
         rejects(()->RegistrarDirect.parse("schedule",t,page(j(schedule.toString()).put("jxbmc","(2026-2027-2)-M1"))));
         rejects(()->RegistrarDirect.parse("schedule",t,page(j(schedule.toString()).put("sksj","星期八第1节{3-18周}"))));
+        // A single unexpected course does not discard other verified timetable rows.
+        JSONObject mixed=RegistrarDirect.parse("schedule",t,page(schedule,j(pending.toString()).put("sksj","未识别的课表格式")));
+        check(!mixed.getBoolean("complete")&&mixed.getJSONArray("rows").length()==2);
+        check(RegistrarDirect.parse("schedule",t,page(j(schedule.toString()).put("sksj",schedule.getString("sksj")+"；").put("jxdd","A201;B103;"))).getBoolean("complete"));
+        JSONObject missingRoom=RegistrarDirect.parse("schedule",t,page(j(schedule.toString()).put("jxdd","A201;")));
+        check(missingRoom.getBoolean("complete")&&missingRoom.getJSONArray("rows").getJSONObject(1).getString("room").isEmpty());
+        rejects(()->RegistrarDirect.parse("schedule",t,page(schedule,j(schedule.toString()).put("jxbmc","(2026-2027-2)-M1"))));
+        rejects(()->RegistrarDirect.parse("schedule",t,page(j(pending.toString()).put("sksj","x".repeat(4097)))));
+        JSONObject malformed=RegistrarDirect.parse("schedule",t,page(schedule,j(pending.toString()).put("sksj",new JSONArray())));
+        check(!malformed.getBoolean("complete")&&malformed.getJSONArray("rows").length()==2);
+        check(RegistrarDirect.parse("schedule",t,page(j(pending.toString()).put("sksj","待排课"))).getJSONArray("rows").getJSONObject(0).getString("meeting").equals("待排课"));
+        int[] attempts={0};
+        JSONObject retryResult=RegistrarDirect.retryRead(()->{if(++attempts[0]==1)throw new java.net.SocketTimeoutException();return new JSONObject().put("ok",true);});
+        check(attempts[0]==2&&retryResult.getBoolean("ok"));
+        attempts[0]=0;rejects(()->RegistrarDirect.retryRead(()->{attempts[0]++;throw new java.io.IOException("session");}));check(attempts[0]==1);
+        attempts[0]=0;rejects(()->RegistrarDirect.retryRead(()->{attempts[0]++;throw new java.io.IOException("temporary_http");}));check(attempts[0]==2);
+        check(RegistrarDirect.failureLabel(RegistrarDirect.failureCode(new java.io.IOException("tree_shape"))).equals("教务返回格式未兼容"));
         JSONObject old=j("{\"TJLX\":\"1\",\"PM\":\"9\",\"NJZYRS\":\"100\",\"XNMC\":\"2025-2026\",\"XQMC\":\"2\",\"CZSJ\":\"2026-05-01 10:00:00\"}");
         JSONObject current=j(old.toString()).put("PM",8).put("CZSJ","2026-07-01 10:00:00");RegistrarDirect.Ranking rank=RegistrarDirect.parseRank(page(old,current));check(rank.rank()==8);check(rank.total()==100);check(rank.term().equals("2025-2026-2"));check(rank.statTime().equals("2026-07-01 10:00:00"));
         rejects(()->RegistrarDirect.parseRank(page(j(current.toString()).put("TJLX","2"))));rejects(()->RegistrarDirect.parseRank(page(current,j(current.toString()).put("PM",9))));rejects(()->RegistrarDirect.parseRank(page(j(current.toString()).put("PM",101))));
@@ -52,6 +69,10 @@ public final class RegistrarDirectTest {
             actualShape.append("fxfyqjd_id=''<p class='title1' id='pROOT' yxxf='25' yqzdxf='50' sftg='0'>\" + \"测试专业&nbsp;");
             for(int i=1;i<=25;i++)actualShape.append("fxfyqjd_id='ROOT'<p class='title1' id='pC").append(i).append("' yxxf='1' yqzdxf='2' sftg='0'>\" + \"模块").append(i).append("&nbsp;");actualShape.append(blank).append(blank);
         }RegistrarPlanDirect.Tree liveLike=RegistrarPlanDirect.tree(actualShape.toString());check(liveLike.modules().length()==25&&liveLike.leaves().size()==25);
+        // Another major may have more than 30 leaf modules: summary must still display.
+        StringBuilder many=new StringBuilder("fxfyqjd_id=''<p class='title1' id='pROOT' yxxf='36' yqzdxf='72' sftg='0'>\" + \"课程结构&nbsp;");
+        for(int i=1;i<=36;i++)many.append("fxfyqjd_id='ROOT'<p class='title1' id='pN").append(i).append("' yxxf='1' yqzdxf='2' sftg='0'>\" + \"类别").append(i).append("&nbsp;");
+        check(RegistrarPlanDirect.tree(many.toString()).modules().length()==36);
         check(RegistrarDirect.sameCookies("JSESSIONID=abc; route=x", "route=x; JSESSIONID=abc"));
         check(!RegistrarDirect.sameCookies("JSESSIONID=abc; route=x", "route=y; JSESSIONID=abc"));
         check(!RegistrarDirect.sameCookies("JSESSIONID=a; JSESSIONID=b", "JSESSIONID=b; JSESSIONID=a"));

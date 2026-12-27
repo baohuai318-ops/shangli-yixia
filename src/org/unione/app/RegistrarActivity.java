@@ -388,6 +388,7 @@ public final class RegistrarActivity extends Activity {
         final java.util.List<String> requested=scheduleTerm!=null?List.of("schedule"):details?List.of("plan"):KINDS;
         final java.util.Set<String> resolved=new java.util.HashSet<>(),saved=new java.util.HashSet<>();
         final java.util.Map<String,java.util.concurrent.Future<?>> jobs=new java.util.HashMap<>();
+        final java.util.Map<String,String> failures=new java.util.concurrent.ConcurrentHashMap<>();
         final int[] remaining={requested.size()};long start=android.os.SystemClock.elapsedRealtime();
         status.setText(scheduleTerm!=null?"正在读取 "+scheduleTerm.label()+" 课表…":details?"正在读取培养计划课程…":"正在并行读取课表、考试、成绩和培养计划…");
         final Runnable advance=()->{
@@ -398,7 +399,7 @@ public final class RegistrarActivity extends Activity {
                 setUnavailable("学校登录状态已改变，请重新认证。");return;
             }
             android.util.Log.i("UniOnePerf","registrar-native elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms complete-sections="+nativeSaved.size()+" partial-sections="+(saved.size()-nativeSaved.size()));
-            finishDirect(requested,details);
+            finishDirect(requested,details,failures);
         };
         final java.util.function.BiConsumer<String,JSONObject> collect=(kind,value)->{
             if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token||!resolved.add(kind))return;
@@ -407,7 +408,7 @@ public final class RegistrarActivity extends Activity {
                 boolean accepted=accept(kind,value.toString(),()->RegistrarDirect.sessionSame(jar::getCookie,baseline));
                 handler.post(()->{
                     if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token)return;
-                    if(accepted){if(saved.add(kind))savedSections++;if(value.optBoolean("complete")||(!details&&kind.equals("plan")&&value.optBoolean("nativePlanSummary")))nativeSaved.add(kind);}
+                    if(accepted){if(saved.add(kind))savedSections++;if(value.optBoolean("complete")||(!details&&kind.equals("plan")&&value.optBoolean("nativePlanSummary")))nativeSaved.add(kind);else failures.put(kind,"partial");}else failures.put(kind,"cache");
                     advance.run();
                 });
             });
@@ -415,18 +416,18 @@ public final class RegistrarActivity extends Activity {
         for(String kind:requested){
             java.util.concurrent.Future<?> job=directIO.submit(()->{
                 JSONObject result=null;
-                try{result=kind.equals("plan")?(details?RegistrarPlanDirect.read(jar::getCookie,baseline,ua):RegistrarPlanDirect.readSummary(jar::getCookie,baseline,ua)):RegistrarDirect.read(kind,scheduleTerm!=null?scheduleTerm:AcademicTerm.now(),jar::getCookie,baseline,ua);}
-                catch(Exception e){android.util.Log.i("UniOnePerf","registrar-"+kind+" native-failure="+RegistrarDirect.failureCode(e));}
+                try{RegistrarDirect.ReadQuery query=()->kind.equals("plan")?(details?RegistrarPlanDirect.read(jar::getCookie,baseline,ua):RegistrarPlanDirect.readSummary(jar::getCookie,baseline,ua)):RegistrarDirect.read(kind,scheduleTerm!=null?scheduleTerm:AcademicTerm.now(),jar::getCookie,baseline,ua);result=details?query.read():RegistrarDirect.retryRead(query);}
+                catch(Exception e){String code=RegistrarDirect.failureCode(e);failures.putIfAbsent(kind,code);android.util.Log.i("UniOnePerf","registrar-"+kind+" native-failure="+code);}
                 JSONObject value=result;handler.post(()->collect.accept(kind,value));
             });
             jobs.put(kind,job);nativeCalls.add(job);
-            handler.postDelayed(()->{if(!syncing||isFinishing()||nativeGeneration!=token||resolved.contains(kind))return;java.util.concurrent.Future<?> pending=jobs.get(kind);if(pending!=null)pending.cancel(true);collect.accept(kind,null);},details||scheduleTerm!=null?12000L:7000L);
+            handler.postDelayed(()->{if(!syncing||isFinishing()||nativeGeneration!=token||resolved.contains(kind))return;java.util.concurrent.Future<?> pending=jobs.get(kind);failures.putIfAbsent(kind,"timeout");if(pending!=null)pending.cancel(true);collect.accept(kind,null);},details?34000L:22000L);
         }
     }
 
-    private void finishDirect(List<String> requested,boolean details){
+    private void finishDirect(List<String> requested,boolean details,java.util.Map<String,String> failures){
         syncing=false;if(fox!=null)fox.active(false);progress.setVisibility(android.view.View.GONE);
-        for(String kind:requested)if(!nativeSaved.contains(kind))missing.add(NAMES.get(KINDS.indexOf(kind)));
+        for(String kind:requested)if(!nativeSaved.contains(kind))missing.add(NAMES.get(KINDS.indexOf(kind))+"（"+RegistrarDirect.failureLabel(failures.getOrDefault(kind,"io_other"))+"）");
         if(savedSections>0)setResult(RESULT_OK,ownerResult());
         else setResult(AUTHENTICATED,ownerResult());
         if(missing.isEmpty()){finish();return;}
