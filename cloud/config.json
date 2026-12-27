@@ -1,6 +1,6 @@
 {
-    "revision":  25,
-    "expires":  1829921047,
+    "revision":  26,
+    "expires":  1829923074,
     "featureFlags":  {
                          "registrar":  true,
                          "USST":  true,
@@ -16,10 +16,10 @@
 
                   },
     "announcement":  {
-                         "id":  "notice-23",
-                         "title":  "上理一下 0.7.8 更新",
-                         "content":  "优化培养计划、课表的读取兼容性和部分数据保护，修复空教室查询楼栋加载及分页、重试稳定性。建议更新后重新同步一次。",
-                         "popup":  false
+                         "id":  "notice-26",
+                         "title":  "致歉",
+                         "content":  "当前修复bug导致更新频繁 不好意思",
+                         "popup":  true
                      },
     "announcements":  [
                           {
@@ -38,6 +38,12 @@
                               "id":  "notice-22",
                               "title":  "上理一下 0.7.7 更新",
                               "content":  "修复首次登录或重新同步时部分课表、培养计划读取失败的情况；增加课表备用读取方式与异常数据处理，提升教务同步稳定性。建议更新后重新同步一次。",
+                              "popup":  false
+                          },
+                          {
+                              "id":  "notice-23",
+                              "title":  "上理一下 0.7.8 更新",
+                              "content":  "优化培养计划、课表的读取兼容性和部分数据保护，修复空教室查询楼栋加载及分页、重试稳定性。建议更新后重新同步一次。",
                               "popup":  false
                           }
                       ]
