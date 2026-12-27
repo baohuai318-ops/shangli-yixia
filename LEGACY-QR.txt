@@ -1,0 +1,5 @@
+Legacy promotional QR compatibility alias
+
+The file shangli-yixia-0.6.8.apk is a compatibility alias for the officially released signed 0.7.6 APK, not the historical 0.6.8 build. The APK bytes and Android version are unchanged from shangli-yixia-0.7.6.apk.
+SHA-256: 0b3d97de563d44fb58312900fe7abb80affdf9b035836fd40c74754eeeac7c02
+For the current download, use https://shangli-yixia-downloads.pages.dev/
