@@ -21,6 +21,7 @@ final class RegistrarPlanDirect {
     record Node(String id,String parent,String name,Double earned,Double required,String pass){}
     record Tree(List<Node> leaves,JSONArray modules,JSONObject root,boolean partial,boolean damaged){}
     private record RequirementMirror(String id,String parent,Double required,String pass){}
+    private record EmptyTemplate(String id,String parent,String name){}
     private static final Pattern TAG=Pattern.compile("(?i)<p\\b([^<>]{0,4096})>");
     private static final Pattern ATTR=Pattern.compile("(?i)(?:^|\\s)([a-z][a-z0-9_-]*)\\s*=\\s*(?:'([^']*)'|\"([^\"]*)\")");
     private static final Pattern PARENT=Pattern.compile("(?i)(?<![a-z0-9_-])fxfyqjd_id\\s*=\\s*(['\"])([0-9A-Za-z_-]{0,100})\\1");
@@ -106,6 +107,7 @@ final class RegistrarPlanDirect {
         Map<String,Node> nodes=new LinkedHashMap<>();
         Set<String> rejected=new HashSet<>(),templates=new HashSet<>();
         List<RequirementMirror> mirrors=new ArrayList<>();
+        List<EmptyTemplate> emptyTemplates=new ArrayList<>();
         int previous=0,rawNodes=0;
         boolean partial=false;String firstProblem=null;
         while(tag.find()){
@@ -130,26 +132,50 @@ final class RegistrarPlanDirect {
                 String pass=a.getOrDefault("sftg","");
                 if(pass.equalsIgnoreCase("null"))pass="";
                 if(!pass.matches("[01]?"))throw new IOException("plan_pass");
+                boolean emptyTemplate="".equals(a.get("yxxf"))&&"".equals(a.get("yqzdxf"))&&"".equals(a.get("sftg"));
                 String label;
                 try{label=title(html,tag.end());}catch(IOException unrendered){
                     // A requirement-only alternate rendering may have a literal official ID
                     // but a JS title variable. Do not evaluate it or construct a title. Accept
                     // only when a separately complete node proves the exact identity and values.
                     Matcher end=END.matcher(html).region(tag.end(),Math.min(html.length(),tag.end()+1100));
-                    if(!a.containsKey("yxxf")&&required!=null&&end.find()){
+                    if((emptyTemplate||!a.containsKey("yxxf")&&required!=null)&&end.find()){
                         String shape=html.substring(tag.end(),end.start()).trim();
                         if(shape.matches("[\\\"']\\s*\\+\\s*[A-Za-z_$][\\w.$]*\\s*\\+\\s*[\\\"']")){
-                            mirrors.add(new RequirementMirror(id,parent,required,pass));continue;
+                            if(emptyTemplate)emptyTemplates.add(new EmptyTemplate(id,parent,null));
+                            else mirrors.add(new RequirementMirror(id,parent,required,pass));continue;
                         }
                     }
                     throw unrendered;
                 }
+                if(emptyTemplate){emptyTemplates.add(new EmptyTemplate(id,parent,label));continue;}
                 Node n=new Node(id,parent,label,earned,required,pass);
                 Node old=nodes.get(id);
                 nodes.put(id,old==null?n:mergeNode(old,n));
-                if("".equals(a.get("yxxf"))&&"".equals(a.get("yqzdxf"))&&"".equals(a.get("sftg")))templates.add(id);
             }catch(IOException malformed){
                 rejected.add(id);partial=true;if(firstProblem==null)firstProblem=RegistrarDirect.failureCode(malformed);
+            }
+        }
+        // 0.7.6 explicitly skipped all-empty placeholders. An alternate rendering
+        // can repeat a real node as an empty UI template. Do not let that
+        // non-authoritative label invalidate independently complete same-ID data.
+        for(EmptyTemplate template:emptyTemplates){
+            Node proven=nodes.get(template.id());
+            if(proven!=null&&proven.earned()!=null&&proven.required()!=null&&!proven.pass().isEmpty()){
+                if(!proven.parent().equals(template.parent())){
+                    rejected.add(template.id());partial=true;if(firstProblem==null)firstProblem="plan_conflict";
+                }
+                continue;
+            }
+            if(template.name()==null){
+                rejected.add(template.id());partial=true;if(firstProblem==null)firstProblem="plan_title";continue;
+            }
+            Node empty=new Node(template.id(),template.parent(),template.name(),null,null,"");
+            try{
+                nodes.put(template.id(),proven==null?empty:mergeNode(proven,empty));
+                templates.add(template.id());
+            }catch(IOException conflict){
+                rejected.add(template.id());partial=true;if(firstProblem==null)firstProblem="plan_conflict";
             }
         }
         for(RequirementMirror mirror:mirrors){

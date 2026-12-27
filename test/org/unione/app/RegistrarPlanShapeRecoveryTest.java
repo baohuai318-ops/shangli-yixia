@@ -44,6 +44,14 @@ class RegistrarPlanShapeRecoveryTest {
         rejects(root+complete+dynamicMirror.replace("yqzdxf='10'","yqzdxf='11'"));
         rejects(root+complete+dynamicMirror.replace("fxfyqjd_id='R'","fxfyqjd_id='OTHER'"));
         rejects(root+node("R","A",full,"\"+dynamicTitle+\"&nbsp;")+complete);
+        String emptyAttrs="yxxf='' yqzdxf='' sftg=''";
+        String emptyLegacy=node("R","A",emptyAttrs,"旧版忽略的空模板&nbsp;");
+        String emptyDynamic=node("R","A",emptyAttrs,"\"+dynamicTitle+\"&nbsp;");
+        for(String twin:new String[]{emptyLegacy+complete,complete+emptyLegacy,emptyDynamic+complete,complete+emptyDynamic}){
+            check(RegistrarPlanDirect.tree(root+twin).modules().getJSONObject(0).getDouble("earned")==5);
+        }
+        rejects(root+complete+emptyLegacy.replace("fxfyqjd_id='R'","fxfyqjd_id='OTHER'"));
+        rejects(root+emptyDynamic);
         try{RegistrarPlanDirect.tree(root+node("R","D",attrs,"\"+dynamic+\"&nbsp;"));throw new AssertionError("expected diagnostic");}
         catch(java.io.IOException expected){check(RegistrarDirect.diagnosticCode(expected).equals("plan_title"));}
         try{RegistrarDirect.scheduleWithFallback(()->{throw new java.io.IOException("wrong timetable semester");},()->{throw new java.io.IOException("unknown timetable slot");});throw new AssertionError("expected diagnostic");}
