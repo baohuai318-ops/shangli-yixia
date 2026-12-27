@@ -101,17 +101,17 @@ public class DetailActivity extends Activity {
     }
     static String number(JSONObject o,String key){return o.optString(key,"—").replaceFirst("[.]0$","");}
     static String studyNumber(double x){return java.math.BigDecimal.valueOf(x).stripTrailingZeros().toPlainString();}
-    void progress(LinearLayout group,JSONObject row,double inStudy,boolean known){
+    void progress(LinearLayout group,JSONObject row,double inStudy,boolean known,boolean satisfied){
         double required=row.optDouble("required",0),got=row.optDouble("earned",0);int shade=getColor(R.color.secondary);
         View bar=new View(this){final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
           @Override protected void onDraw(Canvas canvas){float w=getWidth(),h=getHeight(),r=h/2;p.setColor(getColor(R.color.rule));canvas.drawRoundRect(0,0,w,h,r,r,p);if(required<=0)return;
             float a=(float)Math.min(1,Math.max(0,got/required))*w,b=(float)Math.min(1,Math.max(0,(got+inStudy)/required))*w;Path clip=new Path();clip.addRoundRect(0,0,w,h,r,r,Path.Direction.CW);canvas.save();canvas.clipPath(clip);p.setColor(Color.argb(92,Color.red(shade),Color.green(shade),Color.blue(shade)));canvas.drawRect(0,0,b,h,p);p.setColor(shade);canvas.drawRect(0,0,a,h,p);canvas.restore();}
         };bar.setContentDescription("深色已获，浅色在修");group.addView(bar,-1,dp(12));group.addView(label("已获 "+number(row,"earned")+" + 在修 "+(known?studyNumber(inStudy):"—")+" / "+number(row,"required")+" 学分",14,R.color.secondary));
-        group.addView(label(row.optDouble("left")==0?"已修满":"已获缺口 "+number(row,"left")+" 学分",13,R.color.muted));
+        group.addView(label(row.optDouble("left")>0?"已获缺口 "+number(row,"left")+" 学分":satisfied?"已修满":"学分数量已够，仍有模块未达标",13,R.color.muted));
     }
     static double moduleStudy(JSONObject row,List<JSONObject> groups,JSONObject map){
-        if(map==null)return 0;int index=groups.indexOf(row),depth=row.optInt("depth");Set<String> titles=new HashSet<>();titles.add(row.optString("title").trim());
-        for(int i=index+1;i<groups.size()&&groups.get(i).optInt("depth")>depth;i++)titles.add(groups.get(i).optString("title").trim());
+        if(map==null)return 0;int index=groups.indexOf(row),depth=row.optInt("depth");Set<String> titles=new HashSet<>();titles.add(RegistrarPlanDirect.moduleKey(row));
+        for(int i=index+1;i<groups.size()&&groups.get(i).optInt("depth")>depth;i++)titles.add(RegistrarPlanDirect.moduleKey(groups.get(i)));
         double value=0;for(String t:titles)value+=map.optDouble(t,0);return value;
     }
     void module(JSONObject o)throws JSONException{
@@ -120,14 +120,15 @@ public class DetailActivity extends Activity {
         JSONObject map=o.optJSONObject("studyingByModule");boolean known=o.optBoolean("studyingKnown");
         double topStudy=moduleStudy(top,groups,map);
         hero.addView(label(number(top,"earned")+" + "+(known?studyNumber(topStudy):"—")+" / "+number(top,"required")+" 学分",26,R.color.ink));
-        progress(hero,top,topStudy,known);
+        progress(hero,top,topStudy,known,RegistrarPlanDirect.moduleSatisfied(top,groups));
+        if(!o.optBoolean("detailsVerified"))hero.addView(label("课程明细为缓存或部分读取，在修学分尚未完整核实。",13,R.color.muted));
         Set<String> active=new HashSet<>();JSONArray current=o.optJSONArray("active");if(current!=null)for(int k=0;k<current.length();k++)active.add(current.optString(k));
         for(JSONObject group:groups){
             List<JSONObject> matches=new ArrayList<>();
-            for(JSONObject r:plan)if(group.getString("title").trim().equals(r.optString("module").trim()))matches.add(r);
+            for(JSONObject r:plan)if(RegistrarPlanDirect.moduleKey(group).equals(RegistrarPlanDirect.moduleKey(r)))matches.add(r);
             if(group==top&&matches.isEmpty())continue;
-            LinearLayout c=card(R.color.surface);c.addView(label(group.getString("title"),18,R.color.ink));
-            if(group!=top)progress(c,group,moduleStudy(group,groups,map),known);
+            LinearLayout c=card(R.color.surface);JSONObject labels=o.optJSONObject("moduleLabels");c.addView(label(labels==null?group.getString("title"):labels.optString(RegistrarPlanDirect.moduleKey(group),group.getString("title")),18,R.color.ink));
+            if(group!=top)progress(c,group,moduleStudy(group,groups,map),known,RegistrarPlanDirect.moduleSatisfied(group,groups));
             matches.sort(Comparator.comparingDouble(r->r.optDouble("gpa",-1)));
             for(JSONObject row:matches){
                 View line=new View(this);line.setBackgroundColor(getColor(R.color.rule));

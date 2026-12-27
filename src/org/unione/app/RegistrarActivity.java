@@ -477,9 +477,10 @@ public final class RegistrarActivity extends Activity {
                 JSONObject data = file.getBaseFile().exists()
                         ? new JSONObject(new String(file.readFully(), StandardCharsets.UTF_8)) : new JSONObject();
                 if(!sameOwner(data.optString("verifiedOwner"),verifiedOwner)){android.util.Log.i("UniOnePerf","registrar-"+kind+" save-failure=owner_cache");return false;}String studentName=capture.optString("studentName");if(studentName.matches("[一-龥·]{2,8}"))data.put("studentName",studentName);
-                if (capture.has("modules") && capture.getJSONArray("modules").length()>0)
-                    data.put("modules",capture.getJSONArray("modules"));
-                if(kind.equals("schedule")){
+                if(kind.equals("plan")){
+                    if(!planSummary)return false;
+                    RegistrarPlanDirect.cachePlan(data,capture);
+                }else if(kind.equals("schedule")){
                     if(!ScheduleTermCache.apply(data,capture,requestedScheduleTerm,currentScheduleTerm,System.currentTimeMillis()))return false;
                 }else data.put(kind,merge(kind,data.optJSONArray(kind),rows,capture.optBoolean("complete"),capture.optString("term")));
                 if((capture.optBoolean("complete")||knownEmpty)&&(!kind.equals("schedule")||currentScheduleTerm.key().equals(capture.optString("term"))))data.put("updated-"+kind,System.currentTimeMillis());

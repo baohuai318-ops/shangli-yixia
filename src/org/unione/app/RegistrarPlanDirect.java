@@ -43,14 +43,14 @@ final class RegistrarPlanDirect {
         }
         if(nodes.size()<2)throw new IOException("tree_shape");Node root=null;Map<String,List<Node>> children=new LinkedHashMap<>();
         for(Node n:nodes.values()){if(n.parent().isEmpty()){if(root!=null)throw new IOException("tree_shape");root=n;}else{if(!nodes.containsKey(n.parent())||n.id().equals(n.parent()))throw new IOException("tree_shape");children.computeIfAbsent(n.parent(),key->new ArrayList<>()).add(n);}}
-        if(root==null||!children.containsKey(root.id()))throw new IOException("tree_shape");JSONArray modules=new JSONArray();List<Node> leaves=new ArrayList<>();Set<String> seen=new HashSet<>(),names=new HashSet<>();seen.add(root.id());
-        for(Node n:children.get(root.id()))visit(n,1,children,seen,names,modules,leaves);
+        if(root==null||!children.containsKey(root.id()))throw new IOException("tree_shape");JSONArray modules=new JSONArray();List<Node> leaves=new ArrayList<>();Set<String> seen=new HashSet<>();seen.add(root.id());
+        for(Node n:children.get(root.id()))visit(n,1,children,seen,modules,leaves);
         if(seen.size()!=nodes.size()||leaves.isEmpty()||leaves.size()>96)throw new IOException("tree_shape");return new Tree(leaves,modules);
     }
     private static double number(String raw)throws IOException{if(!raw.matches("[0-9]{1,4}(?:\\.[0-9]{1,4})?"))throw new IOException("tree_shape");double d=Double.parseDouble(raw);if(d<0||d>1000)throw new IOException("tree_shape");return d;}
-    private static void visit(Node n,int depth,Map<String,List<Node>> children,Set<String> seen,Set<String> names,JSONArray out,List<Node> leaves)throws Exception{
-        if(depth>8||!seen.add(n.id())||!names.add(n.name()))throw new IOException("tree_shape");out.put(new JSONObject().put("title",n.name()).put("required",n.required()).put("earned",n.earned()).put("left",Math.max(0,n.required()-n.earned())).put("depth",depth));
-        List<Node> list=children.get(n.id());if(list==null){leaves.add(n);return;}for(Node child:list)visit(child,depth+1,children,seen,names,out,leaves);
+    private static void visit(Node n,int depth,Map<String,List<Node>> children,Set<String> seen,JSONArray out,List<Node> leaves)throws Exception{
+        if(depth>8||!seen.add(n.id()))throw new IOException("tree_shape");out.put(new JSONObject().put("title",n.name()).put("moduleId",n.id()).put("parentId",n.parent()).put("leaf",!children.containsKey(n.id())).put("passed","1".equals(n.pass())).put("required",n.required()).put("earned",n.earned()).put("left",Math.max(0,n.required()-n.earned())).put("depth",depth));
+        List<Node> list=children.get(n.id());if(list==null){leaves.add(n);return;}for(Node child:list)visit(child,depth+1,children,seen,out,leaves);
     }
     static String ownId(String html)throws IOException{
         if(html==null||html.length()>MAX)throw new IOException("owner_shape");Matcher labels=Pattern.compile("(?is)<label\\b[^>]*>\\s*学号\\s*[：:]?\\s*</label>").matcher(html);Set<String> ids=new HashSet<>();
@@ -62,14 +62,109 @@ final class RegistrarPlanDirect {
         if(ids.size()!=1)throw new IOException("owner_shape");return ids.iterator().next();
     }
     private static String val(JSONObject o,String... keys){for(String k:keys)for(String key:List.of(k,k.toUpperCase(Locale.ROOT),k.toLowerCase(Locale.ROOT))){Object v=o.opt(key);if(v instanceof Number||v instanceof String){String s=v.toString().trim();if(!s.isEmpty()&&!s.equalsIgnoreCase("null")&&s.length()<=500)return s;}}return "";}
-    static JSONArray courses(String raw,Node n)throws Exception{
+    record CoursePage(JSONArray rows,boolean complete){}
+    static CoursePage courses(String raw,Node n)throws Exception{
         if(raw==null||raw.length()>MAX||!raw.trim().startsWith("["))throw new IOException("course_shape");JSONArray in=new JSONArray(raw),out=new JSONArray();if(in.length()>500)throw new IOException("course_shape");
+        Map<String,JSONObject> verified=new LinkedHashMap<>();
+        Set<String> rejected=new HashSet<>();
+        boolean complete=true;
         for(int i=0;i<in.length();i++){
-            JSONObject v=in.optJSONObject(i);if(v==null)throw new IOException("course_shape");String name=val(v,"KCMC"),code=val(v,"KCH","KCH_ID"),credit=val(v,"XF","JHXF");if(name.isBlank()||code.isBlank()||!credit.matches("[0-9]{1,2}(?:\\.[0-9]{1,4})?"))throw new IOException("course_shape");
-            String state=switch(val(v,"XDZT")){case "1"->"在修";case "2"->"未过";case "3"->"未修";case "4","21"->"已修";case "5","替代","替换"->"替换";default->"";};if(state.isBlank())throw new IOException("course_shape");
-            String y=val(v,"XNMC","CJXNMC"),s=val(v,"XQMMC","CJXQMC");String term=y.matches("20[0-9]{2}-20[0-9]{2}")&&s.matches("[12]")?y+"-"+s:"";
-            out.put(new JSONObject().put("name",name).put("code",code).put("credit",credit).put("grade",val(v,"CJ","MAXCJ","BFZCJ")).put("studyStatus",state).put("term",term).put("module",n.name()).put("requirement",val(v,"KCXZMC","KCXZ","KCLBMC")));
-        }return out;
+            JSONObject item=in.optJSONObject(i);
+            String code=item==null?"":val(item,"KCH","KCH_ID");
+            if(code.isBlank()){complete=false;continue;}
+            if(rejected.contains(code))continue;
+            try{
+                JSONObject v=item;String name=val(v,"KCMC"),credit=val(v,"XF","JHXF");if(name.isBlank()||!credit.matches("[0-9]{1,2}(?:\\.[0-9]{1,4})?"))throw new IOException("course_shape");
+                String state=switch(val(v,"XDZT")){case "1"->"在修";case "2"->"未过";case "3"->"未修";case "4","21"->"已修";case "5","替代","替换"->"替换";default->"";};if(state.isBlank())throw new IOException("course_shape");
+                String y=val(v,"XNMC","CJXNMC"),s=val(v,"XQMMC","CJXQMC");String term=y.matches("20[0-9]{2}-20[0-9]{2}")&&s.matches("[12]")?y+"-"+s:"";
+                JSONObject row=new JSONObject().put("name",name).put("code",code).put("credit",credit).put("grade",val(v,"CJ","MAXCJ","BFZCJ")).put("studyStatus",state).put("term",term).put("module",n.name()).put("moduleId",n.id()).put("requirement",val(v,"KCXZMC","KCXZ","KCLBMC"));
+                JSONObject prior=verified.putIfAbsent(code,row);
+                if(prior!=null&&!prior.toString().equals(row.toString()))throw new IOException("course_shape");
+            }catch(IOException invalid){
+                complete=false;rejected.add(code);verified.remove(code);
+            }
+        }
+        if(!complete&&verified.isEmpty())throw new IOException("course_shape");
+        for(JSONObject row:verified.values())out.put(row);
+        return new CoursePage(out,complete);
+    }
+    private static Map<String,String> structure(JSONArray modules)throws JSONException{
+        Map<String,String> result=new HashMap<>();
+        if(modules!=null)for(int i=0;i<modules.length();i++){
+            JSONObject node=modules.getJSONObject(i);String id=node.optString("moduleId");
+            if(id.isBlank()||result.putIfAbsent(id,new JSONArray(List.of(node.optString("parentId"),node.optString("title"),node.optInt("depth"),node.optBoolean("leaf"))).toString())!=null)return Map.of();
+        }
+        return result;
+    }
+    private static Map<String,String> leafTitles(JSONArray modules)throws JSONException{
+        Map<String,String> result=new HashMap<>();
+        for(int i=0;i<modules.length();i++){JSONObject m=modules.getJSONObject(i);if(m.optBoolean("leaf"))result.put(m.optString("moduleId"),m.optString("title"));}
+        return result;
+    }
+    private static boolean belongs(JSONObject row,Map<String,String> leaves){
+        String id=row.optString("moduleId"),code=row.optString("code");
+        return !code.isBlank()&&leaves.containsKey(id)&&leaves.get(id).equals(row.optString("module"));
+    }
+    // Only preserve visible cached rows across the same official node structure.
+    // Older name-only/changed-structure snapshots are retained locally but never counted or misassigned.
+    static void cachePlan(JSONObject data,JSONObject capture)throws JSONException{
+        JSONArray modules=capture.getJSONArray("modules"),rows=capture.getJSONArray("rows"),old=data.optJSONArray("modules"),oldRows=data.optJSONArray("plan");
+        Map<String,String> currentStructure=structure(modules),leafs=leafTitles(modules);
+        if(currentStructure.isEmpty()||leafs.isEmpty())throw new JSONException("plan structure");
+        for(int i=0;i<rows.length();i++)if(!belongs(rows.getJSONObject(i),leafs))throw new JSONException("plan module identity");
+        boolean exact=old!=null&&old.toString().equals(modules.toString()),same=currentStructure.equals(structure(old));
+        boolean complete=capture.optBoolean("complete"),attempted=capture.optBoolean("detailsAttempted");
+        data.put("modules",modules);
+        if(complete){data.put("plan",rows).put("planVerified",true);data.remove("plan-retained");return;}
+        if(!same&&oldRows!=null&&oldRows.length()>0)data.put("plan-retained",new JSONObject().put("modules",old==null?new JSONArray():old).put("rows",oldRows));
+        if(same&&!attempted&&rows.length()==0){
+            if(!exact){data.put("planVerified",false);data.remove("updated-plan");}
+            return;
+        }
+        Map<String,JSONObject> retained=new LinkedHashMap<>();
+        if(same&&oldRows!=null)for(int i=0;i<oldRows.length();i++){JSONObject r=oldRows.getJSONObject(i);if(belongs(r,leafs))retained.put(r.optString("moduleId")+"/"+r.optString("code"),r);}
+        for(int i=0;i<rows.length();i++){JSONObject r=rows.getJSONObject(i);retained.put(r.optString("moduleId")+"/"+r.optString("code"),r);}
+        data.put("plan",new JSONArray(retained.values())).put("planVerified",false);data.remove("updated-plan");
+    }
+    static String moduleKey(JSONObject item){
+        String id=item.optString("moduleId");
+        return id.isBlank()?"legacy:"+item.optString("title",item.optString("module")).trim():"id:"+id;
+    }
+    // Both the timetable and the grade projection look up plan courses by name.
+    static Map<String,JSONObject> uniqueCourses(List<JSONObject> rows){
+        Map<String,JSONObject> unique=new LinkedHashMap<>();
+        Set<String> seen=new HashSet<>();
+        for(JSONObject row:rows){
+            String name=row.optString("name").trim();
+            if(!seen.add(name)||row.optString("moduleId").isBlank())unique.remove(name);
+            else unique.put(name,row);
+        }
+        return unique;
+    }
+    private static boolean passed(JSONObject row){
+        return row.has("passed")?row.optBoolean("passed"):row.optDouble("left",Double.POSITIVE_INFINITY)<=0;
+    }
+    static boolean moduleSatisfied(JSONObject row,List<JSONObject> modules){
+        if(!passed(row))return false;
+        int start=modules.indexOf(row),level=row.optInt("depth");
+        if(start<0)return false;
+        for(int i=start+1;i<modules.size()&&modules.get(i).optInt("depth")>level;i++)if(!passed(modules.get(i)))return false;
+        return true;
+    }
+    static Map<String,String> moduleLabels(List<JSONObject> modules){
+        Map<String,Integer> counts=new HashMap<>();
+        Map<String,String> labels=new HashMap<>(),paths=new HashMap<>();Set<String> used=new HashSet<>();
+        for(JSONObject m:modules)counts.merge(m.optString("title"),1,Integer::sum);
+        int position=0;
+        for(JSONObject m:modules){
+            position++;String name=m.optString("title"),parent=paths.get(m.optString("parentId"));
+            String path=parent==null?name:parent+" / "+name;
+            String label=counts.get(name)>1?path:name;
+            if(!used.add(label)){label=label+"（模块 "+position+"）";used.add(label);}
+            String id=m.optString("moduleId");if(!id.isBlank())paths.put(id,path);
+            labels.put(moduleKey(m),label);
+        }
+        return labels;
     }
     /** Litang (GPL-3.0, 9077b61) AcademicApi.fetch: load the authoritative plan tree
      * immediately; fetch costly leaf details only when the student opens the plan. */
@@ -85,15 +180,15 @@ final class RegistrarPlanDirect {
         JSONArray rows=new JSONArray();boolean complete=true;String student=null;
         try{student=ownId(fetch(PROFILE,null,cookies,baseline,ua));}catch(Exception ignored){complete=false;}
         if(student!=null){
-            final String owner=student;ExecutorService pool=Executors.newFixedThreadPool(3);List<Future<JSONArray>> tasks=new ArrayList<>();
+            final String owner=student;ExecutorService pool=Executors.newFixedThreadPool(3);List<Future<CoursePage>> tasks=new ArrayList<>();
             try{
-                for(Node n:tree.leaves())tasks.add(pool.submit(()->{Map<String,String> f=new LinkedHashMap<>();f.put("fromXh_id","");f.put("xfyqjd_id",n.id());f.put("xh_id",owner);JSONArray data=courses(fetch(COURSE,f,cookies,baseline,ua),n);if(data.length()==0)data=courses(fetch(OTHER,f,cookies,baseline,ua),n);return data;}));
+                for(Node n:tree.leaves())tasks.add(pool.submit(()->{Map<String,String> f=new LinkedHashMap<>();f.put("fromXh_id","");f.put("xfyqjd_id",n.id());f.put("xh_id",owner);CoursePage data=courses(fetch(COURSE,f,cookies,baseline,ua),n);if(data.rows().length()==0)data=courses(fetch(OTHER,f,cookies,baseline,ua),n);return data;}));
                 long deadline=System.nanoTime()+18_000_000_000L;
-                for(Future<JSONArray> task:tasks)try{JSONArray data=task.get(Math.max(1,deadline-System.nanoTime()),TimeUnit.NANOSECONDS);for(int i=0;i<data.length();i++)rows.put(data.getJSONObject(i));}catch(Exception ignored){complete=false;}
+                for(Future<CoursePage> task:tasks)try{CoursePage page=task.get(Math.max(1,deadline-System.nanoTime()),TimeUnit.NANOSECONDS);complete&=page.complete();JSONArray data=page.rows();for(int i=0;i<data.length();i++)rows.put(data.getJSONObject(i));}catch(Exception ignored){complete=false;}
             }finally{for(Future<?> task:tasks)task.cancel(true);pool.shutdownNow();}
         }
         if(!RegistrarDirect.sessionSame(cookies,baseline))throw new IOException("session");if(rows.length()==0)complete=false;
-        return new JSONObject().put("kind","plan").put("rows",rows).put("modules",tree.modules()).put("complete",complete).put("nativePlanSummary",true);
+        return new JSONObject().put("kind","plan").put("rows",rows).put("detailsAttempted",true).put("modules",tree.modules()).put("complete",complete).put("nativePlanSummary",true);
     }
     private static String fetch(String url,Map<String,String> fields,Function<String,String> cookies,String baseline,String ua)throws Exception{
         boolean get=fields==null;if(get?!Set.of(RegistrarDirect.PLAN,PROFILE).contains(url):!Set.of(COURSE,OTHER).contains(url))throw new IOException("route");
