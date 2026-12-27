@@ -422,7 +422,7 @@ public final class RegistrarActivity extends Activity {
                 boolean accepted=accept(kind,value.toString(),requestedScheduleTerm,currentScheduleTerm,()->currentRead(token,jar,baseline));
                 handler.post(()->{
                     if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token)return;
-                    if(accepted){if(saved.add(kind))savedSections++;if(value.optBoolean("complete")||(!details&&kind.equals("plan")&&value.optBoolean("nativePlanSummary")))nativeSaved.add(kind);else failures.put(kind,"partial");}else failures.put(kind,"cache");
+                    if(accepted){if(saved.add(kind))savedSections++;if(RegistrarPlanDirect.sectionComplete(kind,value,details))nativeSaved.add(kind);else failures.put(kind,"partial");}else failures.put(kind,"cache");
                     advance.run();
                 });
             });
@@ -484,7 +484,7 @@ public final class RegistrarActivity extends Activity {
                     if(!ScheduleTermCache.apply(data,capture,requestedScheduleTerm,currentScheduleTerm,System.currentTimeMillis()))return false;
                 }else data.put(kind,merge(kind,data.optJSONArray(kind),rows,capture.optBoolean("complete"),capture.optString("term")));
                 if((capture.optBoolean("complete")||knownEmpty)&&(!kind.equals("schedule")||currentScheduleTerm.key().equals(capture.optString("term"))))data.put("updated-"+kind,System.currentTimeMillis());
-                if(planSummary)data.put("updated-plan-summary",System.currentTimeMillis());
+                if(planSummary&&!capture.optBoolean("treePartial"))data.put("updated-plan-summary",System.currentTimeMillis());
                 if(!ownedSession()||!validSession.getAsBoolean())return false;
                 FileOutputStream output = file.startWrite();
                 try {

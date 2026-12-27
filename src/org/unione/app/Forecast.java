@@ -50,17 +50,17 @@ final class Forecast {
             Entry x=new Entry();x.name=name;x.term=term;x.credits=r.optDouble("credit",0);x.score=r.optInt("grade",-1);x.points=r.optDouble("gpa",-1);
             x.officialGrade=r.optString("grade").trim();x.official=ForecastPolicy.reported(x.officialGrade,x.points,r.optString("studyStatus"));
             if(x.official&&x.points<0&&x.score>=0&&x.score<=100)x.points=GradeMath.points(x.score);
-            entries.add(x);if(now.equals(term))current.add(name);
+            entries.add(x);if(now.equals(term))current.add(RegistrarPlanDirect.courseKey(r));
         }
         for(JSONObject r:schedule){
             if(!now.equals(term(r)))continue;
-            String name=r.optString("name");if(name.isBlank()||!current.add(name))continue;
+            String name=r.optString("name");if(name.isBlank()||!current.add(RegistrarPlanDirect.courseKey(r)))continue;
             Entry x=new Entry();x.name=name;x.term=now;x.credits=r.optDouble("credit",0);x.points=-1;
             Set<Double> weights=new HashSet<>();
-            for(JSONObject row:plan)if(name.equals(row.optString("name"))&&row.optDouble("credit",0)>0)weights.add(row.optDouble("credit"));
+            for(JSONObject row:plan)if(RegistrarPlanDirect.matches(r,row)&&row.optDouble("credit",0)>0)weights.add(row.optDouble("credit"));
             if(x.credits<=0&&weights.size()==1)x.credits=weights.iterator().next();
             // If the current-term plan itself has a real grade, lock it; do not add plan rows to GPA.
-            for(JSONObject row:plan)if(name.equals(row.optString("name"))&&now.equals(term(row))&&ForecastPolicy.reported(row.optString("grade"),row.optDouble("gpa",-1),row.optString("studyStatus"))){
+            for(JSONObject row:plan)if(RegistrarPlanDirect.matches(r,row)&&now.equals(term(row))&&ForecastPolicy.reported(row.optString("grade"),row.optDouble("gpa",-1),row.optString("studyStatus"))){
                 x.official=true;x.officialGrade=row.optString("grade");x.points=-1;break;
             }
             entries.add(x);

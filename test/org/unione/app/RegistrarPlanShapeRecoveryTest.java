@@ -1,0 +1,49 @@
+package org.unione.app;
+
+import org.json.JSONObject;
+
+/** Synthetic compatibility fixtures. No school account or invented official values. */
+class RegistrarPlanShapeRecoveryTest {
+    private static int count;
+    static void check(boolean condition) { count++; if(!condition) throw new AssertionError("case "+count); }
+    static void rejects(String html) throws Exception {
+        boolean rejected=false;
+        try { RegistrarPlanDirect.tree(html); } catch(java.io.IOException expected) { rejected=true; }
+        check(rejected);
+    }
+    static String node(String parent,String id,String attrs,String title){
+        return "<li fxfyqjd_id='"+parent+"'><p id=\"p"+id+"\" "+attrs+" class='title1'>"+title+"</p></li>";
+    }
+    public static void main(String[] args)throws Exception{
+        String full="yxxf='5' yqzdxf='10' sftg='0'";
+        String root=node("","R",full,"示例总览&nbsp;");
+        String required=node("R","A","yqzdxf='10'","模块&#160;");
+        String earned=node("R","A","sftg=\"0\" yxxf=\"5\"","\" + \"模块&nbsp;");
+        String complete=node("R","A",full,"模块&#xA0;");
+        for(String pair:new String[]{required+earned,earned+required,required+complete,complete+required}){
+            var result=RegistrarPlanDirect.tree(root+pair);
+            check(result.modules().length()==1);
+            JSONObject row=result.modules().getJSONObject(0);
+            check(row.getDouble("earned")==5 && row.getDouble("required")==10 && !row.getBoolean("passed"));
+            check(row.getString("title").equals("模块"));
+        }
+        rejects(root+required);
+        rejects(root+required+complete.replace("yqzdxf='10'","yqzdxf='11'"));
+        rejects(root+earned+complete.replace("yxxf='5'","yxxf='6'"));
+        rejects(root+earned+complete.replace("sftg='0'","sftg='1'"));
+        rejects(root+required+complete.replace("模块","不同模块"));
+        rejects(root+required+complete.replace("fxfyqjd_id='R'","fxfyqjd_id='OTHER'"));
+        String attrs="sftg=\"0\" yqzdxf=\"10\" yxxf=\"5\"";
+        check(RegistrarPlanDirect.tree(root+node("R","B",attrs,"' + '子' + '模块&nbsp;")).leaves().get(0).name().equals("子模块"));
+        check(RegistrarPlanDirect.tree(root+node("R","C",attrs,"直接标题\u00a0")).leaves().get(0).name().equals("直接标题"));
+        rejects(root+node("R","D",attrs,"\"+dynamic+\"&nbsp;"));
+        String dynamicMirror=node("R","A","yqzdxf='10'","\"+dynamicTitle+\"&nbsp;");
+        check(RegistrarPlanDirect.tree(root+dynamicMirror+complete).modules().getJSONObject(0).getDouble("earned")==5);
+        check(RegistrarPlanDirect.tree(root+complete+dynamicMirror).modules().getJSONObject(0).getString("title").equals("模块"));
+        rejects(root+dynamicMirror);
+        rejects(root+complete+dynamicMirror.replace("yqzdxf='10'","yqzdxf='11'"));
+        rejects(root+complete+dynamicMirror.replace("fxfyqjd_id='R'","fxfyqjd_id='OTHER'"));
+        rejects(root+node("R","A",full,"\"+dynamicTitle+\"&nbsp;")+complete);
+        System.out.println("Registrar plan compatibility: "+count+" checks passed");
+    }
+}

@@ -1107,22 +1107,31 @@ public class MainActivity extends Activity {
         double forTitles(Set<String> titles){double v=0;for(String title:titles)v+=perModule.getOrDefault(title,0d);return v;}
     }
     private Studying studyingCredits(){
-        Set<String> active=new LinkedHashSet<>(),published=new HashSet<>();
-        for(JSONObject row:list("schedule"))if(AcademicTerm.now().equals(Forecast.term(row))&&!row.optString("name").isBlank())active.add(row.optString("name").trim());
-        for(JSONObject row:list("grades"))if(AcademicTerm.now().equals(Forecast.term(row))&&ForecastPolicy.reported(row.optString("grade"),row.optDouble("gpa",-1),row.optString("studyStatus")))published.add(row.optString("name").trim());
+        Map<String,JSONObject> active=new LinkedHashMap<>();
+        Set<String> published=new HashSet<>(),ambiguous=new HashSet<>();
+        for(JSONObject row:list("schedule"))if(AcademicTerm.now().equals(Forecast.term(row))&&!row.optString("name").isBlank()){
+            String key=RegistrarPlanDirect.courseKey(row);
+            JSONObject old=active.putIfAbsent(key,row);
+            if(old!=null&&!RegistrarPlanDirect.matches(row,old))ambiguous.add(key);
+        }
+        for(JSONObject row:list("grades"))if(AcademicTerm.now().equals(Forecast.term(row))&&ForecastPolicy.reported(row.optString("grade"),row.optDouble("gpa",-1),row.optString("studyStatus")))published.add(RegistrarPlanDirect.courseKey(row));
         Map<String,Double> byModule=new HashMap<>();double total=0;int unknown=0;Set<String> matched=new HashSet<>();
         Map<String,JSONObject> verified=verifiedPlan();
-        for(String name:active){if(published.contains(name))continue;
-            JSONObject r=verified.get(name);
-            if(r==null){unknown++;continue;}
+        for(var entry:active.entrySet()){
+            String key=entry.getKey();
+            if(published.contains(key))continue;
+            JSONObject r=verified.get(key);
+            if(ambiguous.contains(key)||!RegistrarPlanDirect.matches(entry.getValue(),r)){unknown++;continue;}
             double credit=r.optDouble("credit");String module=RegistrarPlanDirect.moduleKey(r);
             if(!Double.isFinite(credit)||credit<0||credit>30||module.isBlank()){unknown++;continue;}
-            matched.add(name);total+=credit;byModule.merge(module,credit,Double::sum);
+            matched.add(key);total+=credit;byModule.merge(module,credit,Double::sum);
         }
-        return new Studying(total,byModule,unknown,!active.isEmpty()&&records.optBoolean("planVerified"),matched);
+        boolean known=!active.isEmpty()&&unknown==0&&records.optBoolean("planVerified")&&!records.optBoolean("planTreePartial")
+                &&"complete".equals(scheduleState(AcademicTerm.now()).optString("state"));
+        return new Studying(known?total:0,known?byModule:Map.of(),unknown,known,matched);
     }
     private Map<String,JSONObject> verifiedPlan(){
-        return records.optBoolean("planVerified")?RegistrarPlanDirect.uniqueCourses(list("plan")):Map.of();
+        return records.optBoolean("planVerified")&&!records.optBoolean("planTreePartial")?RegistrarPlanDirect.coursesByCode(list("plan")):Map.of();
     }
     private void creditMeter(double earned,double inStudy,double goal,int color){
         View bar=new View(this){
@@ -1142,19 +1151,35 @@ public class MainActivity extends Activity {
         List<JSONObject> a=list("modules");
         if(a.isEmpty()){note("需要从教务系统更新模块学分。");link("同步培养计划","校园认证",()->campusLogin(false));return;}
         Map<String,String> labels=RegistrarPlanDirect.moduleLabels(a);
-        if(!records.optBoolean("planVerified")&&!list("plan").isEmpty()){
+        if(records.optBoolean("planTreePartial")){
+            JSONObject preview=records.optJSONObject("plan-preview");
+            note(preview==null?"仅显示可核实的模块，培养计划尚未完整读取。":"本次模块未读全，以下保留上次的培养计划。");
+            if(preview!=null)link("本次读到的模块","仅供核对",()->{
+                List<String> lines=new ArrayList<>();
+                JSONArray modules=preview.optJSONArray("modules");
+                if(modules!=null)for(int i=0;i<modules.length();i++){
+                    JSONObject m=modules.optJSONObject(i);
+                    if(m!=null)lines.add("　".repeat(Math.max(0,Math.min(16,m.optInt("depth")-1)))+m.optString("title")+" · 已获 "+DetailActivity.number(m,"earned")+" / 要求 "+DetailActivity.number(m,"required"));
+                }
+                DetailActivity.lines(this,"部分模块 · 未计入总数",lines);
+            });
+            link("重新同步培养计划","校园认证",()->campusLogin(false,true));
+        }else if(!records.optBoolean("planVerified")&&!list("plan").isEmpty()){
             note("课程明细尚未完整核实，暂不计入在修学分。");
             link("重新加载培养计划明细","校园认证",()->campusLogin(false,true));
         }
         int base=a.stream().mapToInt(r->r.optInt("depth")).min().getAsInt();Studying studying=studyingCredits();
         panel(getColor(R.color.mint),()->{
-            double have=0,goal=0,left=0;
-            for(JSONObject r:a)if(r.optInt("depth")==base){have+=r.optDouble("earned");goal+=r.optDouble("required");left+=r.optDouble("left");}
-            note("已获 + 本学期在修 / 培养计划要求");
-            text(num(have)+" + "+(studying.hasSchedule()?num(studying.total()):"—")+" / "+num(goal),29,getColor(R.color.secondary),true);
-            creditMeter(have,studying.total(),goal,getColor(R.color.secondary));
-            note("深色 已获学分   ·   浅色 在修学分");
-            text("已获缺口 "+num(left)+" 学分",15,INK,true);
+            JSONObject root=records.optJSONObject("planRoot");
+            if(root!=null&&root.has("left")){
+                double have=root.optDouble("earned"),goal=root.optDouble("required");
+                note("已获 + 本学期在修 / 教务总要求");
+                text(num(have)+" + "+(studying.hasSchedule()?num(studying.total()):"—")+" / "+num(goal),29,getColor(R.color.secondary),true);
+                creditMeter(have,studying.total(),goal,getColor(R.color.secondary));
+                note("深色 已获学分   ·   浅色 在修学分");
+                text("总学分缺口 "+DetailActivity.number(root,"left")+" 学分",15,INK,true);
+                note("毕业还需满足各项要求，以教务认定为准。");
+            }else note("教务总要求尚未核实，请同步培养计划。");
             if(studying.unknown()>0)note(studying.unknown()+" 门在修课程学分未匹配，暂未计入");
         });
         tabs(new String[]{"全部模块","只看未修满"},gaps?1:0,n->{gaps=n==1;show();});
@@ -1169,10 +1194,9 @@ public class MainActivity extends Activity {
             double inStudy=studying.forTitles(titles);
             panel(getColor(R.color.surface),()->{
                 text(labels.get(RegistrarPlanDirect.moduleKey(r))+"   ›",17,INK,true);
-                double have=r.optDouble("earned"),goal=r.optDouble("required"),left=r.optDouble("left");
-                creditMeter(have,inStudy,goal,color);
-                text(num(have)+" + "+(studying.hasSchedule()?num(inStudy):"—")+" / "+num(goal)+" 学分",15,color,true);
-                note(left>0?"已获缺口 "+num(left)+" 学分":RegistrarPlanDirect.moduleSatisfied(r,a)?"已修满":"学分数量已够，仍有模块未达标");
+                if(r.has("left"))creditMeter(r.optDouble("earned"),inStudy,r.optDouble("required"),color);
+                text(DetailActivity.number(r,"earned")+" + "+(studying.hasSchedule()?num(inStudy):"—")+" / "+DetailActivity.number(r,"required")+" 学分",15,color,true);
+                note(RegistrarPlanDirect.status(r,RegistrarPlanDirect.moduleSatisfied(r,a)));
                 body.setOnClickListener(v->{
                     try{
                         if(list("plan").isEmpty()){campusLogin(false,true);return;}
@@ -1181,14 +1205,14 @@ public class MainActivity extends Activity {
                         for(JSONObject course:list("plan"))if(titles.contains(RegistrarPlanDirect.moduleKey(course)))plan.put(course);
                         detail.put("moduleLabels",new JSONObject(labels)).put("top",r).put("children",new JSONArray(children)).put("plan",plan)
                           .put("active",new JSONArray(studying.activeNames()))
-                          .put("detailsVerified",records.optBoolean("planVerified")).put("studyingKnown",studying.hasSchedule())
+                          .put("detailsVerified",records.optBoolean("planVerified")&&!records.optBoolean("planTreePartial")).put("studyingKnown",studying.hasSchedule())
                           .put("studyingByModule",new JSONObject(studying.perModule()));
                         DetailActivity.open(this,labels.get(RegistrarPlanDirect.moduleKey(r)),"module",detail);
                     }catch(org.json.JSONException e){Operations.message(this,"读取模块失败，请重新同步");}
                 });
             });
         }
-        if(count==0)note("未发现有缺口的模块");
+        if(count==0)note(records.optBoolean("planTreePartial")?"未读全，无法判断所有模块是否修满。":"未发现有缺口的模块");
         note("在修学分尚未获得；模块上限和正式认定以教务为准。");
         space(12);
         link("培养计划课程",list("plan").isEmpty()?"加载明细":"按模块查看",()->{

@@ -50,7 +50,7 @@ final class ScheduleTermCache {
             JSONObject row=received.getJSONObject(i);
             // A partial result cannot replace known meetings with a less specific pending placeholder.
             if(!complete&&pending(row)&&confirmed.contains(courseIdentity(row)))continue;
-            rows.put(key(row),row);
+            if(complete)rows.put(key(row),row);else rows.putIfAbsent(key(row),row);
         }
         JSONObject states=cache.optJSONObject("schedule-states");if(states==null)states=new JSONObject();
         states.put(requested.key(),new JSONObject().put("state",state).put("updated",now));

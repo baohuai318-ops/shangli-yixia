@@ -106,8 +106,8 @@ public class DetailActivity extends Activity {
         View bar=new View(this){final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
           @Override protected void onDraw(Canvas canvas){float w=getWidth(),h=getHeight(),r=h/2;p.setColor(getColor(R.color.rule));canvas.drawRoundRect(0,0,w,h,r,r,p);if(required<=0)return;
             float a=(float)Math.min(1,Math.max(0,got/required))*w,b=(float)Math.min(1,Math.max(0,(got+inStudy)/required))*w;Path clip=new Path();clip.addRoundRect(0,0,w,h,r,r,Path.Direction.CW);canvas.save();canvas.clipPath(clip);p.setColor(Color.argb(92,Color.red(shade),Color.green(shade),Color.blue(shade)));canvas.drawRect(0,0,b,h,p);p.setColor(shade);canvas.drawRect(0,0,a,h,p);canvas.restore();}
-        };bar.setContentDescription("深色已获，浅色在修");group.addView(bar,-1,dp(12));group.addView(label("已获 "+number(row,"earned")+" + 在修 "+(known?studyNumber(inStudy):"—")+" / "+number(row,"required")+" 学分",14,R.color.secondary));
-        group.addView(label(row.optDouble("left")>0?"已获缺口 "+number(row,"left")+" 学分":satisfied?"已修满":"学分数量已够，仍有模块未达标",13,R.color.muted));
+        };bar.setContentDescription("深色已获，浅色在修");if(row.has("left"))group.addView(bar,-1,dp(12));group.addView(label("已获 "+number(row,"earned")+" + 在修 "+(known?studyNumber(inStudy):"—")+" / "+number(row,"required")+" 学分",14,R.color.secondary));
+        group.addView(label(RegistrarPlanDirect.status(row,satisfied),13,R.color.muted));
     }
     static double moduleStudy(JSONObject row,List<JSONObject> groups,JSONObject map){
         if(map==null)return 0;int index=groups.indexOf(row),depth=row.optInt("depth");Set<String> titles=new HashSet<>();titles.add(RegistrarPlanDirect.moduleKey(row));
@@ -137,8 +137,8 @@ public class DetailActivity extends Activity {
                 String grade=row.optString("grade"),status=row.optString("studyStatus");
                 c.addView(label(number(row,"credit")+" 学分  "+row.optString("requirement"),14,R.color.muted));
                 boolean graded=ForecastPolicy.reported(grade,row.optDouble("gpa",-1),"");
-                boolean inProgress=active.contains(row.optString("name").trim())||(!graded&&
-                    (AcademicTerm.now().equals(Forecast.term(row))&&status.matches(".*(在修|在读|修读中|正在修读).*")));
+                boolean inProgress=o.optBoolean("detailsVerified")&&(active.contains(RegistrarPlanDirect.courseKey(row))||(!graded&&
+                    (AcademicTerm.now().equals(Forecast.term(row))&&status.matches(".*(在修|在读|修读中|正在修读).*"))));
                 TextView tag=label(inProgress?"本学期在修":graded?"成绩 "+(grade.isBlank()?"已出分":grade):status.isBlank()?"暂无成绩":status,14,inProgress?R.color.secondary:graded?R.color.grade_blue:R.color.muted);
                 if(graded||inProgress){
                     GradientDrawable chip=new GradientDrawable();chip.setCornerRadius(dp(12));chip.setColor(getColor(inProgress?R.color.mint:R.color.grade_tint));
