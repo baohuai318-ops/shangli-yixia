@@ -44,6 +44,13 @@ class RegistrarPlanShapeRecoveryTest {
         rejects(root+complete+dynamicMirror.replace("yqzdxf='10'","yqzdxf='11'"));
         rejects(root+complete+dynamicMirror.replace("fxfyqjd_id='R'","fxfyqjd_id='OTHER'"));
         rejects(root+node("R","A",full,"\"+dynamicTitle+\"&nbsp;")+complete);
+        try{RegistrarPlanDirect.tree(root+node("R","D",attrs,"\"+dynamic+\"&nbsp;"));throw new AssertionError("expected diagnostic");}
+        catch(java.io.IOException expected){check(RegistrarDirect.diagnosticCode(expected).equals("plan_title"));}
+        try{RegistrarDirect.scheduleWithFallback(()->{throw new java.io.IOException("wrong timetable semester");},()->{throw new java.io.IOException("unknown timetable slot");});throw new AssertionError("expected diagnostic");}
+        catch(java.io.IOException expected){check(RegistrarDirect.diagnosticCode(expected).equals("S-term_shape/schedule_shape"));check(RegistrarDirect.failureLabel(RegistrarDirect.diagnosticCode(expected)).equals("教务返回格式未兼容"));}
+        check(RegistrarDirect.safeDiagnostic("S-term_shape/schedule_shape").equals("S-term_shape/schedule_shape"));
+        check(RegistrarDirect.safeDiagnostic("S-private_data/unknown").equals("io_other"));
+        check(RegistrarDirect.safeDiagnostic("sensitive arbitrary data").equals("io_other"));
         System.out.println("Registrar plan compatibility: "+count+" checks passed");
     }
 }

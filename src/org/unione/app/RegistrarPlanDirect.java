@@ -29,12 +29,12 @@ final class RegistrarPlanDirect {
     private static final Pattern DYNAMIC_ID=Pattern.compile("p?[\"']\\s*\\+\\s*[A-Za-z_$][\\w.$]*\\s*\\+\\s*[\"']");
     private static String title(String html,int start)throws IOException{
         Matcher end=END.matcher(html).region(start,Math.min(html.length(),start+1100));
-        if(!end.find())throw new IOException("tree_shape");
+        if(!end.find())throw new IOException("plan_title");
         String literal=html.substring(start,end.start()).trim();
         // Join literal strings only. Never evaluate variables, expressions or HTML.
         if(literal.startsWith("\"")||literal.startsWith("'")){
             Matcher join=JOIN.matcher(literal);
-            if(!join.lookingAt())throw new IOException("tree_shape");
+            if(!join.lookingAt())throw new IOException("plan_title");
             char quote=join.group(2).charAt(0);
             StringBuilder name=new StringBuilder();
             for(int i=join.end();i<literal.length();){
@@ -43,16 +43,16 @@ final class RegistrarPlanDirect {
                     name.append(literal.charAt(i+1));i+=2;
                 }else if(ch==quote){
                     join.region(i,literal.length());
-                    if(!join.lookingAt())throw new IOException("tree_shape");
+                    if(!join.lookingAt())throw new IOException("plan_title");
                     quote=join.group(2).charAt(0);i=join.end();
                 }else{name.append(ch);i++;}
             }
             literal=name.toString();
         }
-        if(literal.contains("<")||literal.contains(">")||literal.contains("$"+"{")||literal.contains("'+")||literal.contains("\"+"))throw new IOException("tree_shape");
+        if(literal.contains("<")||literal.contains(">")||literal.contains("$"+"{")||literal.contains("'+")||literal.contains("\"+"))throw new IOException("plan_title");
         String label=literal.replace("&quot;","\"").replace("&#39;","'").replace("&apos;","'")
                 .replace("&lt;","<").replace("&gt;",">").replace("&amp;","&").trim();
-        if(label.isBlank()||label.length()>200)throw new IOException("tree_shape");
+        if(label.isBlank()||label.length()>200)throw new IOException("plan_title");
         return label;
     }
     private static String unquote(String input){
@@ -65,26 +65,26 @@ final class RegistrarPlanDirect {
         // Only the current list item may supply a parent. Never borrow a sibling's marker.
         int li=context.toLowerCase(Locale.ROOT).lastIndexOf("<li");
         Matcher m=PARENT.matcher(li<0?context:context.substring(li));
-        if(!m.find())throw new IOException("tree_shape");
+        if(!m.find())throw new IOException("plan_parent");
         String value=m.group(2);
-        if(m.find())throw new IOException("tree_shape");
+        if(m.find())throw new IOException("plan_parent");
         return value;
     }
     private static Double number(String raw)throws IOException{
         if(raw==null||raw.isEmpty()||raw.equalsIgnoreCase("null")||raw.equals("--"))return null;
-        if(!raw.matches("[0-9]{1,4}(?:\\.[0-9]{1,4})?"))throw new IOException("tree_shape");
+        if(!raw.matches("[0-9]{1,4}(?:\\.[0-9]{1,4})?"))throw new IOException("plan_number");
         double d=Double.parseDouble(raw);
-        if(d>1000)throw new IOException("tree_shape");
+        if(d>1000)throw new IOException("plan_number");
         return d;
     }
     // The official tree can repeat a module with requirements only in one
     // occurrence and earned/pass values in another. Combine only records whose
     // identity and all actually present values agree; never invent a value.
     private static Node mergeNode(Node left,Node right)throws IOException{
-        if(!left.id().equals(right.id())||!left.parent().equals(right.parent())||!left.name().equals(right.name()))throw new IOException("tree_shape");
+        if(!left.id().equals(right.id())||!left.parent().equals(right.parent())||!left.name().equals(right.name()))throw new IOException("plan_conflict");
         if(left.earned()!=null&&right.earned()!=null&&!left.earned().equals(right.earned())
                 ||left.required()!=null&&right.required()!=null&&!left.required().equals(right.required())
-                ||!left.pass().isEmpty()&&!right.pass().isEmpty()&&!left.pass().equals(right.pass()))throw new IOException("tree_shape");
+                ||!left.pass().isEmpty()&&!right.pass().isEmpty()&&!left.pass().equals(right.pass()))throw new IOException("plan_conflict");
         return new Node(left.id(),left.parent(),left.name(),
                 left.earned()!=null?left.earned():right.earned(),
                 left.required()!=null?left.required():right.required(),
@@ -107,7 +107,7 @@ final class RegistrarPlanDirect {
         Set<String> rejected=new HashSet<>(),templates=new HashSet<>();
         List<RequirementMirror> mirrors=new ArrayList<>();
         int previous=0,rawNodes=0;
-        boolean partial=false;
+        boolean partial=false;String firstProblem=null;
         while(tag.find()){
             String attributes=unquote(tag.group(1));
             Matcher attr=ATTR.matcher(attributes);
@@ -121,15 +121,15 @@ final class RegistrarPlanDirect {
             if(++rawNodes>1536)throw new IOException("tree_shape");
             String id=a.getOrDefault("id","");int last=previous;previous=tag.end();
             if(DYNAMIC_ID.matcher(id).matches())continue;
-            if(!id.matches("p[0-9A-Za-z_-]{1,100}")){partial=true;continue;}
+            if(!id.matches("p[0-9A-Za-z_-]{1,100}")){partial=true;if(firstProblem==null)firstProblem="plan_id";continue;}
             id=id.substring(1);
             try{
-                if(!title||duplicate)throw new IOException("tree_shape");
+                if(!title||duplicate)throw new IOException("plan_attrs");
                 String parent=parent(html,last,tag.start());
                 Double earned=number(a.get("yxxf")),required=number(a.get("yqzdxf"));
                 String pass=a.getOrDefault("sftg","");
                 if(pass.equalsIgnoreCase("null"))pass="";
-                if(!pass.matches("[01]?"))throw new IOException("tree_shape");
+                if(!pass.matches("[01]?"))throw new IOException("plan_pass");
                 String label;
                 try{label=title(html,tag.end());}catch(IOException unrendered){
                     // A requirement-only alternate rendering may have a literal official ID
@@ -149,14 +149,14 @@ final class RegistrarPlanDirect {
                 nodes.put(id,old==null?n:mergeNode(old,n));
                 if("".equals(a.get("yxxf"))&&"".equals(a.get("yqzdxf"))&&"".equals(a.get("sftg")))templates.add(id);
             }catch(IOException malformed){
-                rejected.add(id);partial=true;
+                rejected.add(id);partial=true;if(firstProblem==null)firstProblem=RegistrarDirect.failureCode(malformed);
             }
         }
         for(RequirementMirror mirror:mirrors){
             Node n=nodes.get(mirror.id());
             if(n==null||!n.parent().equals(mirror.parent())||n.earned()==null||n.required()==null||n.pass().isEmpty()
                     ||!n.required().equals(mirror.required())||(!mirror.pass().isEmpty()&&!n.pass().equals(mirror.pass()))){
-                rejected.add(mirror.id());partial=true;
+                rejected.add(mirror.id());partial=true;if(firstProblem==null)firstProblem="plan_conflict";
             }
         }
         for(String id:rejected)nodes.remove(id);
@@ -169,29 +169,29 @@ final class RegistrarPlanDirect {
             if(n!=null&&n.earned()==null&&n.required()==null&&n.pass().isEmpty()
                     &&!n.parent().isEmpty()&&!nodes.containsKey(n.parent())&&!parents.contains(id))nodes.remove(id);
         }
-        if(nodes.size()<2||nodes.size()>384)throw new IOException("tree_shape");
+        if(nodes.size()<2||nodes.size()>384)throw new IOException(firstProblem==null?"plan_nodes":firstProblem);
         boolean damaged=partial;
         Node root=null;Map<String,List<Node>> children=new LinkedHashMap<>();
         for(Node n:nodes.values()){
             if(n.parent().isEmpty()){
-                if(root!=null)throw new IOException("tree_shape");
+                if(root!=null)throw new IOException("plan_roots");
                 root=n;
             }else children.computeIfAbsent(n.parent(),k->new ArrayList<>()).add(n);
             if(!container(n,parents.contains(n.id()))&&(n.earned()==null||n.required()==null||n.pass().isEmpty()))partial=true;
         }
-        if(root==null||!children.containsKey(root.id()))throw new IOException("tree_shape");
+        if(root==null||!children.containsKey(root.id()))throw new IOException(firstProblem==null?"plan_roots":firstProblem);
         JSONArray modules=new JSONArray();List<Node> leaves=new ArrayList<>();Set<String> seen=new HashSet<>();
         seen.add(root.id());
         for(Node child:children.get(root.id()))visit(child,1,children,seen,modules,leaves);
         damaged|=seen.size()!=nodes.size();partial|=damaged;
-        if(leaves.isEmpty()||partial&&!recover)throw new IOException("tree_shape");
+        if(leaves.isEmpty()||partial&&!recover)throw new IOException(firstProblem==null?"plan_graph":firstProblem);
         return new Tree(leaves,modules,progress(root),partial,damaged);
     }
     private static boolean container(Node n,boolean hasChildren){
         return hasChildren&&n.earned()==null&&n.required()==null&&n.pass().isEmpty();
     }
     private static void visit(Node n,int depth,Map<String,List<Node>> children,Set<String> seen,JSONArray out,List<Node> leaves)throws Exception{
-        if(depth>16||!seen.add(n.id()))throw new IOException("tree_shape");
+        if(depth>16||!seen.add(n.id()))throw new IOException("plan_graph");
         List<Node> list=children.get(n.id());
         out.put(progress(n).put("container",container(n,list!=null)).put("title",n.name()).put("parentId",n.parent()).put("leaf",list==null).put("depth",depth));
         if(list==null)leaves.add(n);

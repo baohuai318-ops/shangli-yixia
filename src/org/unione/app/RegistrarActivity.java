@@ -431,7 +431,7 @@ public final class RegistrarActivity extends Activity {
             java.util.concurrent.Future<?> job=directIO.submit(()->{
                 JSONObject result=null;
                 try{RegistrarDirect.ReadQuery query=()->kind.equals("plan")?(details?RegistrarPlanDirect.read(jar::getCookie,baseline,ua):RegistrarPlanDirect.readSummary(jar::getCookie,baseline,ua)):RegistrarDirect.read(kind,kind.equals("schedule")?requestedScheduleTerm:otherQueryTerm,jar::getCookie,baseline,ua);result=details?query.read():RegistrarDirect.retryRead(query);}
-                catch(Exception e){String code=RegistrarDirect.failureCode(e);failures.putIfAbsent(kind,code);android.util.Log.i("UniOnePerf","registrar-"+kind+" native-failure="+code);}
+                catch(Exception e){String code=RegistrarDirect.safeDiagnostic(RegistrarDirect.diagnosticCode(e));failures.putIfAbsent(kind,code);android.util.Log.i("UniOnePerf","registrar-"+kind+" native-failure="+code);}
                 JSONObject value=result;handler.post(()->collect.accept(kind,value));
             });
             jobs.put(kind,job);nativeCalls.add(job);
@@ -441,7 +441,7 @@ public final class RegistrarActivity extends Activity {
 
     private void finishDirect(List<String> requested,boolean details,java.util.Map<String,String> failures){
         syncing=false;if(fox!=null)fox.active(false);progress.setVisibility(android.view.View.GONE);
-        for(String kind:requested)if(!nativeSaved.contains(kind))missing.add(NAMES.get(KINDS.indexOf(kind))+"（"+RegistrarDirect.failureLabel(failures.getOrDefault(kind,"io_other"))+"）");
+        for(String kind:requested)if(!nativeSaved.contains(kind))missing.add(NAMES.get(KINDS.indexOf(kind))+"（"+RegistrarDirect.failureLabel(failures.getOrDefault(kind,"io_other"))+"；诊断码 "+RegistrarDirect.safeDiagnostic(failures.getOrDefault(kind,"io_other"))+"）");
         if(savedSections>0)setResult(RESULT_OK,ownerResult());
         else setResult(AUTHENTICATED,ownerResult());
         if(missing.isEmpty()){finish();return;}
