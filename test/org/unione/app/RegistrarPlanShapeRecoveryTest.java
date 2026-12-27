@@ -88,6 +88,16 @@ class RegistrarPlanShapeRecoveryTest {
         check(RegistrarDirect.safeDiagnostic("S-term_shape/schedule_shape").equals("S-term_shape/schedule_shape"));
         check(RegistrarDirect.safeDiagnostic("S-private_data/unknown").equals("io_other"));
         check(RegistrarDirect.safeDiagnostic("sensitive arbitrary data").equals("io_other"));
+        AcademicTerm activeTerm=new AcademicTerm(2026,1);
+        JSONObject activeCourse=new JSONObject().put("name","大学生创新实验技能培养").put("code","17810001").put("credit","2.0").put("term",activeTerm.key());
+        JSONObject module=new JSONObject().put("title","创新思维与创业实践").put("moduleId","N1").put("required",2).put("leaf",true);
+        JSONObject mapped=RegistrarPlanDirect.catalogueStudy(activeCourse,java.util.List.of(module),activeTerm);
+        check(mapped!=null&&mapped.optBoolean("catalogueProjection")&&mapped.optDouble("credit")==2&&mapped.optString("moduleId").equals("N1"));
+        check(RegistrarPlanDirect.catalogueStudy(new JSONObject(activeCourse.toString()).put("code","WRONG"),java.util.List.of(module),activeTerm)==null);
+        check(RegistrarPlanDirect.catalogueStudy(new JSONObject(activeCourse.toString()).put("credit","3"),java.util.List.of(module),activeTerm)==null);
+        check(RegistrarPlanDirect.catalogueStudy(new JSONObject(activeCourse.toString()).put("term","2026-2027-2"),java.util.List.of(module),activeTerm)==null);
+        check(RegistrarPlanDirect.catalogueStudy(activeCourse,java.util.List.of(module,new JSONObject(module.toString()).put("moduleId","N2")),activeTerm)==null);
+        check(RegistrarPlanDirect.catalogueStudy(activeCourse,java.util.List.of(new JSONObject(module.toString()).put("required",3)),activeTerm)==null);
         System.out.println("Registrar plan compatibility: "+count+" checks passed");
     }
 }

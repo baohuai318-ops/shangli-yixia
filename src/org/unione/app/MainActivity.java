@@ -1103,7 +1103,7 @@ public class MainActivity extends Activity {
         bar.setProgressTintList(ColorStateList.valueOf(color));bar.setProgressBackgroundTintList(ColorStateList.valueOf(getColor(R.color.rule)));
         body.addView(bar,new LinearLayout.LayoutParams(-1,dp(16)));
     }
-    private record Studying(double total,Map<String,Double> perModule,int unknown,boolean hasSchedule,Set<String> activeNames){
+    private record Studying(double total,Map<String,Double> perModule,int unknown,boolean hasSchedule,Set<String> activeNames,List<JSONObject> catalogueRows){
         double forTitles(Set<String> titles){double v=0;for(String title:titles)v+=perModule.getOrDefault(title,0d);return v;}
     }
     private Studying studyingCredits(){
@@ -1116,19 +1116,31 @@ public class MainActivity extends Activity {
         }
         for(JSONObject row:list("grades"))if(AcademicTerm.now().equals(Forecast.term(row))&&ForecastPolicy.reported(row.optString("grade"),row.optDouble("gpa",-1),row.optString("studyStatus")))published.add(RegistrarPlanDirect.courseKey(row));
         Map<String,Double> byModule=new HashMap<>();double total=0;int unknown=0;Set<String> matched=new HashSet<>();
-        Map<String,JSONObject> verified=verifiedPlan();
+        Map<String,JSONObject> verified=verifiedPlan();List<JSONObject> catalogueRows=new ArrayList<>();
+        boolean verifiedDetails=records.optBoolean("planVerified")&&!records.optBoolean("planTreePartial");
+        boolean completeSchedule="complete".equals(scheduleState(AcademicTerm.now()).optString("state"));
         for(var entry:active.entrySet()){
             String key=entry.getKey();
             if(published.contains(key))continue;
             JSONObject r=verified.get(key);
-            if(ambiguous.contains(key)||!RegistrarPlanDirect.matches(entry.getValue(),r)){unknown++;continue;}
+            if(ambiguous.contains(key)){unknown++;continue;}
+            if(!RegistrarPlanDirect.matches(entry.getValue(),r)){
+                // Only the documented 2-credit general-catalogue course may
+                // be projected from the actual schedule when the plan has no
+                // concrete matching row. Never override a contradictory row.
+                if(r!=null||!verifiedDetails||!completeSchedule||list("plan").stream().anyMatch(x->key.equals(RegistrarPlanDirect.courseKey(x))||entry.getValue().optString("name").trim().equals(x.optString("name").trim()))){unknown++;continue;}
+                try{r=RegistrarPlanDirect.catalogueStudy(entry.getValue(),list("modules"),AcademicTerm.now());}
+                catch(org.json.JSONException impossible){r=null;}
+                if(r==null){unknown++;continue;}
+                catalogueRows.add(r);
+            }
             double credit=r.optDouble("credit");String module=RegistrarPlanDirect.moduleKey(r);
             if(!Double.isFinite(credit)||credit<0||credit>30||module.isBlank()){unknown++;continue;}
             matched.add(key);total+=credit;byModule.merge(module,credit,Double::sum);
         }
-        boolean known=!active.isEmpty()&&unknown==0&&records.optBoolean("planVerified")&&!records.optBoolean("planTreePartial")
-                &&"complete".equals(scheduleState(AcademicTerm.now()).optString("state"));
-        return new Studying(known?total:0,known?byModule:Map.of(),unknown,known,matched);
+        // One unrecognized course must not erase all independently matched credits.
+        boolean known=!active.isEmpty()&&verifiedDetails&&completeSchedule;
+        return new Studying(known?total:0,known?byModule:Map.of(),unknown,known,matched,known?catalogueRows:List.of());
     }
     private Map<String,JSONObject> verifiedPlan(){
         return records.optBoolean("planVerified")&&!records.optBoolean("planTreePartial")?RegistrarPlanDirect.coursesByCode(list("plan")):Map.of();
@@ -1180,7 +1192,7 @@ public class MainActivity extends Activity {
                 text("总学分缺口 "+DetailActivity.number(root,"left")+" 学分",15,INK,true);
                 note("毕业还需满足各项要求，以教务认定为准。");
             }else note("教务总要求尚未核实，请同步培养计划。");
-            if(studying.unknown()>0)note(studying.unknown()+" 门在修课程学分未匹配，暂未计入");
+            if(studying.unknown()>0)note("以上仅统计已匹配学分，"+studying.unknown()+" 门在修课程待核实");
         });
         tabs(new String[]{"全部模块","只看未修满"},gaps?1:0,n->{gaps=n==1;show();});
         int[] colors={getColor(R.color.module_blue),getColor(R.color.module_violet),getColor(R.color.secondary),getColor(R.color.exam_mark)};
@@ -1203,6 +1215,7 @@ public class MainActivity extends Activity {
                         JSONObject detail=new JSONObject();
                         JSONArray plan=new JSONArray();
                         for(JSONObject course:list("plan"))if(titles.contains(RegistrarPlanDirect.moduleKey(course)))plan.put(course);
+                        for(JSONObject course:studying.catalogueRows())if(titles.contains(RegistrarPlanDirect.moduleKey(course)))plan.put(course);
                         detail.put("moduleLabels",new JSONObject(labels)).put("top",r).put("children",new JSONArray(children)).put("plan",plan)
                           .put("active",new JSONArray(studying.activeNames()))
                           .put("detailsVerified",records.optBoolean("planVerified")&&!records.optBoolean("planTreePartial")).put("studyingKnown",studying.hasSchedule())

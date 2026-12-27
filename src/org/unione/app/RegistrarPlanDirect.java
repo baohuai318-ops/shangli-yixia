@@ -435,6 +435,28 @@ final class RegistrarPlanDirect {
         }
         return result;
     }
+    // Official USST general-curriculum catalogue, course 17810001, 2 credits:
+    // https://jwc.usst.edu.cn/_upload/article/files/03/ea/6f808c6c4396904f5d062d60c203/2f14f9dc-5fef-4d0b-a4ef-eb00b3c24c36.pdf#page=18
+    // The plan's innovation module can be an empty non-course requirement.
+    // Use only a verified current schedule record of the exact catalogue course,
+    // and a uniquely present official module; this is prospective credit, not
+    // an earned credit or an official plan-detail response.
+    static JSONObject catalogueStudy(JSONObject course,List<JSONObject> modules,AcademicTerm requested)throws JSONException{
+        if(course==null||requested==null||!requested.key().equals(course.optString("term"))
+                ||!"大学生创新实验技能培养".equals(course.optString("name").trim())
+                ||course.optDouble("credit",-1)!=2d)return null;
+        String code=course.optString("code").trim(),id=course.optString("courseId").trim();
+        if(!"17810001".equals(code)&&!"17810001".equals(id))return null;
+        JSONObject target=null;
+        for(JSONObject module:modules)if("创新思维与创业实践".equals(module.optString("title").trim())){
+            if(target!=null)return null;
+            target=module;
+        }
+        if(target==null||target.optString("moduleId").isBlank()||target.optDouble("required",-1)!=2d||!target.optBoolean("leaf"))return null;
+        return new JSONObject().put("name",course.optString("name")).put("code",code).put("courseId",id)
+            .put("credit",2).put("module",target.optString("title")).put("moduleId",target.optString("moduleId"))
+            .put("term",requested.key()).put("studyStatus","在修").put("requirement","通识目录匹配 · 待教务认定").put("catalogueProjection",true);
+    }
     static boolean matches(JSONObject course,JSONObject plan){
         if(plan==null||!courseKey(course).equals(courseKey(plan))||!course.optString("name").trim().equals(plan.optString("name").trim()))return false;
         String id=course.optString("courseId"),other=plan.optString("courseId");
