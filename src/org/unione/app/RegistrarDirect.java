@@ -306,7 +306,13 @@ final class RegistrarDirect {
                 JSONObject course=row(name,code,t);
                 String id=value(v,"kch_id");if(!id.isEmpty())course.put("courseId",id);
                 try{course.put("credit",credits(v));}catch(IOException unknown){partial=true;}
-                String times=timetableField(v,"sksj",true),rooms=timetableField(v,"jxdd",false);
+                String rooms=timetableField(v,"jxdd",false);
+                // The future-term course-selection endpoint can omit sksj
+                // entirely for a verified enrolled course that has not yet
+                // been arranged. This is a real pending record, not a time
+                // or room to infer. Current/past rows remain strict.
+                boolean pendingFuture=!v.has("sksj")&&rooms.isBlank()&&TeachingCalendar.future(requested,TeachingCalendar.termFor(LocalDate.now(AcademicTerm.SHANGHAI)));
+                String times=pendingFuture?"":timetableField(v,"sksj",true);
                 Map<String,JSONObject> validated=new LinkedHashMap<>();
                 if(times.isBlank()||times.equals("待排课")){
                     if(!rooms.isBlank())throw new IOException("unrecognized timetable");

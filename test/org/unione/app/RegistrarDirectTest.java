@@ -94,6 +94,14 @@ public final class RegistrarDirectTest {
         standardOne.getJSONArray("kbList").getJSONObject(0).put("xnm","2026");
         standardOne.getJSONArray("sjkList").getJSONObject(0).put("xqm","3");
         check(RegistrarDirect.parseStandardSchedule(t,standardOne.toString()).getBoolean("complete"));
+        // Live next-term regression: one genuine enrolled course has no
+        // sksj property yet. Keep the course as pending, never invent a slot.
+        AcademicTerm future=TeachingCalendar.next(TeachingCalendar.termFor(java.time.LocalDate.now(AcademicTerm.SHANGHAI)));
+        JSONObject noSlot=j(pending.toString());noSlot.remove("sksj");noSlot.remove("jxdd");
+        JSONObject nextPending=RegistrarDirect.parse("schedule",future,page(noSlot));
+        check(nextPending.getBoolean("complete")&&nextPending.getJSONArray("rows").getJSONObject(0).getString("meeting").equals("待排课"));
+        rejects(()->RegistrarDirect.parse("schedule",future,page(j(noSlot.toString()).put("jxdd","A201"))));
+        rejects(()->RegistrarDirect.parse("schedule",TeachingCalendar.termFor(java.time.LocalDate.now(AcademicTerm.SHANGHAI)),page(noSlot)));
         int[] fallbackCalls={0};
         JSONObject fastComplete=RegistrarDirect.parse("schedule",t,page(schedule));
         check(RegistrarDirect.scheduleWithFallback(()->fastComplete,()->{fallbackCalls[0]++;return standardCapture;})==fastComplete&&fallbackCalls[0]==0);
