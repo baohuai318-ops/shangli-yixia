@@ -429,7 +429,7 @@ public final class RegistrarActivity extends Activity {
                 boolean accepted=accept(kind,value.toString(),requestedScheduleTerm,currentScheduleTerm,()->currentRead(token,jar,baseline));
                 handler.post(()->{
                     if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token)return;
-                    if(accepted){if(saved.add(kind))savedSections++;if(RegistrarPlanDirect.sectionComplete(kind,value,details))nativeSaved.add(kind);else failures.put(kind,"partial");}else failures.put(kind,"cache");
+                    if(accepted){if(saved.add(kind))savedSections++;if(RegistrarPlanDirect.sectionComplete(kind,value,details||kind.equals("plan")))nativeSaved.add(kind);else failures.put(kind,"partial");}else failures.put(kind,"cache");
                     advance.run();
                 });
             });
@@ -437,12 +437,12 @@ public final class RegistrarActivity extends Activity {
         for(String kind:requested){
             java.util.concurrent.Future<?> job=directIO.submit(()->{
                 JSONObject result=null;
-                try{RegistrarDirect.ReadQuery query=()->kind.equals("plan")?(details?RegistrarPlanDirect.read(jar::getCookie,baseline,ua):RegistrarPlanDirect.readSummary(jar::getCookie,baseline,ua)):RegistrarDirect.read(kind,kind.equals("schedule")?requestedScheduleTerm:otherQueryTerm,jar::getCookie,baseline,ua);result=details?query.read():RegistrarDirect.retryRead(query);}
+                try{RegistrarDirect.ReadQuery query=()->kind.equals("plan")?RegistrarPlanDirect.read(jar::getCookie,baseline,ua):RegistrarDirect.read(kind,kind.equals("schedule")?requestedScheduleTerm:otherQueryTerm,jar::getCookie,baseline,ua);result=details||kind.equals("plan")?query.read():RegistrarDirect.retryRead(query);}
                 catch(Exception e){String code=RegistrarDirect.safeDiagnostic(RegistrarDirect.diagnosticCode(e));failures.putIfAbsent(kind,code);android.util.Log.i("UniOnePerf","registrar-"+kind+" native-failure="+code);}
                 JSONObject value=result;handler.post(()->collect.accept(kind,value));
             });
             jobs.put(kind,job);nativeCalls.add(job);
-            handler.postDelayed(()->{if(!syncing||isFinishing()||nativeGeneration!=token||resolved.contains(kind))return;java.util.concurrent.Future<?> pending=jobs.get(kind);failures.putIfAbsent(kind,"timeout");if(pending!=null)pending.cancel(true);collect.accept(kind,null);},details?40000L:kind.equals("schedule")?35000L:22000L);
+            handler.postDelayed(()->{if(!syncing||isFinishing()||nativeGeneration!=token||resolved.contains(kind))return;java.util.concurrent.Future<?> pending=jobs.get(kind);failures.putIfAbsent(kind,"timeout");if(pending!=null)pending.cancel(true);collect.accept(kind,null);},kind.equals("plan")?40000L:kind.equals("schedule")?35000L:22000L);
         }
     }
 
