@@ -84,6 +84,20 @@ class RegistrarPlanShapeRecoveryTest {
         String alternateConflict=node("R","A",full.replace("yxxf='5'","yxxf='6'"),"模块&nbsp;");
         String longDecimal=legacyChild.replace("yxxf='5'","yxxf='5.000000000000000'");
         String reportedShape=legacyRoot+alternateFirst+alternateConflict+longDecimal;
+        String otherLeaf=legacyChild.replace("pA","pB");
+        String noParent=otherLeaf.replace("fxfyqjd_id='R'","");
+        var damaged=RegistrarPlanDirect.syncTree(legacyRoot+longDecimal+noParent);
+        check(damaged.partial()&&damaged.damaged()&&damaged.leaves().size()==1);
+        var escapedLeaf=RegistrarPlanDirect.syncTree(legacyRoot+longDecimal+otherLeaf.replace("模块","文&amp;理"));
+        check(!escapedLeaf.partial()&&escapedLeaf.leaves().size()==2&&escapedLeaf.leaves().get(1).name().equals("文&理"));
+        var unknownLeaf=RegistrarPlanDirect.syncTree(legacyRoot+longDecimal+otherLeaf.replace("yxxf='5'","yxxf='--'"));
+        check(unknownLeaf.partial()&&unknownLeaf.leaves().size()==2&&!unknownLeaf.modules().getJSONObject(1).has("earned"));
+        try{
+            RegistrarPlanDirect.syncTree(legacyRoot+legacyChild+legacyChild.replace("yxxf='5'","yxxf='5.0000000000000001'"));
+            throw new AssertionError("distinct credits rounded together");
+        }catch(java.io.IOException expected){check(RegistrarDirect.failureCode(expected).equals("plan_conflict"));}
+        var fraction=RegistrarPlanDirect.syncTree(legacyRoot+legacyChild.replace("yxxf='5'","yxxf='0.1'").replace("yqzdxf='10'","yqzdxf='0.3'"));
+        check(fraction.modules().getJSONObject(0).getDouble("left")==0.2);
         var verifiedLong=RegistrarPlanDirect.syncTree(reportedShape);
         check(!verifiedLong.partial());
         check(verifiedLong.modules().getJSONObject(0).getDouble("earned")==5);

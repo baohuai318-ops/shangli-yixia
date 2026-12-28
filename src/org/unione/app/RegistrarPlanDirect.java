@@ -2,6 +2,7 @@ package org.unione.app;
 import org.json.*;
 import java.io.*;
 import java.net.*;
+import java.math.BigDecimal;
 import javax.net.ssl.HttpsURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -18,9 +19,9 @@ final class RegistrarPlanDirect {
     static final String OTHER=RegistrarDirect.ORIGIN+"/jwglxt/xsxy/xsxyqk_cxJxzxjhxfyqFKcxx.html?gnmkdm=N105515";
     private static final String REF=RegistrarDirect.ORIGIN+"/jwglxt/xsxy/xsxyqk_cxXsxyqkIndex.html?echarts=1&gnmkdm=N105515&layout=default";
     private static final int MAX=4*1024*1024;
-    record Node(String id,String parent,String name,Double earned,Double required,String pass){}
+    record Node(String id,String parent,String name,BigDecimal earned,BigDecimal required,String pass){}
     record Tree(List<Node> leaves,JSONArray modules,JSONObject root,boolean partial,boolean damaged){}
-    private record RequirementMirror(String id,String parent,Double earned,Double required,String pass){}
+    private record RequirementMirror(String id,String parent,BigDecimal earned,BigDecimal required,String pass){}
     private record EmptyTemplate(String id,String parent,String name){}
     private static final Pattern TAG=Pattern.compile("(?i)<p\\b([^<>]{0,4096})>");
     private static final Pattern ATTR=Pattern.compile("(?i)(?:^|\\s)([a-z][a-z0-9_-]*)\\s*=\\s*(?:'([^']*)'|\"([^\"]*)\")");
@@ -86,7 +87,7 @@ final class RegistrarPlanDirect {
         if(m.find())throw new IOException("plan_parent");
         return value;
     }
-    private static Double number(String raw)throws IOException{
+    private static BigDecimal number(String raw)throws IOException{
         if(raw==null||raw.isEmpty()||raw.equalsIgnoreCase("null")||raw.equals("--"))return null;
         // The official renderer can emit equivalent decimals with trailing zeroes,
         // a leading decimal point, or more than four fractional digits. Parse the
@@ -95,7 +96,7 @@ final class RegistrarPlanDirect {
         if(raw.length()>64||!raw.matches("(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)"))throw new IOException("plan_number");
         java.math.BigDecimal exact=new java.math.BigDecimal(raw);
         if(exact.signum()<0||exact.compareTo(java.math.BigDecimal.valueOf(1000))>0)throw new IOException("plan_number");
-        return exact.doubleValue();
+        return exact.stripTrailingZeros();
     }
     // The official tree can repeat a module with requirements only in one
     // occurrence and earned/pass values in another. Combine only records whose
@@ -113,9 +114,9 @@ final class RegistrarPlanDirect {
     private static JSONObject progress(Node n)throws JSONException{
         JSONObject row=new JSONObject().put("moduleId",n.id());
         if(!n.pass().isEmpty())row.put("passed","1".equals(n.pass()));
-        if(n.required()!=null)row.put("required",n.required());
-        if(n.earned()!=null)row.put("earned",n.earned());
-        if(n.required()!=null&&n.earned()!=null)row.put("left",Math.max(0,n.required()-n.earned()));
+        if(n.required()!=null)row.put("required",n.required().doubleValue());
+        if(n.earned()!=null)row.put("earned",n.earned().doubleValue());
+        if(n.required()!=null&&n.earned()!=null)row.put("left",n.required().subtract(n.earned()).max(BigDecimal.ZERO).doubleValue());
         return row;
     }
     static Tree tree(String html)throws Exception{return tree(html,false);}
@@ -136,20 +137,45 @@ final class RegistrarPlanDirect {
      * Keeps the original result shape with the newer stable module IDs. */
     private static Tree legacyTree(String html)throws Exception{
         if(html==null||html.length()>MAX)throw new IOException("tree_shape");
-        Matcher m=LEGACY_NODE.matcher(html),p=Pattern.compile("fxfyqjd_id='([0-9A-Za-z_-]*)'").matcher(html);
+        Matcher m=LEGACY_NODE.matcher(html);
         Map<String,Node> nodes=new LinkedHashMap<>();
-        boolean parentFound=p.find();String parent=null;int parentOffset=-1,rows=0;
+        int previous=0,rows=0;Node prior=null;
         while(m.find()){
-            while(parentFound&&p.start()<m.start()){parent=p.group(1);parentOffset=p.start();parentFound=p.find();}
             if(++rows>1536)throw new IOException("plan_nodes");
+            int last=previous;previous=m.end();
             String earned=m.group(2),required=m.group(3),pass=m.group(4);
-            if(earned.isEmpty()&&required.isEmpty()&&pass.isEmpty())continue;
-            if(parent==null||m.start()-parentOffset>3000||earned.isEmpty()||required.isEmpty()||!pass.matches("[01]"))throw new IOException("plan_parent");
+            if(earned.isEmpty()&&required.isEmpty()&&pass.isEmpty()){prior=null;continue;}
+            if(earned.isEmpty()||required.isEmpty()||!pass.matches("[01]"))throw new IOException("plan_parent");
+            String parent;
+            try{parent=parent(html,last,m.start());}
+            catch(IOException missing){
+                // Only a duplicate of this same node in the same list item can
+                // share a marker. An adjacent item must carry its own parent.
+                if(prior==null||!prior.id().equals(m.group(1))||m.start()-last>3000)throw missing;
+                String gap=html.substring(last,m.start()).toLowerCase(Locale.ROOT);
+                if(gap.contains("<li")||gap.contains("</li")||gap.contains("fxfyqjd_id"))throw missing;
+                parent=prior.parent();
+            }
             String label=m.group(5).trim();
             if(label.isBlank()||label.length()>200)throw new IOException("plan_title");
             Node n=new Node(m.group(1),parent,label,number(earned),number(required),pass);
             Node old=nodes.putIfAbsent(n.id(),n);
             if(old!=null&&!old.equals(n))throw new IOException("plan_conflict");
+            prior=n;
+        }
+        // A successful regex match on some nodes is not proof of complete
+        // coverage. Let the structured reader parse additional literal IDs,
+        // including entities in labels and explicit unknown credit markers.
+        Matcher tag=TAG.matcher(html);
+        while(tag.find()){
+            String attrs=unquote(tag.group(1));
+            Matcher attr=ATTR.matcher(attrs);
+            Map<String,String> values=new HashMap<>();
+            while(attr.find())values.put(attr.group(1).toLowerCase(Locale.ROOT),
+                    (attr.group(2)==null?attr.group(3):attr.group(2)).trim());
+            String id=values.getOrDefault("id","");
+            if(planAttributes(values)&&id.matches("p[0-9A-Za-z_-]{1,100}")&&!nodes.containsKey(id.substring(1))
+                    &&!templateId(id,attrs))throw new IOException("plan_nodes");
         }
         if(nodes.size()<2||nodes.size()>384)throw new IOException("plan_nodes");
         Node root=null;Map<String,List<Node>> children=new LinkedHashMap<>();
@@ -195,7 +221,7 @@ final class RegistrarPlanDirect {
             try{
                 if(!title||duplicate)throw new IOException("plan_attrs");
                 String parent=parent(html,last,tag.start());
-                Double earned=number(a.get("yxxf")),required=number(a.get("yqzdxf"));
+                BigDecimal earned=number(a.get("yxxf")),required=number(a.get("yqzdxf"));
                 String pass=a.getOrDefault("sftg","");
                 if(pass.equalsIgnoreCase("null"))pass="";
                 if(!pass.matches("[01]?"))throw new IOException("plan_pass");
