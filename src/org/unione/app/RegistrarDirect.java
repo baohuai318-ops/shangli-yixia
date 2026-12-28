@@ -398,7 +398,7 @@ final class RegistrarDirect {
                 String times=!v.has("sksj")&&unscheduled?"":timetableField(v,"sksj",true);
                 Map<String,JSONObject> validated=new LinkedHashMap<>();
                 if(times.isBlank()||times.equals("待排课")){
-                    if(!unscheduled)throw new IOException("unrecognized timetable");
+                    if(!rooms.isBlank())throw new IOException("unrecognized timetable");
                     add(validated,code+"/pending",course.put("meeting","待排课").put("room",""));
                 }else{
                     String[] parts=timetableParts(times),places=rooms.isBlank()?new String[0]:rooms.split("[;；\\n]",-1);
