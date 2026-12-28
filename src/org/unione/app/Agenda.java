@@ -5,11 +5,12 @@ import java.util.regex.*;
 
 final class Agenda {
     static final int[] START={0,480,525,585,630,675,780,825,885,930,975,1080,1125,1170};
+    static final int PERIOD_MINUTES=40;
     static final Pattern SLOT=Pattern.compile("第\\s*(\\d+)(?:\\s*[-—~至]\\s*(\\d+))?\\s*节");
     static final Pattern RANGE=Pattern.compile("^(\\d{1,2})(?:[-—~至](\\d{1,2}))?(?:周)?(?:(?:[（(]([单双])周?[)）]周?|([单双])周?))?$");
     record Slot(int first,int last) {
         int begin(){return START[first];}
-        int end(){return START[last]+45;}
+        int end(){return START[last]+PERIOD_MINUTES;}
         String time(){return format(begin())+"–"+format(end());}
     }
     static Slot parse(String value){

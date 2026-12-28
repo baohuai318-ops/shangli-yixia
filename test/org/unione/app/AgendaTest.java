@@ -8,9 +8,18 @@ public final class AgendaTest {
         assert Agenda.labels(lessons,470).equals(List.of("这节","下节"));
         assert Agenda.labels(lessons,510).equals(List.of("这节","下节"));
         assert Agenda.labels(List.of(),510).isEmpty();
-        assert lessons.get(0).end()==570;
-        assert Agenda.parse("第8-10节").time().equals("14:45–17:00");
-        assert Agenda.parse("第11-13节").time().equals("18:00–20:15");
+        assert lessons.get(0).end()==565;
+        assert Agenda.parse("第8-10节").time().equals("14:45–16:55");
+        assert Agenda.parse("第11-13节").time().equals("18:00–20:10");
+        // 2026-2027 official revised 13-period timetable, with 40-minute periods.
+        String[] expected={"08:00–08:40","08:45–09:25","09:45–10:25","10:30–11:10","11:15–11:55","13:00–13:40","13:45–14:25","14:45–15:25","15:30–16:10","16:15–16:55","18:00–18:40","18:45–19:25","19:30–20:10"};
+        for(int i=1;i<=13;i++){
+            var slot=Agenda.parse("第"+i+"节");
+            assert slot.time().equals(expected[i-1]);
+            assert slot.end()-slot.begin()==40;
+        }
+        assert Agenda.parse("第1-2节").time().equals("08:00–09:25");
+        assert Agenda.parse("第3-5节").time().equals("09:45–11:55");
         assert Agenda.parse("第0节")==null;
         assert !Agenda.occurs("周五 第1-2节 3-18周",19);
         assert Agenda.occurs("周五 第1-2节 3-18周",16);
