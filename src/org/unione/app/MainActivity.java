@@ -662,6 +662,9 @@ public class MainActivity extends Activity {
             return;
         }
         boolean linked = Arrays.stream(Source.values()).anyMatch(this::linked);
+        boolean allKnown=linked&&Arrays.stream(Source.values()).filter(this::linked).allMatch(source->data.sync.get(source).outcome()==Outcome.COMPLETE);
+        boolean allDone=allKnown&&rows.stream().filter(entry->!entry.getValue().notice()).allMatch(entry->entry.getValue().submission()==Submission.SUBMITTED);
+        if(!allDone)restFoxPlayed=false;
         homeModules();
         if(showNotices)link("全校公告搜索","查找",()->startActivity(new Intent(this,CampusAnnouncementActivity.class)));
         if(!linked)action("连接平台",true,()->open(4,1));
@@ -670,7 +673,8 @@ public class MainActivity extends Activity {
             TextView title = label(confirmedEmpty ? "暂无作业与通知"
                     : anyAttempt ? "暂时没有可查看的数据" : "连接平台后查看任务", 21, INK, true);
             title.setGravity(Gravity.CENTER);
-            body.addView(title, new LinearLayout.LayoutParams(-1, -2));
+            body.addView(title, new LinearLayout.LayoutParams(-1,-2));
+            if(allDone&&!showNotices)addRestFox();
             space(20);
         }
 
@@ -699,8 +703,14 @@ public class MainActivity extends Activity {
                     : message + (showNotices ? "通知" : "作业"), 16, MUTED, false));
         }
         renderRows(rows);
+        if(allDone&&!showNotices)addRestFox();
     }
-
+    private boolean restFoxPlayed;
+    private void addRestFox(){
+        int hour=LocalTime.now(AcademicTerm.SHANGHAI).getHour();boolean sleeping=hour>=23||hour<6;
+        FoxPanel.Resting fox=new FoxPanel.Resting(this,sleeping,!restFoxPlayed);restFoxPlayed=true;
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(82),dp(45));lp.gravity=Gravity.CENTER_HORIZONTAL;body.addView(fox,lp);
+    }
 
     private int sub,day=LocalDate.now(AcademicTerm.SHANGHAI).getDayOfWeek().getValue();
     private LocalDate focus;

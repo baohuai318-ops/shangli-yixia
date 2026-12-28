@@ -82,6 +82,42 @@ final class FoxPanel extends ScrollView {
         @Override public int getOpacity(){return android.graphics.PixelFormat.OPAQUE;}
     }
 
+    /** Tiny, non-blocking mascot shown only after the task list is known complete. */
+    static final class Resting extends Runner {
+        private final boolean sleeping,play;
+        private float stretch=1;
+        private ValueAnimator animator;
+        Resting(Activity a,boolean sleeping,boolean play){super(a);this.sleeping=sleeping;this.play=play;setRunning(false);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
+        @Override protected void onAttachedToWindow(){super.onAttachedToWindow();if(!sleeping&&play&&ValueAnimator.areAnimatorsEnabled()){
+            animator=ValueAnimator.ofFloat(0,1);animator.setDuration(460);animator.setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f));animator.addUpdateListener(a->{stretch=(float)a.getAnimatedValue();invalidate();});animator.start();}}
+        @Override protected void onDetachedFromWindow(){if(animator!=null)animator.cancel();stretch=1;super.onDetachedFromWindow();}
+        @Override protected void onDraw(Canvas c){
+            c.save();c.scale(getWidth()/210f,getHeight()/116f);
+            int orange=0xffff812e,cream=0xfffff5db,dark=0xff392c45;
+            oval(c,0x204359b6,105,92,52,4);
+            if(sleeping){
+                oval(c,orange,99,73,49,19);oval(c,cream,107,80,32,11);
+                oval(c,orange,71,79,28,10);oval(c,cream,52,80,15,8);
+                tri(c,orange,120,61,118,37,138,53);tri(c,orange,142,53,155,37,157,64);
+                tri(c,dark,123,51,119,39,131,50);tri(c,dark,149,50,155,39,155,54);
+                oval(c,orange,136,68,26,20);tri(c,orange,145,59,169,75,145,82);oval(c,cream,142,77,19,9);oval(c,dark,166,74,4,3);
+                p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.5f);p.setStrokeCap(Paint.Cap.ROUND);p.setColor(dark);c.drawArc(135,62,147,70,10,155,false,p);p.setStyle(Paint.Style.FILL);
+                p.setColor(0xff9daabd);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextSize(13);c.drawText("z",172,48,p);p.setTextSize(16);c.drawText("Z",183,36,p);
+            }else{
+                float e=stretch;oval(c,orange,95,57+8*e,29+9*e,16-3*e);oval(c,cream,105,65+7*e,20,7);
+                c.save();c.rotate(-8-15*e,76,55);oval(c,orange,61,55,28,8);oval(c,cream,40,55,10,7);c.restore();
+                p.setColor(orange);c.drawRoundRect(83,68,94,89,5,5,p);c.drawRoundRect(120,72,152+12*e,84,6,6,p);
+                oval(c,dark,89,87,6,3);oval(c,dark,153+11*e,82,6,3);
+                float x=132+12*e,y=54+14*e;
+                tri(c,orange,x-18,y-6,x-20,y-28,x+1,y-13);tri(c,orange,x+2,y-12,x+15,y-26,x+16,y);
+                tri(c,dark,x-19,y-20,x-20,y-28,x-12,y-22);tri(c,dark,x+10,y-20,x+15,y-26,x+15,y-18);
+                oval(c,orange,x,y,20,17);tri(c,orange,x+9,y-10,x+28,y+3,x+9,y+12);oval(c,cream,x+6,y+9,15,8);
+                oval(c,dark,x+10,y-4,2,2.7f);oval(c,dark,x+26,y+3,3,2.6f);
+            }
+            c.restore();
+        }
+    }
+
     static class Runner extends View{
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path path=new Path();
