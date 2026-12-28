@@ -1561,6 +1561,12 @@ public class MainActivity extends Activity {
     private void settings() {
         heading("设置");
         ReminderSettings.renderTimetable(this,body,data.settings,start(),()->{courseWeek=0;updateAlarms();show();});
+        if(android.os.Build.VERSION.SDK_INT>=33){
+            Switch recents=new Switch(this);recents.setText("\u9690\u85cf\u540e\u53f0\u4efb\u52a1\u9884\u89c8");recents.setTextColor(INK);Chrome.type(recents,16);
+            recents.setPadding(0,dp(10),0,dp(10));recents.setChecked(SensitiveValue.hideRecents(this));
+            recents.setOnCheckedChangeListener((button,on)->{boolean stored=SensitiveValue.chooseRecents(this,on);if(stored!=on){recents.setChecked(stored);Toast.makeText(this,"\u672a\u80fd\u4fdd\u5b58\u663e\u793a\u8bbe\u7f6e",Toast.LENGTH_SHORT).show();}});
+            body.addView(recents);note("\u5728\u591a\u4efb\u52a1\u754c\u9762\u9690\u85cf\u5e94\u7528\u9884\u89c8\uff0c\u4e0d\u5f71\u54cd\u6b63\u5e38\u622a\u56fe\u3002");
+        }
         ReminderSettings.render(this,body,data.settings,()->{updateAlarms();show();},()->{if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},87);else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));});
         String version;try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){version="未知";}final String currentVersion=version;
         link("上理一下","版本 "+currentVersion,()->DetailActivity.lines(this,"关于 上理一下",List.of("上理一下 "+currentVersion+"\n上海理工大学非官方校园助手\n应用完全免费，原创代码按 GPL-3.0 开源。校园卡充值和其他官方服务费用依照服务提供方规则。")));

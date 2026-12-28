@@ -20,6 +20,7 @@ final class Chrome {
         });
     }
     static void install(Activity a, View root) {
+        SensitiveValue.applyRecents(a);
         Window w=a.getWindow();
         if(Build.VERSION.SDK_INT>=30){
             w.setDecorFitsSystemWindows(false);
