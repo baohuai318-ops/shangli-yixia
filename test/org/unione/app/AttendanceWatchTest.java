@@ -34,6 +34,23 @@ public final class AttendanceWatchTest {
         for(int i=0;i<10;i++)check(!cap.accept(100+i,"T",s(7)).stop());
         check(cap.accept(120,"T",s(7)).stop());
         check(!cap.canCheck(121));
+
+        for(var category:AttendanceApi.Category.values()){
+            var error=new AttendanceApi.ReadFailure(AttendanceApi.Stage.SESSION,category,0);
+            var action=AttendanceWatch.onFailure(error);
+            check(action==(category==AttendanceApi.Category.CHANGED?AttendanceWatch.FailureAction.STOP:
+                    category==AttendanceApi.Category.LOGIN||category==AttendanceApi.Category.DENIED?
+                    AttendanceWatch.FailureAction.WAIT_FOR_LOGIN:AttendanceWatch.FailureAction.RETRY));
+        }
+        check(AttendanceWatch.onFailure(new java.io.IOException())==AttendanceWatch.FailureAction.RETRY);
+        check(AttendanceWatch.onFailure(new AttendanceApi.LoginRequired())==AttendanceWatch.FailureAction.WAIT_FOR_LOGIN);
+        // A failed read does not reset the observation window or discard its baseline.
+        var retry=new AttendanceWatch(100,"T",s(42,pending));
+        check(AttendanceWatch.onFailure(new java.io.IOException())==AttendanceWatch.FailureAction.RETRY);
+        check(retry.canCheck(100+AttendanceWatch.PERIOD_MS));
+        check(retry.accept(100+AttendanceWatch.PERIOD_MS,"T",s(42,pending,fresh)).newActivities()==1);
+        check(retry.accept(100+AttendanceWatch.PERIOD_MS*2,"T",s(42,pending,fresh)).newActivities()==0);
+        check(!retry.canCheck(100+AttendanceWatch.DURATION_MS));
         System.out.println("AttendanceWatch: "+count+" checks passed");
     }
 }

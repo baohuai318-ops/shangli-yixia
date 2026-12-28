@@ -39,6 +39,7 @@ public final class AttendanceActivity extends Activity {
     private volatile int generation;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private AttendanceWatch watch;
+    private boolean watchWaitingForLogin;
     private Switch watchToggle;
     private TextView watchLabel;
     private volatile boolean visible;
@@ -301,7 +302,7 @@ public final class AttendanceActivity extends Activity {
     private final Runnable tick=()->{
         if(watch==null||!visible)return;
         if(!watch.canCheck(SystemClock.elapsedRealtime())){stopWatch();return;}
-        refreshNow(true);
+        if(watchWaitingForLogin)scheduleNext();else refreshNow(true);
     };
 
 
@@ -358,9 +359,10 @@ public final class AttendanceActivity extends Activity {
         watchBox.addView(watchLabel);body.addView(watchBox);
         watchToggle.setOnCheckedChangeListener((v,on)->{
             if(on){
+                watchWaitingForLogin=false;
                 watch=new AttendanceWatch(SystemClock.elapsedRealtime(),AcademicTerm.now().key(),snapshot);
                 watchLabel.setText(Reminders.systemAllowed(this)?"课堂提醒已开启。":"系统通知未开启，仅在本页显示新活动。");
-                if(!busy)refreshNow(true);
+                if(!busy)refreshNow(true);else scheduleNext();
             }else stopWatch();
         });
         gap(body,12);
@@ -388,7 +390,7 @@ public final class AttendanceActivity extends Activity {
     @Override protected void onPause(){if(listener!=null)stopGps();visible=false;stopWatch();super.onPause();}
     @Override protected void onDestroy(){mobile=null;mobileOwner=null;resumedScanLink=null;resumedScanEvent=null;ClassroomScanActivity.clearScan();AttendanceCallback.cancel(this);generation++;stopWatch();io.shutdownNow();super.onDestroy();}
     private void stopWatch(){
-        watch=null;handler.removeCallbacks(tick);
+        watch=null;watchWaitingForLogin=false;handler.removeCallbacks(tick);
         if(watchToggle!=null&&watchToggle.isChecked())watchToggle.setChecked(false);
         if(watchLabel!=null)watchLabel.setText("开启后，本页每30秒检查一次，5分钟后或离开本页时停止。");
     }
@@ -397,7 +399,23 @@ public final class AttendanceActivity extends Activity {
         if(watch==null||!visible)return;
         long remaining=watch.until-SystemClock.elapsedRealtime();
         if(remaining<=0||!watch.canCheck(SystemClock.elapsedRealtime())){stopWatch();return;}
-        handler.postDelayed(tick,Math.min(AttendanceWatch.PERIOD_MS,remaining));
+        handler.postDelayed(tick,watchWaitingForLogin?remaining:Math.min(AttendanceWatch.PERIOD_MS,remaining));
+    }
+    private void watchReadFailed(Exception error){
+        if(watch==null||!visible)return;
+        switch(AttendanceWatch.onFailure(error)){
+            case STOP -> stopWatch();
+            case WAIT_FOR_LOGIN -> {
+                watchWaitingForLogin=true;
+                watchLabel.setText("课堂提醒等待登录，当前未检查活动。");
+                scheduleNext();
+            }
+            case RETRY -> {
+                watchWaitingForLogin=false;
+                watchLabel.setText("课堂提醒已开启，本次读取失败，稍后重试。");
+                scheduleNext();
+            }
+        }
     }
     private void notifyNew(int count){
         if(count<=0||!visible)return;
@@ -445,7 +463,7 @@ public final class AttendanceActivity extends Activity {
     private void failed(int token,Exception error){
         runOnUiThread(()->{
             if(!alive(token))return;
-            stopBusy();stopWatch();snapshot=null;session=null;lastOpened=null;lastUser=0;cards.removeAllViews();
+            stopBusy();watchReadFailed(error);snapshot=null;session=null;lastOpened=null;lastUser=0;cards.removeAllViews();
             if(mobile!=null&&error instanceof AttendanceApi.ReadFailure failure
                     &&(failure.category==AttendanceApi.Category.LOGIN||failure.category==AttendanceApi.Category.CHANGED
                         ||failure.category==AttendanceApi.Category.DENIED)){
@@ -483,7 +501,7 @@ public final class AttendanceActivity extends Activity {
         if(!quiet){cards.removeAllViews();snapshot=null;session=null;}
         if(captured!=null&&captured.isBlank()&&mobile==null&&accountButton!=null
                 &&getResources().getInteger(R.integer.attendance_organization)>0){
-            stopBusy();stopWatch();status.setText("请登录课堂签到，查看本人活动。");return;
+            stopBusy();watchReadFailed(new AttendanceApi.LoginRequired());status.setText("请登录课堂签到，查看本人活动。");return;
         }
         startBusy(quiet?"正在更新活动 · 暂显示上次结果":"正在读取本人课堂签到活动…");
         if(captured==null||(captured.isBlank()&&mobile==null)){failed(token,new AttendanceApi.LoginRequired());return;}
@@ -496,6 +514,8 @@ public final class AttendanceActivity extends Activity {
                     snapshot=result;session=captured;stopBusy();
                     status.setText("更新时间 "+TIME.format(Instant.now()));render(result);
                     if(watch!=null&&visible){
+                        watchLabel.setText(Reminders.systemAllowed(this)?"课堂提醒已开启。":"系统通知未开启，仅在本页显示新活动。");
+                        watchWaitingForLogin=false;
                         AttendanceWatch.Result change=watch.accept(SystemClock.elapsedRealtime(),AcademicTerm.now().key(),result);
                         if(change.newActivities()>0)notifyNew(change.newActivities());
                         if(change.stop())stopWatch();else scheduleNext();

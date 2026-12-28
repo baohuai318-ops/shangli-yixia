@@ -9,6 +9,17 @@ final class AttendanceWatch {
     static final long PERIOD_MS=30_000, DURATION_MS=5*60_000;
     private static final int MAX_CHECKS=11;
     record Result(int newActivities,boolean stop) {}
+    enum FailureAction { RETRY, WAIT_FOR_LOGIN, STOP }
+    static FailureAction onFailure(Exception error){
+        if(error instanceof AttendanceApi.ReadFailure failure){
+            return switch(failure.category){
+                case CHANGED -> FailureAction.STOP;
+                case LOGIN, DENIED -> FailureAction.WAIT_FOR_LOGIN;
+                default -> FailureAction.RETRY;
+            };
+        }
+        return FailureAction.RETRY;
+    }
     private final Set<Long> seen=new HashSet<>();
     private final String term;
     private long user;
