@@ -17,7 +17,7 @@ final class CardQuickActions {
         if(activity.isFinishing()||activity.isDestroyed())return false;
         AlertDialog dialog=new AssignmentChrome.Dialog(activity).setTitle(title)
                 .setItems(new String[]{"\u67e5\u770b\u8be6\u60c5","\u590d\u5236\u4fe1\u606f"},(d,n)->{
-                    if(n==0)anchor.post(details);
+                    if(n==0)activity.getWindow().getDecorView().post(()->{if(!activity.isFinishing()&&!activity.isDestroyed())details.run();});
                     else {ClipboardManager clipboard=activity.getSystemService(ClipboardManager.class);if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText(title,copy));if(Build.VERSION.SDK_INT<33)Toast.makeText(activity,"\u5df2\u590d\u5236",Toast.LENGTH_SHORT).show();}}
                 }).setNegativeButton("\u53d6\u6d88",null).show();
         Window window=dialog.getWindow();if(window!=null){

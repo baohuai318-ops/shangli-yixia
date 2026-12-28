@@ -30,7 +30,7 @@ abstract class CardActivity extends Activity {
     static void launch(Activity owner, View card, Intent intent, int request) {
         View decor = owner.getWindow().getDecorView();
         Rect rect = new Rect();
-        if (ValueAnimator.areAnimatorsEnabled() && card.getGlobalVisibleRect(rect)) {
+        if (ValueAnimator.areAnimatorsEnabled() && card.isAttachedToWindow() && card.getGlobalVisibleRect(rect)) {
             intent.putExtra(ORIGIN, new int[]{rect.left, rect.top, rect.right, rect.bottom,
                     decor.getWidth(), decor.getHeight()});
         }

@@ -281,7 +281,9 @@ public class MainActivity extends Activity {
                 float dx=e.getX()-downX,dy=e.getY()-downY;
                 if(Math.abs(dy)>slop&&Math.abs(dy)>Math.abs(dx)){eligible=false;recycleTracker();}
                 else if(Math.abs(dx)>slop&&Math.abs(dx)>Math.abs(dy)*1.15f&&getWidth()>0){
-                    stopNavClock();start=navMotion.position();dragging=true;track(e);getParent().requestDisallowInterceptTouchEvent(true);moveLens(e.getX());return true;
+                    stopNavClock();start=navMotion.position();float touched=downX/cell()-.5f;
+                    if(Math.abs(touched-start)>.5f)start=touched;
+                    dragging=true;track(e);getParent().requestDisallowInterceptTouchEvent(true);moveLens(e.getX());return true;
                 }else track(e);
             }else if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL||action==android.view.MotionEvent.ACTION_POINTER_DOWN){eligible=false;recycleTracker();}
             return false;
@@ -663,8 +665,9 @@ public class MainActivity extends Activity {
         }
         boolean linked = Arrays.stream(Source.values()).anyMatch(this::linked);
         boolean allKnown=linked&&Arrays.stream(Source.values()).filter(this::linked).allMatch(source->data.sync.get(source).outcome()==Outcome.COMPLETE);
-        boolean allDone=allKnown&&rows.stream().filter(entry->!entry.getValue().notice()).allMatch(entry->entry.getValue().submission()==Submission.SUBMITTED);
-        if(!allDone)restFoxPlayed=false;
+        boolean allTasksDone=allKnown&&rows.stream().filter(entry->!entry.getValue().notice()).allMatch(entry->entry.getValue().submission()==Submission.SUBMITTED);
+        boolean allDone=allTasksDone&&!quickRefreshing&&quickFailed==0;
+        if(!allTasksDone)restFoxPlayed=false;
         homeModules();
         if(showNotices)link("全校公告搜索","查找",()->startActivity(new Intent(this,CampusAnnouncementActivity.class)));
         if(!linked)action("连接平台",true,()->open(4,1));

@@ -34,7 +34,7 @@ public class CampusAnnouncementActivity extends Activity {
   private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
   private void add(LinearLayout l,View v,int top){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=d(top);l.addView(v,p);}
   private void build(){
-    LinearLayout base=column();base.setBackgroundColor(BG);base.setPadding(d(16),d(12),d(16),d(8));setContentView(base);
+    LinearLayout base=column();base.setBackgroundColor(BG);base.setPadding(d(16),d(12),d(16),d(8));SensitiveValue.applyRecents(this);setContentView(base);
     getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
     TextView back=t("‹",32,INK,true);back.setPadding(d(4),0,d(14),0);back.setContentDescription("返回");back.setOnClickListener(v->finish());header.addView(back);
