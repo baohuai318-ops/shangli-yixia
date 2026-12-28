@@ -1525,6 +1525,7 @@ public class MainActivity extends Activity {
         TextView details=touch("详情",14,ACCENT,()->{if(item.readOnly()){DetailActivity.linesFrom(this,row,item.title(),List.of(item.course(),item.deadline()==null?"截止时间未知":(item.deadlineEstimated()?"约截止 ":"截止 ")+TIME.format(item.deadline()),"已读取平台待办；正文及应用内提交入口尚未确认。"));}else if(!item.notice())AssignmentActivity.open(this,row,source,item,source==Source.CHAOXING&&!CourseTermMatcher.names(currentCourseNames()).isEmpty()&&CourseTermMatcher.names(currentCourseNames()).contains(CourseTermMatcher.name(item.course()))&&belongsTo(item,AcademicTerm.now())?AcademicTerm.now().key():"");else DetailActivity.linesFrom(this,row,item.title(),List.of(item.course(),"课程通知 · "+name(source)));});
         details.setContentDescription(item.notice()?"通知详情":"作业详情");details.setPadding(dp(14),0,dp(14),0);details.setBackground(ripple(getColor(R.color.tint),dp(22)));
         LinearLayout.LayoutParams btn=new LinearLayout.LayoutParams(-2,-2);btn.leftMargin=dp(10);row.addView(details,btn);
+        row.setOnClickListener(anchor->details.performClick());
         row.setOnLongClickListener(anchor->CardQuickActions.show(this,anchor,item.title(),item.course()+"  "+item.title(),details::performClick));
         body.addView(row,new LinearLayout.LayoutParams(-1,-2));space(10);
     }
