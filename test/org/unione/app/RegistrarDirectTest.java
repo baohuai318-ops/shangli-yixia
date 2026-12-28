@@ -86,6 +86,12 @@ public final class RegistrarDirectTest {
         check(standardCapture.getBoolean("complete")&&standardCapture.getJSONArray("rows").length()==2);
         check(standardCapture.getJSONArray("rows").getJSONObject(0).getString("meeting").equals("周三 第4-5节 3-18周"));
         check(standardCapture.getJSONArray("rows").getJSONObject(1).getString("meeting").equals("待排课"));
+        JSONObject campusStandard=new JSONObject(standardRaw.toString());
+        JSONObject campusClass=campusStandard.getJSONArray("kbList").getJSONObject(0);campusClass.remove("jxbmc");campusClass.put("xqmc","军工路校区");
+        check(RegistrarDirect.parseStandardSchedule(t,campusStandard.toString()).getBoolean("complete"));
+        JSONObject pendingInStandard=new JSONObject(standardRaw.toString());
+        pendingInStandard.getJSONArray("kbList").put(j(standardPending.toString()).put("kch","Q3").put("xqj","").put("jcs",""));
+        check(RegistrarDirect.parseStandardSchedule(t,pendingInStandard.toString()).getBoolean("complete"));
         JSONObject wrongMeta=new JSONObject(standardRaw.toString());wrongMeta.getJSONObject("xsxx").put("XQMMC","2");
         rejects(()->RegistrarDirect.parseStandardSchedule(t,wrongMeta.toString()));
         JSONObject missingPlan=new JSONObject(standardRaw.toString());missingPlan.remove("sjkList");
@@ -106,7 +112,15 @@ public final class RegistrarDirectTest {
         check(RegistrarDirect.parse("schedule",t,page(opaque)).getBoolean("complete"));
         rejects(()->RegistrarDirect.parse("schedule",t,page(j(oneComponent.toString()).put("xqm","12"))));
         rejects(()->RegistrarDirect.parse("schedule",t,page(j(semesterOnly.toString()).put("xnm","2025"))));
-        rejects(()->RegistrarDirect.parse("schedule",t,page(j(pending.toString()).put("xqmc","opaque"))));
+        // On school timetable responses xqmc is the campus name, not the semester.
+        // It is an optional auxiliary field; official xqmmc/xqm still validate the term.
+        JSONObject campusOnly=j(schedule.toString());campusOnly.remove("jxbmc");campusOnly.put("xqmc","军工路校区");
+        check(RegistrarDirect.parse("schedule",t,page(campusOnly)).getBoolean("complete"));
+        check(RegistrarDirect.parse("schedule",t,page(j(pending.toString()).put("xqmc","申江校区"))).getBoolean("complete"));
+        check(RegistrarDirect.parse("schedule",t,page(j(pending.toString()).put("xqmc","opaque"))).getBoolean("complete"));
+        check(RegistrarDirect.parse("schedule",t,page(j(campusOnly.toString()).put("XQMC","不同校区标签"))).getBoolean("complete"));
+        rejects(()->RegistrarDirect.parse("schedule",t,page(j(campusOnly.toString()).put("xqmmc","2"))));
+        check(RegistrarDirect.parse("schedule",t,page(j(campusOnly.toString()).put("xf","3.50000000000000"))).getBoolean("complete"));
         check(RegistrarDirect.parse("schedule",t,page(j(pending.toString()).put("xqmc","2026-2027学年第1学期"))).getBoolean("complete"));
         rejects(()->RegistrarDirect.parse("schedule",t,page(j(pending.toString()).put("xqmc","2026-2027学年第2学期"))));
         JSONObject standardOne=new JSONObject(standardRaw.toString());
