@@ -88,10 +88,14 @@ final class RegistrarPlanDirect {
     }
     private static Double number(String raw)throws IOException{
         if(raw==null||raw.isEmpty()||raw.equalsIgnoreCase("null")||raw.equals("--"))return null;
-        if(!raw.matches("[0-9]{1,4}(?:\\.[0-9]{1,4})?"))throw new IOException("plan_number");
-        double d=Double.parseDouble(raw);
-        if(d>1000)throw new IOException("plan_number");
-        return d;
+        // The official renderer can emit equivalent decimals with trailing zeroes,
+        // a leading decimal point, or more than four fractional digits. Parse the
+        // actual value without rounding or filling unknowns, retaining the same
+        // nonnegative credit range and a bounded literal grammar.
+        if(raw.length()>64||!raw.matches("(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)"))throw new IOException("plan_number");
+        java.math.BigDecimal exact=new java.math.BigDecimal(raw);
+        if(exact.signum()<0||exact.compareTo(java.math.BigDecimal.valueOf(1000))>0)throw new IOException("plan_number");
+        return exact.doubleValue();
     }
     // The official tree can repeat a module with requirements only in one
     // occurrence and earned/pass values in another. Combine only records whose
@@ -317,7 +321,7 @@ final class RegistrarPlanDirect {
             if(code.isBlank()){complete=false;continue;}
             if(rejected.contains(code))continue;
             try{
-                JSONObject v=item;String name=val(v,"KCMC"),credit=val(v,"XF","JHXF");if(name.isBlank()||!credit.matches("[0-9]{1,2}(?:\\.[0-9]{1,4})?"))throw new IOException("course_shape");
+                JSONObject v=item;String name=val(v,"KCMC"),credit=val(v,"XF","JHXF");if(name.isBlank()||number(credit)==null)throw new IOException("course_shape");
                 String state=switch(val(v,"XDZT")){case "1"->"在修";case "2"->"未过";case "3"->"未修";case "4","21"->"已修";case "5","替代","替换"->"替换";default->"";};if(state.isBlank())throw new IOException("course_shape");
                 String module=val(v,"XFYQJD_ID");
                 if(!module.isBlank()&&!module.equals(n.id()))throw new IOException("course_shape");
@@ -329,7 +333,11 @@ final class RegistrarPlanDirect {
                 JSONObject row=new JSONObject().put("name",name).put("code",code).put("credit",credit).put("grade",val(v,"CJ","MAXCJ","BFZCJ")).put("studyStatus",state).put("term",term).put("module",n.name()).put("moduleId",n.id()).put("requirement",val(v,"KCXZMC","KCXZ","KCLBMC"));
                 if(!val(v,"KCH_ID").isEmpty())row.put("courseId",val(v,"KCH_ID"));
                 JSONObject prior=verified.putIfAbsent(code,row);
-                if(prior!=null&&!prior.toString().equals(row.toString()))throw new IOException("course_shape");
+                if(prior!=null&&!prior.toString().equals(row.toString())){
+                    // Identical official course rows may format the same credit differently.
+                    if(new java.math.BigDecimal(prior.optString("credit")).compareTo(new java.math.BigDecimal(credit))!=0
+                            ||!prior.toString().equals(new JSONObject(row.toString()).put("credit",prior.optString("credit")).toString()))throw new IOException("course_shape");
+                }
             }catch(IOException invalid){
                 complete=false;rejected.add(code);verified.remove(code);
             }

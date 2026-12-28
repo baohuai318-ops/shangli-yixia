@@ -142,6 +142,12 @@ public final class RegistrarDirectTest {
         check(!part.complete()&&part.rows().length()==1);
         rejects(()->RegistrarPlanDirect.courses(new JSONArray().put(badCourse).toString(),leftLeaf));
         rejects(()->RegistrarPlanDirect.courses(new JSONArray().put(sample).put(j(sample.toString()).put("XF","3")).toString(),leftLeaf));
+        var decimalCourse=RegistrarPlanDirect.courses(new JSONArray().put(j(sample.toString()).put("XF","2.50000000000000000")).toString(),leftLeaf);
+        check(decimalCourse.complete()&&decimalCourse.rows().getJSONObject(0).getDouble("credit")==2.5);
+        var decimalDuplicate=RegistrarPlanDirect.courses(new JSONArray().put(j(sample.toString()).put("XF","2.5")).put(j(sample.toString()).put("XF","2.500000000000")).toString(),leftLeaf);
+        check(decimalDuplicate.complete()&&decimalDuplicate.rows().length()==1);
+        rejects(()->RegistrarPlanDirect.courses(new JSONArray().put(j(sample.toString()).put("XF","-1")).toString(),leftLeaf));
+        rejects(()->RegistrarPlanDirect.courses(new JSONArray().put(j(sample.toString()).put("XF","1000.00001")).toString(),leftLeaf));
         var rightPage=RegistrarPlanDirect.courses(new JSONArray().put(sample).put(sample).toString(),rightLeaf);
         check(rightPage.complete()&&rightPage.rows().length()==1);
         JSONObject leftRow=part.rows().getJSONObject(0),rightRow=rightPage.rows().getJSONObject(0);

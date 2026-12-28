@@ -78,6 +78,28 @@ class RegistrarPlanShapeRecoveryTest {
         check(!RegistrarPlanDirect.syncTree(legacyRoot+legacyChild+extra).partial());
         String alternative="<li fxfyqjd_id='R'><p id=\"pA\" class='title1' yxxf='0' yqzdxf='20' sftg='0'>备用渲染&nbsp;</p></li>";
         check(RegistrarPlanDirect.syncTree(legacyRoot+legacyChild+alternative).modules().getJSONObject(0).getDouble("earned")==5);
+        // Reproduce the reported diagnostic pair with synthetic inputs:
+        // a valid longer decimal in the canonical tree, and conflicting alternate renderers.
+        String alternateFirst=node("R","A",full,"模块&nbsp;");
+        String alternateConflict=node("R","A",full.replace("yxxf='5'","yxxf='6'"),"模块&nbsp;");
+        String longDecimal=legacyChild.replace("yxxf='5'","yxxf='5.000000000000000'");
+        String reportedShape=legacyRoot+alternateFirst+alternateConflict+longDecimal;
+        var verifiedLong=RegistrarPlanDirect.syncTree(reportedShape);
+        check(!verifiedLong.partial());
+        check(verifiedLong.modules().getJSONObject(0).getDouble("earned")==5);
+        for(String numeric:new String[]{".5","0.500000000000","00000.5","0.5000000000000000000000000000000000000","5."}){
+            var record=RegistrarPlanDirect.syncTree(legacyRoot+legacyChild.replace("yxxf='5'","yxxf='"+numeric+"'"));
+            check(!record.partial());
+            check(record.modules().getJSONObject(0).getDouble("earned")==Double.parseDouble(numeric));
+        }
+        for(String malformed:new String[]{".","1..5","-1","1000.0000000000000000000001","NaN","12分","1e2"}){
+            rejects(root+node("R","A",full.replace("yxxf='5'","yxxf='"+malformed+"'"),"模块&nbsp;"));
+        }
+        // Genuine contradictory canonical data is still refused.
+        boolean denied=false;
+        try { RegistrarPlanDirect.syncTree(legacyRoot+longDecimal+legacyChild.replace("yxxf='5'","yxxf='6'")); }
+        catch(java.io.IOException error){denied=true;}
+        check(denied);
         check(RegistrarDirect.safeDiagnostic("P-plan_nodes/plan_conflict").equals("P-plan_nodes/plan_conflict"));
         try{RegistrarPlanDirect.syncTree(root+node("R","D",attrs,"\"+dynamic+\"&nbsp;"));throw new AssertionError("expected diagnostic");}
         catch(java.io.IOException expected){check(RegistrarDirect.diagnosticCode(expected).equals("P-plan_nodes/plan_title"));}
