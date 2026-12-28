@@ -36,7 +36,9 @@ final class PullRefreshScroll extends ScrollView {
     int indicatorHeight(){return dp(58);}
     private boolean controlOwnsTouch(View target,float rawX,float rawY){
         android.graphics.Rect bounds=new android.graphics.Rect();
-        if(!target.getGlobalVisibleRect(bounds)||!bounds.contains((int)rawX,(int)rawY))return false;
+        if(!target.getLocalVisibleRect(bounds))return false;
+        int[] screen=new int[2];target.getLocationOnScreen(screen);bounds.offset(screen[0],screen[1]);
+        if(!bounds.contains((int)rawX,(int)rawY))return false;
         if(target instanceof android.widget.SeekBar||target instanceof android.widget.Switch||target instanceof android.widget.EditText
                 ||target instanceof android.widget.HorizontalScrollView||target instanceof android.webkit.WebView)return true;
         if(target instanceof android.view.ViewGroup group)
