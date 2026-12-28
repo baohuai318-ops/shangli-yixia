@@ -3,6 +3,8 @@ package org.unione.app;
 import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.LinkedHashSet;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONException;
@@ -13,6 +15,33 @@ final class ScheduleTermCache {
     private static AcademicTerm term(JSONObject row){
         String raw=row.optString("term").replace(" ","").replace('–','-').replace('—','-');
         return AcademicTerm.identify(raw.replaceFirst("^([0-9]{4}-[0-9]{4})([12])$","$1-$2"));
+    }
+    /** One list for manual full sync and the local term chooser. */
+    static List<AcademicTerm> availableTerms(AcademicTerm current,JSONObject cache){
+        LinkedHashSet<AcademicTerm> terms=new LinkedHashSet<>();
+        terms.add(current);
+        terms.add(TeachingCalendar.next(current));
+        AcademicTerm previous=TeachingCalendar.previous(current);
+        terms.add(previous);terms.add(TeachingCalendar.previous(previous));
+        if(cache!=null){
+            JSONArray rows=cache.optJSONArray("schedule");
+            if(rows!=null)for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.optJSONObject(i);if(row==null)continue;
+                AcademicTerm known=term(row);if(known!=null)terms.add(known);
+            }
+            JSONObject states=cache.optJSONObject("schedule-states");
+            if(states!=null)states.keys().forEachRemaining(key->{AcademicTerm known=AcademicTerm.identify(key);if(known!=null&&known.key().equals(key))terms.add(known);});
+        }
+        return List.copyOf(terms);
+    }
+    static LinkedHashMap<String,AcademicTerm> syncTargets(AcademicTerm current,AcademicTerm selected,boolean details,JSONObject cache){
+        LinkedHashMap<String,AcademicTerm> targets=new LinkedHashMap<>();
+        if(selected!=null){targets.put("schedule",selected);return targets;}
+        if(details)return targets;
+        targets.put("schedule",current);
+        for(AcademicTerm term:availableTerms(current,cache))
+            if(!term.equals(current))targets.put("schedule@"+term.key(),term);
+        return targets;
     }
     private static String key(JSONObject row)throws JSONException{
         AcademicTerm parsed=term(row);

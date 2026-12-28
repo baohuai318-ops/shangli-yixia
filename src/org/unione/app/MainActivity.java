@@ -783,15 +783,11 @@ public class MainActivity extends Activity {
     }
     private void chooseScheduleTerm(){
         AcademicTerm current=TeachingCalendar.termFor(today());
-        Set<AcademicTerm> candidates=new HashSet<>();candidates.add(current);candidates.add(TeachingCalendar.next(current));candidates.add(TeachingCalendar.previous(current));candidates.add(TeachingCalendar.previous(TeachingCalendar.previous(current)));candidates.add(courseTerm());
-        for(JSONObject row:list("schedule")){AcademicTerm found=Forecast.term(row);if(found!=null)candidates.add(found);}
-        JSONObject states=records.optJSONObject("schedule-states");
-        if(states!=null)states.keys().forEachRemaining(key->{AcademicTerm found=AcademicTerm.identify(key);if(found!=null)candidates.add(found);});
+        Set<AcademicTerm> candidates=new HashSet<>(ScheduleTermCache.availableTerms(current,records));candidates.add(courseTerm());
         List<AcademicTerm> terms=new ArrayList<>(candidates);terms.sort(Comparator.comparingInt(AcademicTerm::year).thenComparingInt(AcademicTerm::semester).reversed());
         String[] options=new String[terms.size()];for(int i=0;i<options.length;i++){AcademicTerm term=terms.get(i);options[i]=term.label()+(term.equals(current)?" · 当前":term.equals(TeachingCalendar.next(current))?" · 下学期":"");}
         new AssignmentChrome.Dialog(this).setTitle("切换学期").setSingleChoiceItems(options,terms.indexOf(courseTerm()),(dialog,index)->{
             dialog.dismiss();scheduleTerm=terms.get(index);courseWeek=0;show();
-            if(termCourses(scheduleTerm).isEmpty()&&scheduleState(scheduleTerm).optString("state").isEmpty()&&data.settings.getBoolean("campus-connected",false))refreshScheduleTerm();
         }).setNegativeButton("取消",null).show();
     }
     private void refreshScheduleTerm(){
@@ -1274,7 +1270,7 @@ public class MainActivity extends Activity {
             link("后勤生活通知","查看",()->CampusLifeInfo.showNotices(this));
             link("全校公告搜索","查找",()->startActivity(new Intent(this,CampusAnnouncementActivity.class)));
         });
-        refreshSpending();
+        refreshCardOnOpen();refreshDorm();refreshSpending();
     }
     private void togglePastDue() {
         showPastDue = !showPastDue;
@@ -1660,7 +1656,7 @@ public class MainActivity extends Activity {
                 if((result==RESULT_OK||result==RegistrarActivity.AUTHENTICATED)&&intent!=null&&!intent.getBooleanExtra("ownerUnknown",false)&&!intent.getBooleanExtra("ownerChanged",false)&&intent.getStringExtra("verifiedOwner")!=null&&intent.getStringExtra("verifiedOwner").matches("[0-9a-f]{64}")){
                     boolean first=!next.settings.getBoolean("campus-connected",false)&&!next.settings.getBoolean("linked-CHAOXING",false)&&!next.settings.getBoolean("cx-onboarding-offered",false);
                     var editor=next.settings.edit().putString("campus-owner",intent.getStringExtra("verifiedOwner")).putBoolean("campus-connected",true);
-                    if(!scheduleOnly||!Objects.equals(next.settings.getString("campus-owner",""),intent.getStringExtra("verifiedOwner")))editor.remove("campus-spending").remove("campus-dorm-reading").remove("official-major-rank").remove("official-major-total").remove("official-major-rank-time").remove("official-major-rank-basis").remove("official-major-rank-term").remove("official-major-rank-stat-time");spendingRequested=0;dormRequested=0;
+                    if(!RegistrarActivity.sameOwner(next.settings.getString("campus-owner",""),intent.getStringExtra("verifiedOwner")))editor.remove("campus-spending").remove("campus-dorm-reading").remove("official-major-rank").remove("official-major-total").remove("official-major-rank-time").remove("official-major-rank-basis").remove("official-major-rank-term").remove("official-major-rank-stat-time");spendingRequested=0;dormRequested=0;
                     if(first)editor.putBoolean("cx-onboarding-pending",true);
                     editor.apply();
                 }

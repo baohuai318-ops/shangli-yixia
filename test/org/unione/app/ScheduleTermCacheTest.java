@@ -19,6 +19,19 @@ public final class ScheduleTermCacheTest {
     public static void main(String[] args)throws Exception{
         AcademicTerm fall=new AcademicTerm(2026,1),spring=new AcademicTerm(2026,2),old=new AcademicTerm(2025,2);
         JSONObject cache=new JSONObject().put("verifiedOwner","owner-fixture");
+        var available=ScheduleTermCache.availableTerms(fall,cache);
+        ok(available.equals(java.util.List.of(fall,spring,old,new AcademicTerm(2025,1))));
+        ok(available.size()==new java.util.HashSet<>(available).size());
+        JSONObject historical=new JSONObject().put("schedule",new JSONArray().put(row(new AcademicTerm(2024,2),"Historical","周一 第1节 3-18周")))
+                .put("schedule-states",new JSONObject().put("2024-2025-1",new JSONObject()).put("invalid",new JSONObject()));
+        var known=ScheduleTermCache.availableTerms(fall,historical);
+        ok(known.size()==6&&known.contains(new AcademicTerm(2024,1))&&known.contains(new AcademicTerm(2024,2)));
+        ok(ScheduleTermCache.availableTerms(fall,null).equals(available));
+        var targets=ScheduleTermCache.syncTargets(fall,null,false,historical);
+        ok(targets.size()==known.size()&&new java.util.ArrayList<>(targets.values()).equals(known));
+        ok(targets.get("schedule").equals(fall)&&targets.get("schedule@"+spring.key()).equals(spring));
+        ok(ScheduleTermCache.syncTargets(fall,spring,false,historical).equals(java.util.Map.of("schedule",spring)));
+        ok(ScheduleTermCache.syncTargets(fall,null,true,historical).isEmpty());
         ok(ScheduleTermCache.apply(cache,capture(fall,true,row(fall,"Fall course","周一 第1节 3-18周")),fall,fall,100));
         ok(ScheduleTermCache.apply(cache,capture(old,true,row(old,"Old course","周二 第3节 1-16周")),old,fall,101));
         ok(ScheduleTermCache.apply(cache,capture(spring,true,row(spring,"Enrolled course","待排课")),spring,fall,102));

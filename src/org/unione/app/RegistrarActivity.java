@@ -406,14 +406,26 @@ public final class RegistrarActivity extends Activity {
         final AcademicTerm currentScheduleTerm=TeachingCalendar.termFor(java.time.LocalDate.now(AcademicTerm.SHANGHAI));
         final AcademicTerm requestedScheduleTerm=scheduleTerm!=null?scheduleTerm:currentScheduleTerm;
         final AcademicTerm otherQueryTerm=AcademicTerm.now();
-        final java.util.List<String> requested=scheduleTerm!=null?List.of("schedule"):details?List.of("plan"):KINDS;
+        // An explicit full sync loads each selectable term. A dedicated
+        // single-term refresh and a plan-only refresh retain their own scope.
+        JSONObject ownedCache=null;
+        if(scheduleTerm==null&&!details){
+            try{JSONObject local=new JSONObject(new String(store().readFully(),StandardCharsets.UTF_8));
+                if(sameOwner(local.optString("verifiedOwner"),verifiedOwner))ownedCache=local;
+            }catch(IOException|JSONException ignored){}
+        }
+        final java.util.Map<String,AcademicTerm> scheduleJobs=ScheduleTermCache.syncTargets(currentScheduleTerm,scheduleTerm,details,ownedCache);
+        final java.util.List<String> requested=new ArrayList<>(scheduleTerm!=null?List.of("schedule"):details?List.of("plan"):KINDS);
+        for(String job:scheduleJobs.keySet())if(!requested.contains(job))requested.add(job);
+        progress.setMax(requested.size());progress.setProgress(0);
         final java.util.Set<String> resolved=new java.util.HashSet<>(),saved=new java.util.HashSet<>();
         final java.util.Map<String,java.util.concurrent.Future<?>> jobs=new java.util.HashMap<>();
         final java.util.Map<String,String> failures=new java.util.concurrent.ConcurrentHashMap<>();
         final int[] remaining={requested.size()};long start=android.os.SystemClock.elapsedRealtime();
-        status.setText(scheduleTerm!=null?"正在读取 "+scheduleTerm.label()+" 课表…":details?"正在读取培养计划课程…":"正在并行读取课表、考试、成绩和培养计划…");
+        status.setText(scheduleTerm!=null?"正在读取 "+scheduleTerm.label()+" 课表…":details?"正在读取培养计划课程…":"正在并行读取各学期课表、考试、成绩和培养计划…");
         final Runnable advance=()->{
             if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token)return;
+            progress.setProgress(requested.size()-remaining[0]+1);
             if(--remaining[0]>0){status.setText("正在同步教务 · 已读取 "+saved.size()+" / "+requested.size());return;}
             if(!RegistrarDirect.sessionSame(jar::getCookie,baseline)){
                 if(!ownerRecoveryAttempted){ownerRecoveryAttempted=true;verifyOwnerBeforeSync();return;}
@@ -426,29 +438,42 @@ public final class RegistrarActivity extends Activity {
             if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token||!resolved.add(kind))return;
             if(value==null){advance.run();return;}
             Repository.IO.execute(()->{
-                boolean accepted=accept(kind,value.toString(),requestedScheduleTerm,currentScheduleTerm,()->currentRead(token,jar,baseline));
+                String section=scheduleJobs.containsKey(kind)?"schedule":kind;
+                AcademicTerm term=scheduleJobs.getOrDefault(kind,requestedScheduleTerm);
+                boolean accepted=accept(section,value.toString(),term,currentScheduleTerm,()->currentRead(token,jar,baseline));
                 handler.post(()->{
                     if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token)return;
-                    if(accepted){if(saved.add(kind))savedSections++;if(RegistrarPlanDirect.sectionComplete(kind,value,details||kind.equals("plan")))nativeSaved.add(kind);else failures.put(kind,"partial");}else failures.put(kind,"cache");
+                    if(accepted){if(saved.add(kind))savedSections++;if(RegistrarPlanDirect.sectionComplete(section,value,details||section.equals("plan")))nativeSaved.add(kind);else failures.put(kind,"partial");}else failures.put(kind,"cache");
                     advance.run();
                 });
             });
         };
         for(String kind:requested){
             java.util.concurrent.Future<?> job=directIO.submit(()->{
+                // Start the deadline when the executor actually begins this
+                // request, not while additional semester jobs wait in the queue.
+                if(!syncing||nativeGeneration!=token||Thread.currentThread().isInterrupted())return;
+                handler.postDelayed(()->{if(!syncing||isFinishing()||nativeGeneration!=token||resolved.contains(kind))return;java.util.concurrent.Future<?> pending=jobs.get(kind);failures.putIfAbsent(kind,"timeout");if(pending!=null)pending.cancel(true);collect.accept(kind,null);},kind.equals("plan")?40000L:scheduleJobs.containsKey(kind)?35000L:22000L);
                 JSONObject result=null;
-                try{RegistrarDirect.ReadQuery query=()->kind.equals("plan")?RegistrarPlanDirect.read(jar::getCookie,baseline,ua):RegistrarDirect.read(kind,kind.equals("schedule")?requestedScheduleTerm:otherQueryTerm,jar::getCookie,baseline,ua);result=details||kind.equals("plan")?query.read():RegistrarDirect.retryRead(query);}
+                String section=scheduleJobs.containsKey(kind)?"schedule":kind;
+                try{RegistrarDirect.ReadQuery query=()->section.equals("plan")?RegistrarPlanDirect.read(jar::getCookie,baseline,ua):RegistrarDirect.read(section,scheduleJobs.getOrDefault(kind,otherQueryTerm),jar::getCookie,baseline,ua);result=details||section.equals("plan")?query.read():RegistrarDirect.retryRead(query);}
                 catch(Exception e){String code=RegistrarDirect.safeDiagnostic(RegistrarDirect.diagnosticCode(e));failures.putIfAbsent(kind,code);android.util.Log.i("UniOnePerf","registrar-"+kind+" native-failure="+code);}
                 JSONObject value=result;handler.post(()->collect.accept(kind,value));
             });
             jobs.put(kind,job);nativeCalls.add(job);
-            handler.postDelayed(()->{if(!syncing||isFinishing()||nativeGeneration!=token||resolved.contains(kind))return;java.util.concurrent.Future<?> pending=jobs.get(kind);failures.putIfAbsent(kind,"timeout");if(pending!=null)pending.cancel(true);collect.accept(kind,null);},kind.equals("plan")?40000L:kind.equals("schedule")?35000L:22000L);
         }
     }
 
     private void finishDirect(List<String> requested,boolean details,java.util.Map<String,String> failures){
         syncing=false;if(fox!=null)fox.active(false);progress.setVisibility(android.view.View.GONE);
-        for(String kind:requested)if(!nativeSaved.contains(kind))missing.add(NAMES.get(KINDS.indexOf(kind))+"（"+RegistrarDirect.failureLabel(failures.getOrDefault(kind,"io_other"))+"；诊断码 "+RegistrarDirect.safeDiagnostic(failures.getOrDefault(kind,"io_other"))+"）");
+        for(String kind:requested)if(!nativeSaved.contains(kind)){
+            String title;
+            if(kind.startsWith("schedule@")){
+                AcademicTerm term=AcademicTerm.identify(kind.substring("schedule@".length()));
+                title=(term==null?"":term.label()+" ")+"课表";
+            }else title=NAMES.get(KINDS.indexOf(kind));
+            missing.add(title+"（"+RegistrarDirect.failureLabel(failures.getOrDefault(kind,"io_other"))+"；诊断码 "+RegistrarDirect.safeDiagnostic(failures.getOrDefault(kind,"io_other"))+"）");
+        }
         if(savedSections>0)setResult(RESULT_OK,ownerResult());
         else setResult(AUTHENTICATED,ownerResult());
         if(missing.isEmpty()){finish();return;}
