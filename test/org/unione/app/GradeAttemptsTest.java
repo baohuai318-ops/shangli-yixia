@@ -11,7 +11,7 @@ public final class GradeAttemptsTest {
                 .put("grade",grade).put("gpa",gpa).put("credit",credit).put("examNature",nature);
     }
     static GradeMath math(List<JSONObject> rows){
-        GradeMath total=new GradeMath();for(JSONObject r:GradeAttempts.effective(rows))total.add(r.optDouble("credit"),r.optDouble("gpa"));return total;
+        GradeMath total=new GradeMath();for(JSONObject r:GradeAttempts.effective(rows))total.add(r.optDouble("credit"),GradeAttempts.effectivePoints(r));return total;
     }
     public static void main(String[] args)throws Exception {
         String autumn="2025-2026-1",spring="2025-2026-2";
@@ -32,20 +32,20 @@ public final class GradeAttemptsTest {
         JSONObject next=row("M1",spring,"60","1","补考",5);
         check(GradeAttempts.effective(List.of(fail,next,other)).equals(List.of(next,other)));
         check(GradeAttempts.sameTermReplacement(fail,next)==null);
-        check(GradeAttempts.effective(List.of(row("M1",spring,"45","0","正常考试",5),makeup)).size()==2);
+        check(GradeAttempts.effective(List.of(row("M1",spring,"45","0","正常考试",5),makeup)).size()==1);
         check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"52","0","补考",5))).size()==2);
         check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"待公布","0","补考",5))).size()==2);
-        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","0","补考",5))).size()==2);
-        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","","补考",5))).size()==2);
+        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","0","补考",5))).size()==1);
+        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","","补考",5))).size()==1);
         check(GradeAttempts.effective(List.of(fail,row("M2",autumn,"60","1","补考",5))).size()==2);
-        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","1","补考",4))).size()==2);
-        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","1","正常考试",5))).size()==2);
-        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","1","",5))).size()==2);
-        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","1","重修",5))).size()==2);
-        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","1","补考",5).put("name","不同课程"))).size()==2);
+        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","1","补考",4))).size()==1);
+        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","1","正常考试",5))).size()==1);
+        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","1","",5))).size()==1);
+        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","1","重修",5))).size()==1);
+        check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","1","补考",5).put("name","不同课程"))).size()==1);
         check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"60","1","补考",5).put("code",""))).size()==2);
-        check(GradeAttempts.effective(List.of(fail,row("M1","未知","60","1","补考",5))).size()==2);
-        check(GradeAttempts.effective(List.of(fail,makeup,next)).size()==3);
+        check(GradeAttempts.effective(List.of(fail,row("M1","未知","60","1","补考",5))).size()==1);
+        check(GradeAttempts.effective(List.of(fail,makeup,next)).size()==1);
         check(GradeAttempts.effective(List.of(fail,other)).equals(List.of(fail,other)));
         check(GradeAttempts.effective(List.of()).isEmpty());
         check(GradeAttempts.examNature("2","补考").equals("补考"));
@@ -67,14 +67,14 @@ public final class GradeAttemptsTest {
         JSONObject normal=row("M1",spring,"60","1","重修",5);
         JSONObject conflict=GradeAttempts.resolve(List.of(normal,next));
         check(conflict.optBoolean("natureConflict")&&!GradeAttempts.isMakeup(conflict));
-        check(math(List.of(fail,conflict)).weight==10);
+        check(math(List.of(fail,conflict)).weight==5);
         check(!GradeAttempts.isMakeup(GradeAttempts.newerObservation(next,conflict)));
         check(!GradeAttempts.isMakeup(GradeAttempts.newerObservation(next,normal)));
         check(!GradeAttempts.isMakeup(GradeAttempts.newerObservation(normal,next)));
         check(!GradeAttempts.isMakeup(GradeAttempts.newerObservation(conflict,next)));
         JSONObject idA=new JSONObject(fail.toString()).put("courseId","A"),idB=new JSONObject(next.toString()).put("courseId","B");
-        check(GradeAttempts.effective(List.of(idA,idB)).size()==2);
-        check(GradeAttempts.newerObservation(idA,new JSONObject(makeup.toString()).put("courseId","B"))==idA);
+        check(GradeAttempts.effective(List.of(idA,idB)).size()==1);
+        check(GradeAttempts.newerObservation(idA,new JSONObject(makeup.toString()).put("courseId","B")).optString("grade").equals("60"));
         JSONObject sameId=new JSONObject(next.toString()).put("courseId","A");
         check(GradeAttempts.effective(List.of(idA,sameId)).equals(List.of(sameId)));
         check(GradeAttempts.examNature("补考","补考考试").equals("补考"));
@@ -87,6 +87,22 @@ public final class GradeAttemptsTest {
         check(!GradeAttempts.mergeWatchObservation(true,100,100,false));
         check(GradeAttempts.mergeWatchObservation(true,100,101,false));
         check(GradeAttempts.mergeWatchObservation(false,100,99,false));
+        // Official course code and real result, irrespective of missing or differing nature/ID labels.
+        check(math(List.of(fail,unlabeled)).mean().equals("1.00"));
+        check(math(List.of(fail,row("M1",spring,"60.0","0","",5))).mean().equals("1.00"));
+        check(math(List.of(fail,row("M1",spring,"60（补考）","","",5))).mean().equals("1.00"));
+        check(GradeAttempts.effective(List.of(new JSONObject(idA.toString()).put("codeIsId",true),idB)).size()==2);
+        var missing75=row("M1",spring,"75","","",5);
+        check(math(List.of(fail,missing75)).mean().equals("2.50")&&GradeAttempts.effective(List.of(fail,missing75)).size()==1);
+        var annotated=row("M1",autumn,"60（补考）","1","",5);
+        check(GradeAttempts.resolve(List.of(fail,makeup,annotated))!=null&&GradeAttempts.effectivePoints(GradeAttempts.resolve(List.of(fail,makeup,annotated)))==1);
+        var onlyMakeup=row("M1",autumn,"60","0","补考",5);
+        check(GradeAttempts.effectivePoints(GradeAttempts.resolve(List.of(onlyMakeup)))==1);
+        var equivalent=GradeAttempts.resolve(List.of(makeup,onlyMakeup));
+        check(equivalent!=null&&equivalent.optDouble("gpa")==1);
+        var loneZero=row("M1",autumn,"60","0","",5);
+        var earlier=GradeAttempts.resolve(List.of(fail,loneZero));
+        check(GradeAttempts.effectivePoints(GradeAttempts.newerObservation(earlier,loneZero))==1);
         System.out.println("GradeAttempts: "+count+" checks passed");
     }
 }

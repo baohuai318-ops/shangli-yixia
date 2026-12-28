@@ -78,6 +78,22 @@ class RegistrarPlanShapeRecoveryTest {
         check(!RegistrarPlanDirect.syncTree(legacyRoot+legacyChild+extra).partial());
         String alternative="<li fxfyqjd_id='R'><p id=\"pA\" class='title1' yxxf='0' yqzdxf='20' sftg='0'>备用渲染&nbsp;</p></li>";
         check(RegistrarPlanDirect.syncTree(legacyRoot+legacyChild+alternative).modules().getJSONObject(0).getDouble("earned")==5);
+        // The real renderer includes detached all-empty placeholder IDs.
+        // They do not represent curriculum data. A mixed page must preserve
+        // the complete canonical tree even with alternate renderers.
+        String unrelatedEmpty=node("UNKNOWN","TEMPLATE","yxxf='' yqzdxf='' sftg=''","placeholder&nbsp;");
+        String placeholderPage=legacyRoot+legacyChild+alternative+unrelatedEmpty;
+        RegistrarPlanDirect.Tree placeholderResult;
+        try{placeholderResult=RegistrarPlanDirect.syncTree(placeholderPage);}
+        catch(java.io.IOException ex){System.out.println("Regression diagnostic: "+RegistrarDirect.diagnosticCode(ex));throw ex;}
+        check(!placeholderResult.partial()&&placeholderResult.modules().length()==1);
+        check(placeholderResult.modules().getJSONObject(0).getDouble("earned")==5);
+        var mixed=RegistrarPlanDirect.syncTree(legacyRoot+legacyChild+alternative+node("A","B",full,"子模块&nbsp;"));
+        check(!mixed.partial()&&mixed.modules().length()==2&&mixed.leaves().size()==1&&mixed.leaves().get(0).id().equals("B"));
+        var unknownTemplate=RegistrarPlanDirect.syncTree(legacyRoot+legacyChild+alternative+unrelatedEmpty.replace("yxxf=''","yxxf='--'").replace("yqzdxf=''","yqzdxf='--'"));
+        check(!unknownTemplate.partial()&&unknownTemplate.modules().length()==1);
+        var connected=RegistrarPlanDirect.syncTree(legacyRoot+legacyChild+node("R","B",emptyAttrs,"模块B&nbsp;"));
+        check(connected.modules().length()==2&&connected.partial()&&!connected.modules().getJSONObject(1).has("earned"));
         // Reproduce the reported diagnostic pair with synthetic inputs:
         // a valid longer decimal in the canonical tree, and conflicting alternate renderers.
         String alternateFirst=node("R","A",full,"模块&nbsp;");

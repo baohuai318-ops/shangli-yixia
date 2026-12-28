@@ -47,7 +47,7 @@ final class Forecast {
             AcademicTerm term=term(r);String name=r.optString("name");
             String identity=(term==null?r.optString("term"):term.key())+"|"+(r.optString("code").isBlank()?name:r.optString("code"));
             if(name.isBlank()||!known.add(identity))continue;
-            Entry x=new Entry();x.name=name;x.term=term;x.credits=r.optDouble("credit",0);x.score=r.optInt("grade",-1);x.points=r.optDouble("gpa",-1);
+            Entry x=new Entry();x.name=name;x.term=term;x.credits=r.optDouble("credit",0);x.score=r.optInt("grade",-1);x.points=GradeAttempts.effectivePoints(r);
             x.officialGrade=r.optString("grade").trim();x.official=ForecastPolicy.reported(x.officialGrade,x.points,r.optString("studyStatus"));
             if(x.official&&x.points<0&&x.score>=0&&x.score<=100)x.points=GradeMath.points(x.score);
             entries.add(x);if(now.equals(term))current.add(RegistrarPlanDirect.courseKey(r));

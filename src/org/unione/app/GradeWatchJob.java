@@ -269,15 +269,16 @@ public final class GradeWatchJob extends JobService {
         String code=row.optString("code").trim(), name=row.optString("name").trim(), grade=row.optString("grade").trim();
         if(code.isBlank()||code.length()>64||!code.matches("[A-Za-z0-9._-]+")||name.isBlank()||name.length()>180||grade.length()>24)return null;
         // Exact released grades only; blank/pending/unrecognized labels never become grades.
-        if(!grade.matches("(?i)^(?:[0-9]{1,3}(?:[.][0-9]{1,3})?|[A-F][+-]?|P|NP|优秀|良好|中等|合格|不合格|及格|不及格|通过|不通过|缺考)$"))return null;
+        if(GradeAttempts.numericScore(grade)<0&&!grade.matches("(?i)^(?:[0-9]{1,3}(?:[.][0-9]{1,3})?|[A-F][+-]?|P|NP|优秀|良好|中等|合格|不合格|及格|不及格|通过|不通过|缺考)$"))return null;
         try{
-            if(grade.matches("[0-9].*")&&Double.parseDouble(grade)>100)return null;
+            if(GradeAttempts.numericScore(grade)>100)return null;
             JSONObject next=new JSONObject().put("code",code).put("name",name).put("term",expected.key()).put("grade",grade);
             for(String k:new String[]{"credit","gpa","requirement"}){String s=row.optString(k);if(s.length()<=80)next.put(k,s);}
             if(row.optBoolean("natureConflict"))next.put("natureConflict",true);
             else next.put("examNature",GradeAttempts.examNature(row.optString("examNature"),""));
             if(row.optBoolean("codeIsId"))next.put("codeIsId",true);
             String id=row.optString("courseId");if(!id.isBlank()&&id.length()<=500)next.put("courseId",id);
+            if(row.has("effectiveGpa")||GradeAttempts.isMakeup(next))next=GradeAttempts.effectivePass(next);
             return next;
         }catch(Exception ignored){return null;}
     }

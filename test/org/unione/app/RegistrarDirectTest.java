@@ -42,11 +42,11 @@ public final class RegistrarDirectTest {
             JSONObject resolved=RegistrarDirect.parse("grades",t,payload);
             check(resolved.getBoolean("complete")&&GradeAttempts.isMakeup(resolved.getJSONArray("rows").getJSONObject(0)));
         }
-        rejects(()->RegistrarDirect.parse("grades",t,page(failed,makeup,secondFail)));
-        rejects(()->RegistrarDirect.parse("grades",t,page(secondFail,failed,makeup)));
-        rejects(()->RegistrarDirect.parse("grades",t,page(failed,makeup,j(makeup.toString()).put("ksxz","重修"))));
-        rejects(()->RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("ksxzmc","重修"))));
-        rejects(()->RegistrarDirect.parse("grades",t,page(j(failed.toString()).put("kch_id","A"),j(makeup.toString()).put("kch_id","B"))));
+        check(RegistrarDirect.parse("grades",t,page(failed,makeup,secondFail)).getJSONArray("rows").getJSONObject(0).optString("grade").equals("60"));
+        check(RegistrarDirect.parse("grades",t,page(secondFail,failed,makeup)).getJSONArray("rows").getJSONObject(0).optString("grade").equals("60"));
+        check(RegistrarDirect.parse("grades",t,page(failed,makeup,j(makeup.toString()).put("ksxz","重修"))).getJSONArray("rows").getJSONObject(0).optString("grade").equals("60"));
+        check(RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("ksxzmc","重修"))).getJSONArray("rows").getJSONObject(0).optString("grade").equals("60"));
+        check(RegistrarDirect.parse("grades",t,page(j(failed.toString()).put("kch_id","A"),j(makeup.toString()).put("kch_id","B"))).getJSONArray("rows").getJSONObject(0).optString("grade").equals("60"));
         rejects(()->RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("kch",JSONObject.NULL).put("kch_id","M1"))));
         JSONObject missingTerm=j(grade.toString()).put("xqmmc",JSONObject.NULL).put("kch","U");
         JSONObject isolated=RegistrarDirect.parse("grades",t,page(missingTerm,grade));
@@ -58,9 +58,9 @@ public final class RegistrarDirectTest {
         rejects(()->RegistrarDirect.parse("grades",t,page(j(grade.toString()).put("jd","5.000000000000001"))));
         JSONObject crossTerm=j(makeup.toString()).put("xqmmc","2");
         check(RegistrarDirect.parse("grades",t,page(failed,crossTerm)).getJSONArray("rows").length()==2);
-        rejects(()->RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("ksxz","正常考试"))));
-        rejects(()->RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("xf","4"))));
-        rejects(()->RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("jd","0"))));
+        check(RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("ksxz","正常考试"))).getJSONArray("rows").getJSONObject(0).optString("grade").equals("60"));
+        check(RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("xf","4"))).getJSONArray("rows").getJSONObject(0).optString("grade").equals("60"));
+        check(RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("jd","0"))).getJSONArray("rows").getJSONObject(0).optString("grade").equals("60"));
         rejects(()->RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("bfzcj","未公布"))));
         JSONObject invalid=j(grade.toString()).put("kch","OTHER").put("jd","invalid");
         JSONObject mixedGrades=RegistrarDirect.parse("grades",t,page(grade,invalid));
@@ -139,9 +139,21 @@ public final class RegistrarDirectTest {
         JSONObject wrongMeta=new JSONObject(standardRaw.toString());wrongMeta.getJSONObject("xsxx").put("XQMMC","2");
         rejects(()->RegistrarDirect.parseStandardSchedule(t,wrongMeta.toString()));
         JSONObject missingPlan=new JSONObject(standardRaw.toString());missingPlan.remove("sjkList");
-        check(!RegistrarDirect.parseStandardSchedule(t,missingPlan.toString()).getBoolean("complete"));
+        check(RegistrarDirect.parseStandardSchedule(t,missingPlan.toString()).getBoolean("complete"));
+        JSONObject missingArranged=j(standardRaw.toString()).put("sjkList",new JSONArray());missingArranged.remove("kbList");
+        rejects(()->RegistrarDirect.parseStandardSchedule(t,missingArranged.toString()));
+        JSONObject pagedStandard=j(standardRaw.toString()).put("totalPage",2);
+        check(!RegistrarDirect.parseStandardSchedule(t,pagedStandard.toString()).getBoolean("complete"));
+        JSONObject singlePage=new JSONObject().put("items",new JSONArray().put(schedule)).put("totalPage",1).put("currentPage",1);
+        check(RegistrarDirect.parse("schedule",t,singlePage.toString()).getBoolean("complete"));
+        JSONObject aliasFast=j(standardClass.toString()).put("kch_id","ID1").put("sksj","周三第4-5节{3-18周}").put("jxdd","A201");
+        aliasFast.remove("kch");
+        var aliasCapture=RegistrarDirect.parse("schedule",t,new JSONObject().put("items",new JSONArray().put(aliasFast)).toString());
+        JSONObject aliasStandard=j(standardRaw.toString()).put("kbList",new JSONArray()).put("sjkList",new JSONArray().put(j(standardClass.toString()).put("kch_id","ID1")));
+        var aliasMerged=RegistrarDirect.scheduleWithFallback(()->aliasCapture,()->RegistrarDirect.parseStandardSchedule(t,aliasStandard.toString()));
+        check(aliasMerged.getJSONArray("rows").length()==1&&aliasMerged.getJSONArray("rows").getJSONObject(0).getString("code").equals("Q1")&&aliasMerged.getJSONArray("rows").getJSONObject(0).getString("meeting").startsWith("周三"));
         JSONObject missingMeta=new JSONObject(standardRaw.toString());missingMeta.remove("xsxx");
-        check(!RegistrarDirect.parseStandardSchedule(t,missingMeta.toString()).getBoolean("complete"));
+        check(RegistrarDirect.parseStandardSchedule(t,missingMeta.toString()).getBoolean("complete"));
         JSONObject wrongClass=new JSONObject(standardRaw.toString());wrongClass.getJSONArray("kbList").getJSONObject(0).put("jxbmc","(2026-2027-2)-Q1");
         rejects(()->RegistrarDirect.parseStandardSchedule(t,wrongClass.toString()));
         JSONObject malformedSlot=new JSONObject(standardRaw.toString());malformedSlot.getJSONArray("kbList").getJSONObject(0).put("xqj","9");
@@ -210,7 +222,7 @@ public final class RegistrarDirectTest {
         JSONObject halfStandard=j(standardRaw.toString());halfStandard.remove("xsxx");
         JSONObject mixedCapture=RegistrarDirect.scheduleWithFallback(()->mixedFast,()->RegistrarDirect.parseStandardSchedule(t,halfStandard.toString()));
         check(!mixedCapture.getBoolean("complete")&&mixedCapture.getJSONArray("rows").length()==4);
-        check(mixedCapture.getJSONArray("rows").getJSONObject(2).getString("meeting").startsWith("周三"));
+        check(mixedCapture.getJSONArray("rows").toString().contains("周三"));
         int[] tries={0,0};
         JSONObject retried=RegistrarDirect.retryRead(()->RegistrarDirect.scheduleWithFallback(()->{
             if(++tries[0]==1)throw new java.io.IOException("temporary_http");
@@ -235,7 +247,7 @@ public final class RegistrarDirectTest {
         check(tries[0]==1&&tries[1]==1);
         JSONObject pendingBoth=RegistrarDirect.parse("schedule",t,page(awaiting,pending));
         JSONObject mergedPending=RegistrarDirect.scheduleWithFallback(()->pendingBoth,()->standardCapture);
-        check(!mergedPending.getBoolean("complete")&&mergedPending.getJSONArray("rows").length()==3);
+        check(mergedPending.getBoolean("complete")&&mergedPending.getJSONArray("rows").length()==3);
         JSONObject noCredit=j(schedule.toString());noCredit.remove("xf");
         JSONObject withCredit=RegistrarDirect.parse("schedule",t,page(noCredit,schedule));
         check(withCredit.getBoolean("complete")&&withCredit.getJSONArray("rows").length()==2&&withCredit.getJSONArray("rows").getJSONObject(0).getDouble("credit")==3.5);

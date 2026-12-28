@@ -214,9 +214,12 @@ final class RegistrarDirect {
             }
             known=true;
         }
-        for(String k:List.of("totalPage","totalPages"))if(root.has(k)&&!root.isNull(k)&&integer(value(root,k))>1){
-            if(!schedule||rows.length()==0)throw new IOException("multiple pages");
-            truncated=true;
+        for(String k:List.of("totalPage","totalPages"))if(root.has(k)&&!root.isNull(k)){
+            int pages=integer(value(root,k));
+            if(pages>1){
+                if(!schedule||rows.length()==0)throw new IOException("multiple pages");
+                truncated=true;
+            }else if(schedule&&pages==1)known=true;
         }
         if(root.has("currentPage")&&!root.isNull("currentPage")&&integer(value(root,"currentPage"))!=1)throw new IOException("wrong page");
         if(!known&&(!allowPartial||rows.length()==0))throw new IOException("unknown completeness");
@@ -378,6 +381,7 @@ final class RegistrarDirect {
                 String t=requested.key(),name=need(v,"kcmc"),code=need(v,"kch","kch_id");
                 JSONObject course=row(name,code,t);
                 String id=value(v,"kch_id");if(!id.isEmpty())course.put("courseId",id);
+                if(value(v,"kch").isEmpty())course.put("codeIsId",true);
                 String classId=value(v,"jxb_id");
                 if(!classId.isBlank())course.put("classId",classId);
                 // A missing credit does not invalidate an official meeting.
@@ -500,11 +504,29 @@ final class RegistrarDirect {
         }
         return rows.length()>0;
     }
-    private static Map<String,List<JSONObject>> offerings(JSONObject capture)throws JSONException{
+    private static Map<String,String> publicCodes(JSONObject... captures)throws JSONException{
+        Map<String,String> ids=new HashMap<>();Set<String> conflicting=new HashSet<>();
+        for(JSONObject capture:captures){
+            JSONArray rows=capture.getJSONArray("rows");
+            for(int i=0;i<rows.length();i++){
+                JSONObject r=rows.getJSONObject(i);String id=r.optString("courseId");
+                if(id.isBlank()||r.optBoolean("codeIsId"))continue;
+                String code=r.optString("code"),prior=ids.putIfAbsent(id,code);
+                if(prior!=null&&!prior.equals(code))conflicting.add(id);
+            }
+        }
+        for(String id:conflicting)ids.remove(id);
+        return ids;
+    }
+    private static Map<String,List<JSONObject>> offerings(JSONObject capture,Map<String,String> publicCodes)throws JSONException{
         Map<String,List<JSONObject>> result=new LinkedHashMap<>();
         JSONArray rows=capture.getJSONArray("rows");
         for(int i=0;i<rows.length();i++){
             JSONObject row=rows.getJSONObject(i);
+            String code=publicCodes.get(row.optString("courseId"));
+            if(row.optBoolean("codeIsId")&&code!=null){
+                row=new JSONObject(row.toString()).put("code",code);row.remove("codeIsId");
+            }
             result.computeIfAbsent(row.getString("code"),k->new ArrayList<>()).add(row);
         }
         return result;
@@ -521,19 +543,31 @@ final class RegistrarDirect {
         }
         return true;
     }
-    // Keep one coherent set of meetings per course. A missing room is less
-    // specific than a verified room, but conflicting rooms cannot be spliced.
+    // Compare the actual day, sections and week coverage, not merely how
+    // the two legitimate school endpoints spell the same week range.
+    private static boolean sameMeetingSlot(String a,String b){
+        Agenda.Slot x=Agenda.parse(a),y=Agenda.parse(b);
+        return x!=null&&x.equals(y)&&a.length()>=2&&b.length()>=2&&a.substring(0,2).equals(b.substring(0,2));
+    }
+    private static Set<Integer> meetingWeekSet(String meeting){
+        Set<Integer> weeks=new HashSet<>();int end=meeting.indexOf('节');
+        if(end>=0&&Agenda.validWeeks(meeting.substring(end+1).trim()))
+            for(int i=1;i<=30;i++)if(Agenda.occurs(meeting,i))weeks.add(i);
+        return weeks;
+    }
     private static boolean covers(List<JSONObject> candidate,List<JSONObject> other){
-        Set<String> times=new HashSet<>(),slots=new HashSet<>();
-        for(JSONObject r:candidate){
-            String time=r.optString("meeting");
-            times.add(time);
-            slots.add(time+"/"+r.optString("room"));
-        }
         for(JSONObject r:other){
             if(pending(r))continue;
             String time=r.optString("meeting"),room=r.optString("room");
-            if(room.isBlank()?!times.contains(time):!slots.contains(time+"/"+room))return false;
+            Set<Integer> needed=meetingWeekSet(time),found=new HashSet<>();
+            boolean exact=false;
+            for(JSONObject row:candidate){
+                String actualTime=row.optString("meeting"),actualRoom=row.optString("room");
+                if(!room.isBlank()&&!room.equals(actualRoom))continue;
+                if(time.equals(actualTime))exact=true;
+                if(sameMeetingSlot(time,actualTime))found.addAll(meetingWeekSet(actualTime));
+            }
+            if(!exact&&(needed.isEmpty()||!found.containsAll(needed)))return false;
         }
         return true;
     }
@@ -543,23 +577,37 @@ final class RegistrarDirect {
         if(fast.getJSONArray("rows").length()==0)return standard;
         JSONObject primary=standard.optBoolean("complete")?standard:fast;
         JSONObject secondary=primary==fast?standard:fast;
-        Map<String,List<JSONObject>> selected=offerings(primary);
+        Map<String,String> aliases=publicCodes(primary,secondary);
+        Map<String,List<JSONObject>> selected=offerings(primary,aliases);
         Set<String> ids=new HashSet<>();
         for(List<JSONObject> group:selected.values())for(JSONObject row:group)
             ids.add(row.optString("courseId",row.optString("code")));
         boolean complete=primary.optBoolean("complete");
-        for(var entry:offerings(secondary).entrySet()){
+        for(var entry:offerings(secondary,aliases).entrySet()){
             String code=entry.getKey();
             List<JSONObject> current=selected.get(code),other=entry.getValue();
             if(current==null){
-                complete=false;
-                if(other.stream().noneMatch(r->ids.contains(r.optString("courseId",code))))selected.put(code,other);
+                // Both complete first-party results can include distinct
+                // enrolled courses (especially selected but not yet arranged).
+                // A verified union preserves them rather than downgrading
+                // solely because one route omits an otherwise valid record.
+                if(other.stream().noneMatch(r->ids.contains(r.optString("courseId",code)))){
+                    selected.put(code,other);
+                    if(!secondary.optBoolean("complete"))complete=false;
+                }else complete=false;
                 continue;
             }
-            if(!compatible(current,other)){complete=false;continue;}
-            boolean useOther=!covers(current,other);
-            if(useOther)complete=false;
-            if(useOther&&!covers(other,current))continue;
+            boolean currentCovers=covers(current,other),otherCovers=covers(other,current);
+            // A supplementary response must not invalidate a complete official
+            // route when it has no extra verified meeting coverage. Older
+            // metadata or alternate internal IDs do not erase valid data.
+            if(!compatible(current,other)){
+                if(!currentCovers)complete=false;
+                continue;
+            }
+            boolean useOther=!currentCovers;
+            if(useOther&&(!otherCovers||!secondary.optBoolean("complete")))complete=false;
+            if(useOther&&!otherCovers)continue;
             List<JSONObject> chosen=useOther?other:current;
             List<JSONObject> alternate=useOther?current:other;
             // compatible() established a unique credit across this offering.
@@ -611,12 +659,30 @@ final class RegistrarDirect {
         if(root.has("error")&&!root.isNull("error")&&!Boolean.FALSE.equals(root.opt("error"))&&!"".equals(root.opt("error"))||Boolean.FALSE.equals(root.opt("success"))||Boolean.FALSE.equals(root.opt("status")))throw new IOException("query error");
         JSONArray scheduled=root.optJSONArray("kbList"),pending=root.optJSONArray("sjkList");
         if(scheduled==null&&pending==null)throw new IOException("invalid response");
-        boolean complete=scheduled!=null&&pending!=null;
+        boolean complete=scheduled!=null&&
+                (pending!=null||!root.has("sjkList")||root.isNull("sjkList"));
+        boolean hasRows=(scheduled!=null&&scheduled.length()>0)||(pending!=null&&pending.length()>0);
         JSONObject meta=root.optJSONObject("xsxx");
+        boolean termEvidence=false;
         if(meta!=null){
             timetableKeys(meta);
-            if(!timetableTerm(meta,requested)||first(meta,"xnmc","xnmmc","xnm").isEmpty())complete=false;
-        }else complete=false;
+            // A positive term mismatch still fails. A missing xsxx object or
+            // missing display label is not a reason to reject valid course
+            // rows from an explicitly term-scoped official request.
+            termEvidence=timetableTerm(meta,requested)&&!first(meta,"xnmc","xnmmc","xnm").isEmpty();
+        }
+        // An empty response has no course rows to corroborate it; retain
+        // prior cache instead of treating an unlabelled empty result as full.
+        if(!hasRows&&!termEvidence)complete=false;
+        // Any explicit pagination or larger total takes precedence over
+        // optional-list compatibility. Never call a truncated page complete.
+        for(String k:List.of("totalPage","totalPages"))
+            if(root.has(k)&&!root.isNull(k)&&integer(value(root,k))>1)complete=false;
+        if(root.has("currentPage")&&!root.isNull("currentPage")&&integer(value(root,"currentPage"))!=1)
+            throw new IOException("wrong page");
+        int rowCount=(scheduled==null?0:scheduled.length())+(pending==null?0:pending.length());
+        for(String k:List.of("totalCount","totalResult"))
+            if(root.has(k)&&!root.isNull(k)&&integer(value(root,k))>rowCount)complete=false;
         JSONArray normalized=new JSONArray();String firstProblem=null;
         for(int list=0;list<2;list++){
             JSONArray values=list==0?scheduled:pending;if(values==null)continue;
@@ -626,12 +692,14 @@ final class RegistrarDirect {
                 try{
                     timetableKeys(v);
                     if(!timetableTerm(v,requested))throw new IOException("unknown term");
-                    JSONObject row=new JSONObject().put("kcmc",need(v,"kcmc")).put("kch",need(v,"kch","kch_id"))
+                    JSONObject row=new JSONObject().put("kcmc",need(v,"kcmc")).put("kch",value(v,"kch"))
                             .put("kch_id",value(v,"kch_id")).put("jxb_id",value(v,"jxb_id")).put("xf",v.opt("xf"));
                     boolean emptyFields=list==0&&v.has("xqj")&&v.has("jcs")&&blankTimetableField(v,"xqj")
                             &&blankTimetableField(v,"jcs")&&blankTimetableField(v,"zcd");
                     if(list==1)row.put("sksj",JSONObject.NULL).put("jxdd",JSONObject.NULL);
-                    else if(emptyFields){
+                    else if(!v.optString("sksj").isBlank()&&(!v.has("xqj")||!v.has("jcs")||!v.has("zcd"))){
+                        row.put("sksj",timetableField(v,"sksj",true)).put("jxdd",first(v,"cdmc","jxdd"));
+                    }else if(emptyFields){
                         // Explicit text still names real meetings. Validate using the same
                         // grammar as the other route before interpreting an empty pair.
                         String text=timetableField(v,"sksj",false);

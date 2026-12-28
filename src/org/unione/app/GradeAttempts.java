@@ -6,7 +6,7 @@ import org.json.JSONException;
 import java.math.BigDecimal;
 import java.util.*;
 
-/** Only confirmed, unambiguous makeup passes replace the original failure in GPA.
+/** Confirmed official passes replace a failure of the same course in GPA.
  * Never infer equivalence from a course title alone or from estimated grades.
  */
 final class GradeAttempts {
@@ -50,7 +50,7 @@ final class GradeAttempts {
     }
     static boolean isMakeup(JSONObject r) {
         String s=r.optString("examNature").trim();
-        return !r.optBoolean("natureConflict")&&nature(s).equals("补考");
+        return !r.optBoolean("natureConflict")&&(nature(s).equals("补考")||java.text.Normalizer.normalize(grade(r),java.text.Normalizer.Form.NFKC).matches(".*\\(补考(?:考试)?\\)\\s*$"));
     }
     private static String canonical(String text) {
         String s=text.trim();
@@ -70,14 +70,52 @@ final class GradeAttempts {
         return sameIdentity(a,b)&&Double.isFinite(credit)&&credit>0&&
                 canonical(a.optString("credit")).equals(canonical(b.optString("credit")));
     }
+    // Per USST curriculum guidance, the official course number (kch)
+    // identifies a course. Internal IDs and label formatting are not a
+    // prerequisite for counting a real passing result instead of a failure.
+    private static boolean sameOfficialCourse(JSONObject a,JSONObject b){
+        String code=a.optString("code").trim();
+        if(code.isBlank()||!code.equals(b.optString("code").trim()))return false;
+        if(a.optBoolean("codeIsId")||b.optBoolean("codeIsId"))return sameIdentity(a,b);
+        return true;
+    }
+    static double effectivePoints(JSONObject row){
+        return row.optDouble("effectiveGpa",row.optDouble("gpa",-1));
+    }
+    private static boolean confirmedPass(JSONObject r){
+        String g=grade(r);
+        return r.optDouble("credit",0)>0&&(numeric(g,true)||
+                Set.of("及格","合格","通过","优秀","良好","中等","P").contains(g));
+    }
+    static JSONObject effectivePass(JSONObject r){
+        // Use the existing school conversion only for an actual numeric
+        // passing grade with missing/zero points. Preserve the raw record.
+        if(r.optDouble("gpa",-1)<=0&&numeric(grade(r),true)){
+            try{return new JSONObject(r.toString()).put("effectiveGpa",GradeMath.points((int)numericScore(grade(r))));}
+            catch(JSONException ignored){}
+        }
+        return r;
+    }
+    private static JSONObject singleResult(JSONObject row){
+        return confirmedPass(row)&&isMakeup(row)?effectivePass(row):row;
+    }
     private static AcademicTerm term(JSONObject row) {
         String raw=row.optString("term").replace(" ","").replace('–','-').replace('—','-');
         return AcademicTerm.identify(raw.replaceFirst("^([0-9]{4}-[0-9]{4})([12])$","$1-$2"));
     }
     private static String grade(JSONObject r) {return r.optString("grade").trim();}
+    static double numericScore(String grade){
+        String g=java.text.Normalizer.normalize(grade,java.text.Normalizer.Form.NFKC).trim()
+                .replaceFirst("\\s*\\((?:补考(?:考试)?|重修(?:考试)?|缓考|正考|正常考试)\\)\\s*$","");
+        if(!g.matches("[0-9]{1,3}(?:\\.[0-9]+)?"))return -1;
+        return Double.parseDouble(g);
+    }
+    private static String canonicalGrade(String g){
+        double score=numericScore(g);
+        return score>=0&&score<=100?BigDecimal.valueOf(score).stripTrailingZeros().toPlainString():canonical(g);
+    }
     private static boolean numeric(String g,boolean pass) {
-        if(!g.matches("[0-9]{1,3}(?:\\.[0-9]+)?"))return false;
-        double score=Double.parseDouble(g);
+        double score=numericScore(g);
         return score>=0&&score<=100&&(pass?score>=60:score<60);
     }
     private static boolean failed(JSONObject r) {
@@ -91,17 +129,17 @@ final class GradeAttempts {
     }
     /** Returns the passing row only when a pair is a confirmed replacement. */
     static JSONObject sameTermReplacement(JSONObject a,JSONObject b) {
-        if(!sameCourse(a,b))return null;
+        if(!sameOfficialCourse(a,b))return null;
         AcademicTerm t=term(a);
         if(t==null||!t.equals(term(b)))return null;
-        if(passedMakeup(a)&&failed(b))return a;
-        if(passedMakeup(b)&&failed(a))return b;
+        if(confirmedPass(a)&&failed(b))return effectivePass(a);
+        if(confirmedPass(b)&&failed(a))return effectivePass(b);
         return null;
     }
     /** Equivalent grade rows must not conflict merely because one source omits the label. */
     static JSONObject sameResultWithMakeup(JSONObject a,JSONObject b) {
         if(a.optBoolean("natureConflict")||b.optBoolean("natureConflict")||
-                !sameCourse(a,b)||!canonical(grade(a)).equals(canonical(grade(b)))||
+                !sameCourse(a,b)||!canonicalGrade(grade(a)).equals(canonicalGrade(grade(b)))||
                 a.optDouble("gpa",-1)!=b.optDouble("gpa",-1))return null;
         AcademicTerm t=term(a);
         if(t==null||!t.equals(term(b)))return null;
@@ -122,8 +160,28 @@ final class GradeAttempts {
      * Equal failed scores have one weight. Conflicting labels never prove a pass. */
     static JSONObject resolve(List<JSONObject> attempts)throws JSONException {
         if(attempts.isEmpty())return null;
-        if(attempts.size()==1)return attempts.get(0);
+        if(attempts.size()==1)return singleResult(attempts.get(0));
         JSONObject first=attempts.get(0);
+        // Resolve a real passing record before treating the raw records as
+        // conflicting renderings. Multiple failed attempts do not erase a
+        // subsequent pass just because they lack the exam-nature label.
+        JSONObject passed=null;boolean hasFailure=false,compatible=true;
+        for(JSONObject row:attempts){
+            if(!sameOfficialCourse(first,row)||!first.optString("term").equals(row.optString("term"))){compatible=false;break;}
+            if(failed(row)){hasFailure=true;continue;}
+            if(!confirmedPass(row)){compatible=false;break;}
+            if(passed==null)passed=row;
+            else if(!canonicalGrade(grade(passed)).equals(canonicalGrade(grade(row)))||
+                    effectivePoints(effectivePass(passed))!=effectivePoints(effectivePass(row))){compatible=false;break;}
+            else if(row.optDouble("gpa",-1)>0&&passed.optDouble("gpa",-1)<=0||
+                    (row.optDouble("gpa",-1)>0)==(passed.optDouble("gpa",-1)>0)&&isMakeup(row)&&!isMakeup(passed))passed=row;
+        }
+        if(compatible&&passed!=null){
+            if(hasFailure)return effectivePass(passed);
+            JSONObject result=new JSONObject(passed.toString());
+            for(JSONObject other:attempts)if(other!=passed)mergeNature(result,other);
+            return singleResult(result.optDouble("gpa",-1)>0?result:effectivePass(result));
+        }
         String credit=canonical(first.optString("credit")),id="";
         Map<Result,JSONObject> results=new LinkedHashMap<>();
         for(JSONObject row:attempts){
@@ -134,7 +192,7 @@ final class GradeAttempts {
                 if(!id.isBlank()&&!id.equals(candidate))return null;
                 id=candidate;
             }
-            Result key=new Result(canonical(grade(row)),canonical(row.optString("gpa")));
+            Result key=new Result(canonicalGrade(grade(row)),canonical(row.optString("gpa")));
             JSONObject prior=results.get(key);
             if(prior==null){
                 if(results.size()==2)return null;
@@ -155,10 +213,13 @@ final class GradeAttempts {
     static JSONObject newerObservation(JSONObject prior,JSONObject fresh)throws JSONException {
         if(prior==null)return fresh;
         AcademicTerm previousTerm=term(prior);
-        if(previousTerm==null||!previousTerm.equals(term(fresh))||!sameIdentity(prior,fresh))return prior;
+        if(previousTerm==null||!previousTerm.equals(term(fresh))||!sameOfficialCourse(prior,fresh))return prior;
         JSONObject replacement=sameTermReplacement(prior,fresh);
         if(replacement!=null)return replacement;
-        if(!canonical(grade(prior)).equals(canonical(grade(fresh))))return fresh;
+        if(!canonicalGrade(grade(prior)).equals(canonicalGrade(grade(fresh))))return fresh;
+        if(prior.has("effectiveGpa")&&confirmedPass(fresh)&&fresh.optDouble("gpa",-1)<=0)
+            fresh=effectivePass(fresh);
+        if(!sameIdentity(prior,fresh))return fresh;
         JSONObject merged=new JSONObject(fresh.toString());
         for(String field:List.of("courseId","credit","gpa")){
             String before=prior.optString(field).trim(),now=fresh.optString(field).trim();
@@ -170,8 +231,8 @@ final class GradeAttempts {
         return merged;
     }
     /** Keep original grade records intact; select the actual official rows to count.
-     * Cross-term replacement requires precisely one failed and one confirmed passing
-     * attempt for the same course, with consistent names/credits and chronological terms.
+     * A real passing result for the same official course number replaces failed
+     * attempts in cumulative GPA, independently of rendering labels or ordering.
      */
     static List<JSONObject> effective(List<JSONObject> rows) {
         Map<String,List<JSONObject>> groups=new LinkedHashMap<>();
@@ -180,18 +241,34 @@ final class GradeAttempts {
             if(!code.isBlank())groups.computeIfAbsent(code,k->new ArrayList<>()).add(row);
         }
         Set<JSONObject> excluded=Collections.newSetFromMap(new IdentityHashMap<>());
+        IdentityHashMap<JSONObject,JSONObject> effective=new IdentityHashMap<>();
         for(List<JSONObject> group:groups.values()){
-            if(group.size()!=2)continue;
-            JSONObject a=group.get(0),b=group.get(1);
-            if(!sameCourse(a,b))continue;
-            JSONObject pass=passedMakeup(a)&&failed(b)?a:passedMakeup(b)&&failed(a)?b:null;
-            if(pass==null)continue;
-            JSONObject fail=pass==a?b:a;
-            AcademicTerm p=term(pass),f=term(fail);
-            if(p!=null&&f!=null&&(p.year()>f.year()||p.year()==f.year()&&p.semester()>=f.semester()))excluded.add(fail);
+            for(JSONObject fail:group){
+                if(!failed(fail))continue;
+                for(JSONObject pass:group){
+                    if(!sameOfficialCourse(pass,fail)||!confirmedPass(pass))continue;
+                    excluded.add(fail);
+                    effective.put(pass,effectivePass(pass));
+                }
+            }
+            // Duplicated, equivalent passing outcomes for one official course
+            // have one credit weight, regardless of which attempt was labelled.
+            for(JSONObject left:group){
+                if(excluded.contains(left)||!confirmedPass(left))continue;
+                for(JSONObject right:group){
+                    if(left==right||excluded.contains(right)||!confirmedPass(right)||!sameOfficialCourse(left,right))continue;
+                    if(!canonicalGrade(grade(left)).equals(canonicalGrade(grade(right)))||
+                       effectivePoints(effectivePass(left))!=effectivePoints(effectivePass(right))||
+                       !canonical(left.optString("credit")).equals(canonical(right.optString("credit"))))continue;
+                    AcademicTerm l=term(left),r=term(right);
+                    boolean newer=r!=null&&(l==null||r.year()>l.year()||r.year()==l.year()&&r.semester()>l.semester());
+                    if(newer||java.util.Objects.equals(l,r)&&isMakeup(right)&&!isMakeup(left)){excluded.add(left);break;}
+                    excluded.add(right);
+                }
+            }
         }
         List<JSONObject> result=new ArrayList<>();
-        for(JSONObject row:rows)if(!excluded.contains(row))result.add(row);
+        for(JSONObject row:rows)if(!excluded.contains(row))result.add(effective.getOrDefault(row,singleResult(row)));
         return result;
     }
 }

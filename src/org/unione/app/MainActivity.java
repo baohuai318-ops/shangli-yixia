@@ -874,9 +874,10 @@ public class MainActivity extends Activity {
         TextView unit=label("节次",12,MUTED,true);unit.setGravity(Gravity.CENTER);times.addView(unit,-1,top);
         for(int i=1;i<=periods;i++){
             LinearLayout cell=column();cell.setGravity(Gravity.CENTER);
-            TextView number=label(""+i,13,INK,true);number.setGravity(Gravity.CENTER);cell.addView(number);TextView time=label(Agenda.format(Agenda.START[i]),10,MUTED,false);
-            time.setGravity(Gravity.CENTER);time.setAutoSizeTextTypeUniformWithConfiguration(8,11,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
-            cell.addView(time,-1,dp(18));times.addView(cell,-1,height);
+            TextView number=label(""+i,13,INK,true);number.setGravity(Gravity.CENTER);cell.addView(number);TextView time=label(new Agenda.Slot(i,i).time().replace("–","\n～"),10,MUTED,false);
+            time.setGravity(Gravity.CENTER);time.setMaxLines(2);time.setIncludeFontPadding(false);
+            time.setAutoSizeTextTypeUniformWithConfiguration(8,11,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+            cell.addView(time,-1,dp(30));times.addView(cell,-1,height);
         }
         for(int i=0;i<days;i++){
             LocalDate d=mon.plusDays(i);
@@ -1072,29 +1073,30 @@ public class MainActivity extends Activity {
             a.removeIf(r->!termFilter.equals(semester(r.optString("term"))));
             counted.removeIf(r->!termFilter.equals(semester(r.optString("term"))));
         }
+        List<JSONObject> shown=termFilter.isEmpty()?counted:a;
         panel(getColor(R.color.grade_tint),()->{
             double credits=0,total=0;
             for(JSONObject r:counted){
-                double c=r.optDouble("credit",0),g=r.optDouble("gpa",-1);
+                double c=r.optDouble("credit",0),g=GradeAttempts.effectivePoints(r);
                 if(c>0&&g>=0){credits+=c;total+=c*g;}
             }
             note("已同步课程加权绩点");
             text(credits>0?String.format(Locale.ROOT,"%.2f",total/credits):"未提供",32,getColor(R.color.grade_blue),true);
-            note(a.size()+" 门课程   ·   计入绩点 "+num(credits)+" 学分");
+            note(shown.size()+" 门课程   ·   计入绩点 "+num(credits)+" 学分");
             if(counted.size()<a.size())note("已通过补考的原挂科记录不重复计入绩点。");
         });
-        for(int i=0;i<a.size();i+=2){
+        for(int i=0;i<shown.size();i+=2){
             LinearLayout row=new LinearLayout(this);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(10);body.addView(row,rp);
             for(int j=0;j<2;j++){
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(j==1)lp.leftMargin=dp(10);
-                if(i+j>=a.size()){row.addView(new View(this),lp);continue;}
-                JSONObject r=a.get(i+j);LinearLayout card=column();card.setBackground(ripple(getColor(R.color.surface),dp(22)));
+                if(i+j>=shown.size()){row.addView(new View(this),lp);continue;}
+                JSONObject r=shown.get(i+j);LinearLayout card=column();card.setBackground(ripple(getColor(R.color.surface),dp(22)));
                 card.setPadding(dp(12),dp(12),dp(12),dp(12));card.setMinimumHeight(dp(124));row.addView(card,lp);
                 TextView title=label(r.optString("name"),15,INK,true);title.setMinLines(2);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);card.addView(title);
                 card.addView(label(r.optString("grade","—"),26,getColor(R.color.grade_blue),true));
-                card.addView(label(r.optString("credit","—")+" 学分 · "+r.optString("gpa","—")+" 绩点",12,MUTED,false));
+                card.addView(label(r.optString("credit","—")+" 学分 · "+(r.has("effectiveGpa")?num(GradeAttempts.effectivePoints(r))+" 绩点(换算)":r.optString("gpa","—")+" 绩点"),12,MUTED,false));
                 card.addView(label(semester(r.optString("term")),12,MUTED,false));
-                card.setOnClickListener(v->DetailActivity.lines(this,r.optString("name"),List.of("正式成绩  "+r.optString("grade","—"),"学分  "+r.optString("credit","—"),"绩点  "+r.optString("gpa","—"),"学期  "+semester(r.optString("term")))));
+                card.setOnClickListener(v->DetailActivity.lines(this,r.optString("name"),List.of("正式成绩  "+r.optString("grade","—"),"学分  "+r.optString("credit","—"),"绩点  "+(r.has("effectiveGpa")?num(GradeAttempts.effectivePoints(r))+" (换算)":r.optString("gpa","—")),"学期  "+semester(r.optString("term")))));
             }
         }
     }

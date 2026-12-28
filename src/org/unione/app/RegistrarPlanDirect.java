@@ -135,7 +135,7 @@ final class RegistrarPlanDirect {
      * rendering templates are never data. Every canonical duplicate must agree,
      * and every canonical node must belong to the same verified connected tree.
      * Keeps the original result shape with the newer stable module IDs. */
-    private static Tree legacyTree(String html)throws Exception{
+    private static Map<String,Node> legacyNodes(String html)throws Exception{
         if(html==null||html.length()>MAX)throw new IOException("tree_shape");
         Matcher m=LEGACY_NODE.matcher(html);
         Map<String,Node> nodes=new LinkedHashMap<>();
@@ -163,10 +163,15 @@ final class RegistrarPlanDirect {
             if(old!=null&&!old.equals(n))throw new IOException("plan_conflict");
             prior=n;
         }
+        return nodes;
+    }
+    private static Tree legacyTree(String html)throws Exception{
+        Map<String,Node> nodes=legacyNodes(html);
         // A successful regex match on some nodes is not proof of complete
         // coverage. Let the structured reader parse additional literal IDs,
         // including entities in labels and explicit unknown credit markers.
         Matcher tag=TAG.matcher(html);
+        int previous=0;
         while(tag.find()){
             String attrs=unquote(tag.group(1));
             Matcher attr=ATTR.matcher(attrs);
@@ -174,8 +179,17 @@ final class RegistrarPlanDirect {
             while(attr.find())values.put(attr.group(1).toLowerCase(Locale.ROOT),
                     (attr.group(2)==null?attr.group(3):attr.group(2)).trim());
             String id=values.getOrDefault("id","");
-            if(planAttributes(values)&&id.matches("p[0-9A-Za-z_-]{1,100}")&&!nodes.containsKey(id.substring(1))
-                    &&!templateId(id,attrs))throw new IOException("plan_nodes");
+            int last=previous;
+            if(!planAttributes(values))continue;
+            previous=tag.end();
+            if(!id.matches("p[0-9A-Za-z_-]{1,100}")||nodes.containsKey(id.substring(1))||templateId(id,attrs))continue;
+            // A detached unknown-value template is not a curriculum node.
+            // A connected blank module is real hierarchy and must be read.
+            boolean known=number(values.get("yxxf"))!=null||number(values.get("yqzdxf"))!=null||
+                    !Set.of("","null","--").contains(values.getOrDefault("sftg","").toLowerCase(Locale.ROOT));
+            String parentId="";
+            try{parentId=parent(html,last,tag.start());}catch(IOException ignored){}
+            if(known||nodes.containsKey(parentId))throw new IOException("plan_nodes");
         }
         if(nodes.size()<2||nodes.size()>384)throw new IOException("plan_nodes");
         Node root=null;Map<String,List<Node>> children=new LinkedHashMap<>();
@@ -194,6 +208,8 @@ final class RegistrarPlanDirect {
         if(html==null||html.length()>MAX)throw new IOException("tree_shape");
         Matcher tag=TAG.matcher(html);
         Map<String,Node> nodes=new LinkedHashMap<>();
+        Map<String,Node> canonical=Map.of();
+        if(recover)try{canonical=legacyNodes(html);nodes.putAll(canonical);}catch(Exception ignored){}
         Set<String> rejected=new HashSet<>(),templates=new HashSet<>();
         List<RequirementMirror> mirrors=new ArrayList<>();
         List<EmptyTemplate> emptyTemplates=new ArrayList<>();
@@ -218,6 +234,9 @@ final class RegistrarPlanDirect {
                 partial=true;if(firstProblem==null)firstProblem="plan_id";continue;
             }
             id=id.substring(1);
+            // Same-ID decorative renderers cannot erase a separately parsed
+            // canonical node. Conflicting canonical records fail legacyNodes.
+            if(canonical.containsKey(id))continue;
             try{
                 if(!title||duplicate)throw new IOException("plan_attrs");
                 String parent=parent(html,last,tag.start());
@@ -225,7 +244,7 @@ final class RegistrarPlanDirect {
                 String pass=a.getOrDefault("sftg","");
                 if(pass.equalsIgnoreCase("null"))pass="";
                 if(!pass.matches("[01]?"))throw new IOException("plan_pass");
-                boolean emptyTemplate="".equals(a.get("yxxf"))&&"".equals(a.get("yqzdxf"))&&"".equals(a.get("sftg"));
+                boolean emptyTemplate=earned==null&&required==null&&pass.isEmpty();
                 String label;
                 try{label=title(html,tag.end());}catch(IOException unrendered){
                     // An alternate rendering may have a literal official ID
