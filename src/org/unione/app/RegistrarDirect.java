@@ -174,7 +174,12 @@ final class RegistrarDirect {
     private static boolean knownDiagnostic(String code){
         return Set.of("timeout","network","temporary_http","http_status","session","owner_shape","partial","cache","tree_shape","course_shape","row_shape","schedule_shape","term_shape","ambiguous","pagination","response_shape","json_shape","empty_rows","date_shape","io_other","plan_title","plan_parent","plan_number","plan_conflict","plan_id","plan_attrs","plan_pass","plan_nodes","plan_roots","plan_graph").contains(code);
     }
-    static boolean retryable(Exception e){return Set.of("timeout","network","temporary_http").contains(failureCode(e));}
+    private static boolean temporary(String code){return Set.of("timeout","network","temporary_http").contains(code);}
+    static boolean retryable(Exception e){
+        // Timetable calls have already spent their retry budget per route.
+        if(e instanceof RouteFailure route&&"S".equals(route.prefix))return false;
+        return temporary(failureCode(e));
+    }
     static String failureLabel(String code){if((code.startsWith("S-")||code.startsWith("P-"))&&code.contains("/"))code=code.substring(code.indexOf('/')+1);return switch(code){
         case "timeout"->"连接超时";case "network"->"网络连接失败";case "temporary_http","http_status"->"教务接口暂不可用";
         case "session","owner_shape"->"认证状态需要确认";case "partial"->"仅读取到部分数据";case "cache"->"未能安全保存";
@@ -283,7 +288,11 @@ final class RegistrarDirect {
     private static JSONObject timetableKeys(JSONObject v)throws Exception{
         for(String key:List.of("kcmc","kch","kch_id","xf","jxbmc","jxb","jxb_id","sksj","jxdd","xqj","jcs","zcd","cdmc","xnmc","xnmmc","xnm","xqmmc","xqm")){
             String upper=key.toUpperCase(Locale.ROOT);
-            if(!v.has(upper)||v.isNull(upper))continue;
+            if(!v.has(upper))continue;
+            if(v.isNull(upper)){
+                if(!v.has(key)&&(key.equals("xqj")||key.equals("jcs")||key.equals("sksj")))v.put(key,JSONObject.NULL);
+                continue;
+            }
             if(v.has(key)&&!v.isNull(key)&&!value(v,key).equals(value(v,upper))){
                 if(!key.equals("xf")||!timetableCredits(v).equals(timetableCredits(new JSONObject().put("xf",v.opt(upper)))))
                     throw new IOException("ambiguous identity");
@@ -354,7 +363,8 @@ final class RegistrarDirect {
     }
     private static JSONObject parseSchedule(AcademicTerm requested,String raw)throws Exception{
         ResultPage p=page(raw,PAGE,true,true);JSONArray items=p.rows();Map<String,JSONObject> rows=new LinkedHashMap<>();
-        Set<String> conflicts=new HashSet<>();boolean partial=!p.complete();String firstProblem=null;
+        Set<String> conflicts=new HashSet<>(),creditConflicts=new HashSet<>();
+        boolean partial=!p.complete();String firstProblem=null;
         for(int i=0;i<items.length();i++){
             JSONObject v=items.optJSONObject(i);if(v==null){partial=true;if(firstProblem==null)firstProblem="row_shape";continue;}
             try{
@@ -400,8 +410,17 @@ final class RegistrarDirect {
                 }
                 for(var entry:validated.entrySet()){
                     String key=entry.getKey();if(conflicts.contains(key)){partial=true;continue;}
-                    JSONObject prior=rows.putIfAbsent(key,entry.getValue());
-                    if(prior!=null&&!prior.toString().equals(entry.getValue().toString())){rows.remove(key);conflicts.add(key);partial=true;}
+                    JSONObject candidate=entry.getValue(),prior=rows.putIfAbsent(key,candidate);
+                    if(prior==null)continue;
+                    if(!offering(prior).equals(offering(candidate))){
+                        rows.remove(key);conflicts.add(key);partial=true;
+                    }else if(!creditConflicts.contains(key)&&candidate.has("credit")){
+                        if(!prior.has("credit"))prior.put("credit",candidate.getString("credit"));
+                        else if(!prior.getString("credit").equals(candidate.getString("credit"))){
+                            // A disputed weight does not invalidate the confirmed meeting.
+                            prior.remove("credit");creditConflicts.add(key);partial=true;
+                        }
+                    }
                 }
             }catch(IOException invalid){
                 if("wrong timetable semester".equals(invalid.getMessage()))throw invalid;
@@ -552,18 +571,35 @@ final class RegistrarDirect {
     }
     /** Keep the fast path, use the first-party structured timetable only as a bounded fallback. */
     static JSONObject scheduleWithFallback(ReadQuery fast,ReadQuery standard)throws Exception{
-        JSONObject result=null;String fastCode="partial";
-        try{result=fast.read();if(result.optBoolean("complete")&&fastSufficient(result))return result;}
-        catch(Exception error){if("session".equals(failureCode(error))||Thread.currentThread().isInterrupted())throw error;fastCode=failureCode(error);}
-        if(Thread.currentThread().isInterrupted())throw new IOException("official query timeout");
-        try{
-            JSONObject fallback=standard.read();
-            return result==null?fallback:combineSchedules(result,fallback);
-        }catch(Exception error){
-            if("session".equals(failureCode(error))||Thread.currentThread().isInterrupted())throw error;
-            if(result==null)throw new RouteFailure(fastCode,failureCode(error));
-            return result;
+        JSONObject result=null;
+        String fastCode="partial",standardCode="partial";
+        for(int attempt=0;attempt<2;attempt++){
+            if(attempt>0)Thread.sleep(350);
+            if(Thread.currentThread().isInterrupted())throw new IOException("official query timeout");
+            if(attempt==0||temporary(fastCode)){
+                try{
+                    result=fast.read();
+                    if(result.optBoolean("complete")&&fastSufficient(result))return result;
+                    fastCode="partial";
+                }catch(Exception error){
+                    fastCode=failureCode(error);
+                    if("session".equals(fastCode)||Thread.currentThread().isInterrupted())throw error;
+                }
+            }
+            if(Thread.currentThread().isInterrupted())throw new IOException("official query timeout");
+            if(attempt==0||temporary(standardCode)){
+                try{
+                    JSONObject fallback=standard.read();
+                    return result==null?fallback:combineSchedules(result,fallback);
+                }catch(Exception error){
+                    standardCode=failureCode(error);
+                    if("session".equals(standardCode)||Thread.currentThread().isInterrupted())throw error;
+                }
+            }
+            if((result!=null&&result.optBoolean("complete"))||(!temporary(fastCode)&&!temporary(standardCode)))break;
         }
+        if(result!=null)return result;
+        throw new RouteFailure(fastCode,standardCode);
     }
     static JSONObject parseStandardSchedule(AcademicTerm requested,String raw)throws Exception{
         if(raw==null||raw.length()>MAX)throw new IOException("bad response");JSONObject root=new JSONObject(clean(raw));
@@ -587,12 +623,19 @@ final class RegistrarDirect {
                     if(!timetableTerm(v,requested))throw new IOException("unknown term");
                     JSONObject row=new JSONObject().put("kcmc",need(v,"kcmc")).put("kch",need(v,"kch","kch_id"))
                             .put("kch_id",value(v,"kch_id")).put("jxb_id",value(v,"jxb_id")).put("xf",v.opt("xf"));
-                    boolean explicitlyUnarranged=list==0&&v.has("xqj")&&v.has("jcs")&&blankTimetableField(v,"xqj")
-                            &&blankTimetableField(v,"jcs")&&blankTimetableField(v,"zcd")&&blankTimetableField(v,"cdmc")&&blankTimetableField(v,"jxdd")
-                            &&blankTimetableField(v,"sksj");
-                    if(list==1||explicitlyUnarranged)row.put("sksj",JSONObject.NULL).put("jxdd",JSONObject.NULL);
-                    else{
-                        String day=need(v,"xqj"),section=notation(need(v,"jcs")).replaceAll("\\s*([-—~至])\\s*","$1");
+                    boolean emptyFields=list==0&&v.has("xqj")&&v.has("jcs")&&blankTimetableField(v,"xqj")
+                            &&blankTimetableField(v,"jcs")&&blankTimetableField(v,"zcd");
+                    if(list==1)row.put("sksj",JSONObject.NULL).put("jxdd",JSONObject.NULL);
+                    else if(emptyFields){
+                        // Explicit text still names real meetings. Validate using the same
+                        // grammar as the other route before interpreting an empty pair.
+                        String text=timetableField(v,"sksj",false);
+                        if(text.isEmpty()&&(!blankTimetableField(v,"cdmc")||!blankTimetableField(v,"jxdd")))
+                            throw new IOException("unrecognized timetable");
+                        row.put("sksj",text).put("jxdd",first(v,"cdmc","jxdd"));
+                    }else{
+                        String day=need(v,"xqj"),section=notation(need(v,"jcs")).replaceAll("\\s*([-—~至])\\s*","$1")
+                                .replaceFirst("^第([0-9]{1,2}(?:[-—~至][0-9]{1,2})?)节$","$1");
                         String week=weeks(need(v,"zcd")),room=first(v,"cdmc","jxdd");
                         if(!day.matches("[1-7]")||!section.matches("[0-9]{1,2}(?:[-—~至][0-9]{1,2})?"))throw new IOException("unknown timetable slot");
                         row.put("sksj","周"+"一二三四五六日".charAt(Integer.parseInt(day)-1)+"第"+section+"节{"+week+"}").put("jxdd",room);

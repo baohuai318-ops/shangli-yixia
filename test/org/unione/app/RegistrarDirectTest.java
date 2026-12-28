@@ -123,6 +123,19 @@ public final class RegistrarDirectTest {
         JSONObject invalidPending=new JSONObject(pendingInStandard.toString());
         invalidPending.getJSONArray("kbList").getJSONObject(1).put("xqj",new JSONObject());
         check(!RegistrarDirect.parseStandardSchedule(t,invalidPending.toString()).getBoolean("complete"));
+        JSONObject upperNull=j(standardPending.toString()).put("XQJ",JSONObject.NULL).put("JCS",JSONObject.NULL);
+        JSONObject explicit=j(standardRaw.toString()).put("kbList",new JSONArray().put(upperNull)).put("sjkList",new JSONArray());
+        check(RegistrarDirect.parseStandardSchedule(t,explicit.toString()).getJSONArray("rows").getJSONObject(0).getString("meeting").equals("待排课"));
+        upperNull.put("sksj","星期一第1-2节{1-5；7-16周}");
+        String actualSlot=RegistrarDirect.parseStandardSchedule(t,explicit.toString()).getJSONArray("rows").getJSONObject(0).getString("meeting");
+        check(Agenda.occurs(actualSlot,5)&&!Agenda.occurs(actualSlot,6)&&Agenda.occurs(actualSlot,7));
+        upperNull.put("sksj",new JSONObject());
+        rejects(()->RegistrarDirect.parseStandardSchedule(t,explicit.toString()));
+        JSONObject wrapped=j(standardRaw.toString());
+        JSONObject labeled=wrapped.getJSONArray("kbList").getJSONObject(0).put("jcs","第4-5节");
+        check(RegistrarDirect.parseStandardSchedule(t,wrapped.toString()).getJSONArray("rows").getJSONObject(0).getString("meeting").equals("周三 第4-5节 3-18周"));
+        labeled.put("jcs","第4-15节");
+        check(!RegistrarDirect.parseStandardSchedule(t,wrapped.toString()).getBoolean("complete"));
         JSONObject wrongMeta=new JSONObject(standardRaw.toString());wrongMeta.getJSONObject("xsxx").put("XQMMC","2");
         rejects(()->RegistrarDirect.parseStandardSchedule(t,wrongMeta.toString()));
         JSONObject missingPlan=new JSONObject(standardRaw.toString());missingPlan.remove("sjkList");
@@ -198,10 +211,36 @@ public final class RegistrarDirectTest {
         JSONObject mixedCapture=RegistrarDirect.scheduleWithFallback(()->mixedFast,()->RegistrarDirect.parseStandardSchedule(t,halfStandard.toString()));
         check(!mixedCapture.getBoolean("complete")&&mixedCapture.getJSONArray("rows").length()==4);
         check(mixedCapture.getJSONArray("rows").getJSONObject(2).getString("meeting").startsWith("周三"));
+        int[] tries={0,0};
+        JSONObject retried=RegistrarDirect.retryRead(()->RegistrarDirect.scheduleWithFallback(()->{
+            if(++tries[0]==1)throw new java.io.IOException("temporary_http");
+            return fastComplete;
+        },()->{tries[1]++;throw new java.io.IOException("unknown timetable slot");}));
+        check(retried==fastComplete&&tries[0]==2&&tries[1]==1);
+        tries[0]=tries[1]=0;
+        JSONObject retriedStandard=RegistrarDirect.retryRead(()->RegistrarDirect.scheduleWithFallback(()->{tries[0]++;return mixedFast;},()->{
+            if(++tries[1]==1)throw new java.net.SocketTimeoutException();
+            return standardCapture;
+        }));
+        check(tries[0]==1&&tries[1]==2&&retriedStandard.getJSONArray("rows").length()==4);
+        tries[0]=tries[1]=0;
+        rejects(()->RegistrarDirect.retryRead(()->RegistrarDirect.scheduleWithFallback(()->{
+            tries[0]++;throw new java.io.IOException("temporary_http");
+        },()->{tries[1]++;throw new java.io.IOException("temporary_http");})));
+        check(tries[0]==2&&tries[1]==2);
+        tries[0]=tries[1]=0;
+        rejects(()->RegistrarDirect.retryRead(()->RegistrarDirect.scheduleWithFallback(()->{
+            tries[0]++;throw new java.io.IOException("temporary_http");
+        },()->{tries[1]++;throw new java.io.IOException("session changed");})));
+        check(tries[0]==1&&tries[1]==1);
         JSONObject pendingBoth=RegistrarDirect.parse("schedule",t,page(awaiting,pending));
         JSONObject mergedPending=RegistrarDirect.scheduleWithFallback(()->pendingBoth,()->standardCapture);
         check(!mergedPending.getBoolean("complete")&&mergedPending.getJSONArray("rows").length()==3);
         JSONObject noCredit=j(schedule.toString());noCredit.remove("xf");
+        JSONObject withCredit=RegistrarDirect.parse("schedule",t,page(noCredit,schedule));
+        check(withCredit.getBoolean("complete")&&withCredit.getJSONArray("rows").length()==2&&withCredit.getJSONArray("rows").getJSONObject(0).getDouble("credit")==3.5);
+        JSONObject disputed=RegistrarDirect.parse("schedule",t,page(schedule,j(schedule.toString()).put("xf","4"),schedule));
+        check(!disputed.getBoolean("complete")&&disputed.getJSONArray("rows").length()==2&&!disputed.getJSONArray("rows").getJSONObject(0).has("credit"));
         JSONObject unweighted=RegistrarDirect.parse("schedule",t,page(noCredit));
         check(unweighted.getBoolean("complete")&&!unweighted.getJSONArray("rows").getJSONObject(0).has("credit"));
         JSONObject filled=RegistrarDirect.scheduleWithFallback(()->unweighted,()->fastComplete);
