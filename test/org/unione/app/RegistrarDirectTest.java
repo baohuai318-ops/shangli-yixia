@@ -92,6 +92,9 @@ public final class RegistrarDirectTest {
         JSONObject pendingInStandard=new JSONObject(standardRaw.toString());
         pendingInStandard.getJSONArray("kbList").put(j(standardPending.toString()).put("kch","Q3").put("xqj","").put("jcs",""));
         check(RegistrarDirect.parseStandardSchedule(t,pendingInStandard.toString()).getBoolean("complete"));
+        JSONObject invalidPending=new JSONObject(pendingInStandard.toString());
+        invalidPending.getJSONArray("kbList").getJSONObject(1).put("xqj",new JSONObject());
+        check(!RegistrarDirect.parseStandardSchedule(t,invalidPending.toString()).getBoolean("complete"));
         JSONObject wrongMeta=new JSONObject(standardRaw.toString());wrongMeta.getJSONObject("xsxx").put("XQMMC","2");
         rejects(()->RegistrarDirect.parseStandardSchedule(t,wrongMeta.toString()));
         JSONObject missingPlan=new JSONObject(standardRaw.toString());missingPlan.remove("sjkList");

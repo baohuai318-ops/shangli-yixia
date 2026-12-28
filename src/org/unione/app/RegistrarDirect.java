@@ -252,6 +252,11 @@ final class RegistrarDirect {
         if(!(raw instanceof String)||((String)raw).length()>4096)throw new IOException("unrecognized timetable");
         String value=notation((String)raw).trim();return value.equalsIgnoreCase("null")?"":value;
     }
+    private static boolean blankTimetableField(JSONObject row,String field){
+        if(!row.has(field)||row.isNull(field))return true;
+        Object value=row.opt(field);
+        return value instanceof String&&((String)value).trim().isEmpty();
+    }
     private static String[] timetableParts(String value){
         String[] parts=value.split("[;；\\n]",-1);int end=parts.length;
         while(end>0&&parts[end-1].isBlank())end--;
@@ -464,8 +469,8 @@ final class RegistrarDirect {
                     if(!timetableTerm(v,requested))throw new IOException("unknown term");
                     JSONObject row=new JSONObject().put("kcmc",need(v,"kcmc")).put("kch",need(v,"kch","kch_id"))
                             .put("kch_id",value(v,"kch_id")).put("xf",value(v,"xf"));
-                    boolean explicitlyUnarranged=list==0&&v.has("xqj")&&v.has("jcs")&&value(v,"xqj").isBlank()
-                            &&value(v,"jcs").isBlank()&&value(v,"zcd").isBlank()&&first(v,"cdmc","jxdd").isBlank();
+                    boolean explicitlyUnarranged=list==0&&v.has("xqj")&&v.has("jcs")&&blankTimetableField(v,"xqj")
+                            &&blankTimetableField(v,"jcs")&&blankTimetableField(v,"zcd")&&blankTimetableField(v,"cdmc")&&blankTimetableField(v,"jxdd");
                     if(list==1||explicitlyUnarranged)row.put("sksj",JSONObject.NULL).put("jxdd",JSONObject.NULL);
                     else{
                         String day=need(v,"xqj"),section=notation(need(v,"jcs")).replaceAll("\\s*([-—~至])\\s*","$1");
