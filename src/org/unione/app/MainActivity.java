@@ -571,7 +571,7 @@ public class MainActivity extends Activity {
         if(dormLightingGroup!=null)dormLightingGroup.setVisibility(hasLight?View.VISIBLE:View.GONE);if(dormAirGroup!=null)dormAirGroup.setVisibility(hasAir?View.VISIBLE:View.GONE);
         if(dormLightingTitle!=null)dormLightingTitle.setText(hasAir?"照明":"剩余电量 · 剩余电费");
         SensitiveValue.show(dormLightingView,"dorm-lighting",time>0?meter(d,"lighting",true,d.optBoolean("lightingAvailable")):"—",time>0&&d.optBoolean("lightingAvailable")&&(!d.optString("lightingMoney").isBlank()||!d.optString("lightingKwh").isBlank()));
-        dormAirView.setText(hasAir?meter(d,"air",true,d.optBoolean("airAvailable")):"");
+        SensitiveValue.show(dormAirView,"dorm-air",hasAir?meter(d,"air",true,d.optBoolean("airAvailable")):"",hasAir&&d.optBoolean("airAvailable")&&(!d.optString("airMoney").isBlank()||!d.optString("airKwh").isBlank()));
         String stamp=time>0?"更新时间 "+TIME.format(Instant.ofEpochMilli(time)):"尚未读取宿舍电量";dormStampView.setText((dormUpdating?"更新中 · ":dormFailed?"本次未更新 · ":"")+stamp);
     }
     private void scheduleRefresh() {
