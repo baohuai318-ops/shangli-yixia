@@ -1,1 +1,1 @@
-Compatibility alias: shangli-yixia-0.6.8.apk contains the current signed release (0.7.9), not historical 0.6.8. SHA-256: 698cdced3a7671a74497cea3d715dcef53da5dfe7fea57119b3f21a94c478e64. Preferred download page: https://shangli-yixia-downloads.pages.dev/
+Compatibility alias: shangli-yixia-0.6.8.apk contains the current signed release (0.8.0), not historical 0.6.8. SHA-256: f2d72bcc4e22180b835e8b6fe5788d77fcc7f89fd293d05508b6764c8613917a. Preferred download page: https://shangli-yixia-downloads.pages.dev/
