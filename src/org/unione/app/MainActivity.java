@@ -662,8 +662,7 @@ public class MainActivity extends Activity {
             return;
         }
         boolean linked = Arrays.stream(Source.values()).anyMatch(this::linked);
-        summaryPanel(rows);
-        attendancePanel();
+        homeModules();
         if(showNotices)link("全校公告搜索","查找",()->startActivity(new Intent(this,CampusAnnouncementActivity.class)));
         if(!linked)action("连接平台",true,()->open(4,1));
         if (rows.isEmpty()) {
@@ -1066,11 +1065,20 @@ public class MainActivity extends Activity {
         List<JSONObject> a=list("exams");a.removeIf(r->{AcademicTerm t=Forecast.term(r);Instant time=exam(r);if(t==null&&time!=null)t=AcademicTerm.at(time.atZone(AcademicTerm.SHANGHAI).toLocalDate());return time==null||!AcademicTerm.now().equals(t);});a.sort(Comparator.comparing(this::exam,Comparator.nullsLast(Comparator.naturalOrder())));return a;
     }
     private LocalDate date(JSONObject r){return exam(r).atZone(AcademicTerm.SHANGHAI).toLocalDate();}
-    private void summaryPanel(List<Map.Entry<Source,Item>> rows){
+    private void homeModules(){
+        List<HomeLayout.Module> modules=HomeLayout.order(data.settings);
+        boolean status=false;
+        for(HomeLayout.Module module:modules){
+            if(module==HomeLayout.Module.ATTENDANCE&&!status){homeTaskStatus();status=true;}
+            if(HomeLayout.hidden(data.settings,module))continue;
+            switch(module){case COURSES->homeSchedule();case EXAMS->homeExams();case ATTENDANCE->attendancePanel();}
+        }
+        if(!status)homeTaskStatus();
+    }
+    private void homeSchedule(){
         LocalDate d=today();
         LocalTime clock=LocalTime.now(AcademicTerm.SHANGHAI);
         int minute=clock.getHour()*60+clock.getMinute();
-        Instant now=Instant.now();
         List<JSONObject> c=scheduled(d,false);
         c.removeIf(r->slot(r).end()<=minute);
         List<Agenda.Slot> slots=new ArrayList<>();
@@ -1105,6 +1113,9 @@ public class MainActivity extends Activity {
             }
             body.setOnClickListener(v->openCourseWeek(d));
         });
+    }
+    private void homeExams(){
+        Instant now=Instant.now();
         List<JSONObject> future=exams();
         future.removeIf(r->Agenda.days(now,exam(r))<0);
         if(!future.isEmpty())panel(getColor(R.color.exam_tint),()->{
@@ -1116,6 +1127,8 @@ public class MainActivity extends Activity {
             }
             body.setOnClickListener(v->{focus=date(future.get(0));open(3,1);});
         });
+    }
+    private void homeTaskStatus(){
         if(quickRefreshing){
             LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
             row.addView(new FoxPanel.Runner(this),new LinearLayout.LayoutParams(dp(44),dp(25)));
@@ -1560,6 +1573,7 @@ public class MainActivity extends Activity {
 
     private void settings() {
         heading("设置");
+        link("\u9996\u9875\u5e03\u5c40","\u8c03\u6574",()->HomeLayout.edit(this,data.settings));
         ReminderSettings.renderTimetable(this,body,data.settings,start(),()->{courseWeek=0;updateAlarms();show();});
         if(android.os.Build.VERSION.SDK_INT>=33){
             Switch recents=new Switch(this);recents.setText("\u9690\u85cf\u540e\u53f0\u4efb\u52a1\u9884\u89c8");recents.setTextColor(INK);Chrome.type(recents,16);
