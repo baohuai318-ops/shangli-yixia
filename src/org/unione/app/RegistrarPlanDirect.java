@@ -354,7 +354,8 @@ final class RegistrarPlanDirect {
                 String y=val(v,"XNMC","XNMMC","XNM"),s=val(v,"XQMMC","XQMC","XQM");
                 if(y.isEmpty()&&s.isEmpty()){y=val(v,"CJXNMC");s=val(v,"CJXQMC");}
                 String term="";
-                if(!y.isEmpty()||!s.isEmpty())try{term=RegistrarDirect.termKey(y,s);}
+                if(RegistrarDirect.thirdTermCode(v))complete=false;
+                else if(!y.isEmpty()||!s.isEmpty())try{term=RegistrarDirect.termKey(y,s);}
                 catch(IOException unknown){complete=false;}
                 JSONObject row=new JSONObject().put("name",name).put("code",code).put("credit",credit).put("grade",val(v,"CJ","MAXCJ","BFZCJ")).put("studyStatus",state).put("term",term).put("module",n.name()).put("moduleId",n.id()).put("requirement",val(v,"KCXZMC","KCXZ","KCLBMC"));
                 if(!val(v,"KCH_ID").isEmpty())row.put("courseId",val(v,"KCH_ID"));

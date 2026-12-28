@@ -109,6 +109,11 @@ final class RegistrarDirect {
     private static String term(JSONObject item,String year,String sem)throws Exception{
         return termKey(need(item,year),need(item,sem));
     }
+    // XQM is a code. Its third semester (16) must not be hidden by a
+    // display value "3", which older termKey callers accept as a first-term code.
+    static boolean thirdTermCode(JSONObject row){
+        return "16".equals(value(row,"xqm"))||"16".equals(value(row,"XQM"));
+    }
     static String termKey(String y,String s)throws IOException{
         y=y.replace('—','-').replace('–','-').replace('/','-').replaceFirst("学年$","").trim();
         s=s.replaceFirst("^第([12])学期$","$1").replaceFirst("^([12])学期$","$1");
@@ -118,7 +123,7 @@ final class RegistrarDirect {
         String key=y+"-"+s;if(AcademicTerm.identify(key)==null)throw new IOException("unknown term");return key;
     }
     private static String examTerm(JSONObject v,AcademicTerm requested,String time)throws Exception {
-        if("16".equals(value(v,"xqm")))throw new IOException("unknown term");
+        if(thirdTermCode(v))throw new IOException("unknown term");
         String y=first(v,"xnmmc","xnm"),s=first(v,"xqmmc","xqm");
         if(!y.isEmpty()||!s.isEmpty()){
             String year=y.matches("20[0-9]{2}")?y+"-"+(Integer.parseInt(y)+1):y;
@@ -313,7 +318,7 @@ final class RegistrarDirect {
         if(actual!=null&&!actual.equals(requested))throw new IOException("wrong timetable semester");
         // XQM is the code (3/12/16). A matching year cannot validate a
         // different semester. The calendar's short weeks are still regular weeks.
-        if("16".equals(value(v,"xqm"))||"3".equals(value(v,"xqmmc")))
+        if(thirdTermCode(v)||"3".equals(value(v,"xqmmc")))
             throw new IOException("wrong timetable semester");
         for(String key:List.of("xqmmc","xqm","xqmc","XQMC")){
             String display=value(v,key).replaceAll("\\s+","");
@@ -436,7 +441,7 @@ final class RegistrarDirect {
 
     private static String gradeTerm(JSONObject v)throws IOException{
         String semester=value(v,"xqm"),year=value(v,"xnm");
-        if("16".equals(semester))throw new IOException("unknown term");
+        if(thirdTermCode(v))throw new IOException("unknown term");
         String y=need(v,"xnmmc","xnm"),s=need(v,"xqmmc","xqm"),key=termKey(y,s);
         if((!semester.isBlank()&&!termKey(y,semester).equals(key))||
                 (!year.isBlank()&&!termKey(year,s).equals(key)))throw new IOException("unknown term");
@@ -656,6 +661,7 @@ final class RegistrarDirect {
         for(int i=0;i<rows.length();i++){
             JSONObject v=rows.optJSONObject(i);if(v==null||!"1".equals(value(v,"TJLX")))throw new IOException("not official ranking result");
             int score=integer(need(v,"PM")),total=integer(need(v,"NJZYRS"));if(score<=0||total<score||total>100000)throw new IOException("invalid major rank");
+            if(thirdTermCode(v))throw new IOException("unknown term");
             String t=term(v,"XNMC","XQMC"),stamp=need(v,"CZSJ");LocalDateTime st=LocalDateTime.parse(stamp,DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss",Locale.ROOT).withResolverStyle(java.time.format.ResolverStyle.STRICT));
             Ranking candidate=new Ranking(score,total,t,stamp);if(latest==null||st.isAfter(latest)){best=candidate;latest=st;}
             else if(st.equals(latest)&&!candidate.equals(best))throw new IOException("ambiguous latest ranking");

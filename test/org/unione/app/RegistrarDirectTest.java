@@ -246,6 +246,7 @@ public final class RegistrarDirectTest {
         JSONObject filled=RegistrarDirect.scheduleWithFallback(()->unweighted,()->fastComplete);
         check(filled.getBoolean("complete")&&filled.getJSONArray("rows").getJSONObject(0).getDouble("credit")==3.5);
         JSONObject old=j("{\"TJLX\":\"1\",\"PM\":\"9\",\"NJZYRS\":\"100\",\"XNMC\":\"2025-2026\",\"XQMC\":\"2\",\"CZSJ\":\"2026-05-01 10:00:00\"}");
+        rejects(()->RegistrarDirect.parseRank(page(j(old.toString()).put("XQMC","3").put("XQM","16"))));
         JSONObject current=j(old.toString()).put("PM",8).put("CZSJ","2026-07-01 10:00:00");RegistrarDirect.Ranking rank=RegistrarDirect.parseRank(page(old,current));check(rank.rank()==8);check(rank.total()==100);check(rank.term().equals("2025-2026-2"));check(rank.statTime().equals("2026-07-01 10:00:00"));
         rejects(()->RegistrarDirect.parseRank(page(j(current.toString()).put("TJLX","2"))));rejects(()->RegistrarDirect.parseRank(page(current,j(current.toString()).put("PM",9))));rejects(()->RegistrarDirect.parseRank(page(j(current.toString()).put("PM",101))));
         check(RegistrarDirect.allowed(RegistrarDirect.RANK));check(!RegistrarDirect.allowed("http://jwgl.usst.edu.cn/jwglxt/cjcx/cjcx_cxXsfxcjIndex.html?doType=query"));check(!RegistrarDirect.allowed(RegistrarDirect.PLAN));check(!RegistrarDirect.allowed("https://jwgl.usst.edu.cn.evil.test/"));check(!RegistrarDirect.sessionSame(u->"safe","changed"));check(!RegistrarDirect.sessionSame(u->"bad\r\n","bad\r\n"));
@@ -269,6 +270,11 @@ public final class RegistrarDirectTest {
         JSONObject sample=new JSONObject().put("KCMC","测试课程").put("KCH","TEST").put("XF","2.5").put("XDZT","1");
         JSONObject badCourse=j(sample.toString()).put("KCH","BAD").put("XDZT","?");
         var leftLeaf=twins.leaves().get(0);var rightLeaf=twins.leaves().get(1);
+        JSONObject thirdCourse=j(sample.toString()).put("XQMMC","3").put("XNM","2026").put("XQM","16");
+        var unknownTerm=RegistrarPlanDirect.courses(new JSONArray().put(thirdCourse).toString(),leftLeaf);
+        check(!unknownTerm.complete()&&unknownTerm.rows().length()==1&&unknownTerm.rows().getJSONObject(0).getString("term").isEmpty());
+        var firstTerm=RegistrarPlanDirect.courses(new JSONArray().put(thirdCourse.put("XQM","3").put("XQMMC","1")).toString(),leftLeaf);
+        check(firstTerm.complete()&&firstTerm.rows().getJSONObject(0).getString("term").equals(t.key()));
         var part=RegistrarPlanDirect.courses(new JSONArray().put(sample).put(badCourse).toString(),leftLeaf);
         check(!part.complete()&&part.rows().length()==1);
         rejects(()->RegistrarPlanDirect.courses(new JSONArray().put(badCourse).toString(),leftLeaf));
