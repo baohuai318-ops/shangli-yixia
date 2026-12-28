@@ -1691,7 +1691,7 @@ public class MainActivity extends Activity {
     }
 
     private static final java.util.concurrent.atomic.AtomicLong QUICK_GENERATION=new java.util.concurrent.atomic.AtomicLong();
-    private boolean quickRefreshing,quickSuspended;private int quickFinished,quickTotal,quickFailed,quickSources;
+    private boolean quickRefreshing,quickSuspended,manualRefreshFeedback;private int quickFinished,quickTotal,quickFailed,quickSources;
     private final EnumMap<Source,Integer> quickSourceFailed=new EnumMap<>(Source.class);
     private String stamp(long ms){if(ms<=0)return "未同步";return java.time.format.DateTimeFormatter.ofPattern("M/d HH:mm",Locale.SIMPLIFIED_CHINESE).withZone(AcademicTerm.SHANGHAI).format(Instant.ofEpochMilli(ms));}
     private String taskFreshness(){
@@ -1716,7 +1716,7 @@ public class MainActivity extends Activity {
         }
     }
     private void suspendQuickRefresh(){
-        stopAttendanceCheck(true);QUICK_GENERATION.incrementAndGet();quickSuspended=true;quickRefreshing=false;quickSources=quickTotal=quickFinished=quickFailed=0;quickSourceFailed.clear();
+        stopAttendanceCheck(true);QUICK_GENERATION.incrementAndGet();quickSuspended=true;quickRefreshing=false;manualRefreshFeedback=false;quickSources=quickTotal=quickFinished=quickFailed=0;quickSourceFailed.clear();
         stopService(new Intent(this,SchoolWorkRefreshService.class));stopService(new Intent(this,CxWorkRefreshService.class));
     }
     private static boolean quickGenerationValid(long generation,Source source,android.content.SharedPreferences prefs){
@@ -1737,14 +1737,30 @@ public class MainActivity extends Activity {
             JSONArray r=data.workRoster(source);if(r.length()>0){plans.put(source,r);quickTotal+=r.length();}
         }
         if(plans.isEmpty()){if(manual)Toast.makeText(this,"请先在账号管理完成首次同步",Toast.LENGTH_SHORT).show();return;}
+        manualRefreshFeedback=manual;
         quickRefreshing=true;lastQuickStart=System.currentTimeMillis();quickSources=plans.size();quickHome();
         long generation=QUICK_GENERATION.incrementAndGet();plans.forEach((source,roster)->quickBatch(source,roster,0,generation));
+    }
+    private boolean showFoxFailure(){
+        if(!resumed||selected!=0||activeScroll==null||!(activeScroll.getParent() instanceof FrameLayout parent))return false;
+        LinearLayout pill=new LinearLayout(this);pill.setGravity(Gravity.CENTER_VERTICAL);pill.setPadding(dp(9),dp(7),dp(13),dp(7));pill.setElevation(dp(12));pill.setBackground(ripple(getColor(R.color.surface),dp(22)));pill.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        FoxPanel.Runner fox=new FoxPanel.Runner(this);fox.setRunning(false);pill.addView(fox,dp(45),dp(28));
+        TextView message=label("\u90e8\u5206\u4f5c\u4e1a\u672a\u66f4\u65b0\uff0c\u7a0d\u540e\u91cd\u8bd5",13,INK,false);message.setMaxWidth(dp(220));pill.addView(message,-2,-2);
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);lp.topMargin=dp(12);lp.setMargins(dp(14),dp(12),dp(14),0);parent.addView(pill,lp);
+        if(DetailMotion.enabled()){pill.setAlpha(0);pill.animate().alpha(1).setDuration(150).start();}
+        pill.postDelayed(()->{if(pill.getParent()==parent)parent.removeView(pill);},2400);
+        return true;
     }
     private void quickBatch(Source source,JSONArray roster,int offset,long generation){
         if(!quickLive(generation,source))return;
         if(offset>=roster.length()){
             if(quickSourceFailed.getOrDefault(source,0)==0&&data!=null){android.content.SharedPreferences prefs=data.settings;Repository.IO.execute(()->{if(quickGenerationValid(generation,source,prefs))prefs.edit().putLong("work-last-success-"+source.name(),System.currentTimeMillis()).apply();});}
-            if(--quickSources<=0){quickRefreshing=false;quickHome();updateAlarms();if(quickFailed>0)Toast.makeText(this,"部分作业未更新，保留已有记录",Toast.LENGTH_SHORT).show();}
+            if(--quickSources<=0){
+                quickRefreshing=false;quickHome();updateAlarms();
+                boolean feedback=manualRefreshFeedback;manualRefreshFeedback=false;
+                if(quickFailed>0){if(!feedback||!showFoxFailure())Toast.makeText(this,"部分作业未更新，保留已有记录",Toast.LENGTH_SHORT).show();}
+                else if(feedback&&resumed&&selected==0&&activeScroll!=null)activeScroll.performHapticFeedback(android.os.Build.VERSION.SDK_INT>=30?android.view.HapticFeedbackConstants.CONFIRM:android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            }
             return;
         }
         JSONArray group=new JSONArray();int end=Math.min(offset+3,roster.length());
