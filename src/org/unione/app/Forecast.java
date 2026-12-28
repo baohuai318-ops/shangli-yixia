@@ -113,13 +113,13 @@ final class Forecast {
                 public void afterTextChanged(android.text.Editable s){try{double x=Double.parseDouble(s.toString());e.credits=x>0&&x<=30?x:0;}catch(Exception ex){e.credits=0;}update.run();}
             });
         }
-        SeekBar bar=new SeekBar(a);bar.setMax(100);bar.setProgress(e.score<0?60:e.score);bar.setContentDescription(e.name+" 预估分数");
+        ForecastScoreSlider bar=new ForecastScoreSlider(a);bar.setMax(100);bar.setProgress(e.score<0?60:e.score);bar.setContentDescription(e.name+" 预估分数");
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar b){ set(b.getProgress()); }
             public void onStopTrackingTouch(SeekBar b){}
-            public void onProgressChanged(SeekBar b,int score,boolean user){if(user)set(score);}
+            public void onProgressChanged(SeekBar b,int score,boolean user){b.invalidate();if(user)set(score);}
             void set(int score){e.score=score;e.points=GradeMath.points(score);value.setText(score+" 分 · "+e.points+" 绩点");update.run();}
-        });box.addView(bar,-1,dp(56));
+        });box.addView(bar,-1,bar.preferredHeight());
         TextView done=text(box,"完成",16,R.color.on_primary,true);done.setGravity(Gravity.CENTER);done.setMinimumHeight(dp(48));done.setBackground(shape(R.color.accent,24));done.setOnClickListener(v->dialog.dismiss());
         dialog.setContentView(box);dialog.setCanceledOnTouchOutside(true);dialog.show();
         if(dialog.getWindow()!=null){
