@@ -126,15 +126,17 @@ public final class CxSubmitActivity extends Activity {
         draftScope=CxNativeDrafts.scope(this);draftBinding=CxNativeDrafts.hash(termKey,courseId,classId,workId,key,title);
         if(draftScope.isBlank()){Toast.makeText(this,"本机草稿存储暂不可用，请重试。",Toast.LENGTH_LONG).show();finish();return;}
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(18),dp(12),dp(18),dp(12));root.setBackgroundColor(getColor(R.color.paper));
-        Button back=AssignmentChrome.button(this);back.setText("返回");back.setOnClickListener(v->onBackPressed());root.addView(back,-2,-2);
+        AssignmentChrome.back(root,this::onBackPressed);
         root.addView(text(title,22,R.color.ink),-1,-2);
         int legacyLocalCount=i.getIntExtra("legacyLocalCount",0);
         if(!statusOnly&&!reviewOnly&&legacyLocalCount>0)root.addView(text("旧版的 "+Math.min(legacyLocalCount,10)+" 张本机草稿图片不会自动提交；请在对应题目重新选择附件。",12,R.color.muted),-1,-2);
         status=text("正在核对学习通作业入口…",15,R.color.muted);root.addView(status,-1,-2);
         review=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(1);
         prompt=text("",15,R.color.ink);body.addView(prompt,-1,-2);
-        draftStatus=text("本机草稿自动保存",12,R.color.muted);body.addView(draftStatus,-1,-2);
-        clearDraft=AssignmentChrome.button(this);clearDraft.setText("清除本机逐题草稿");clearDraft.setVisibility(View.GONE);clearDraft.setOnClickListener(v->clearNativeDraft());body.addView(clearDraft,-1,-2);
+        LinearLayout draftTools=new LinearLayout(this);draftTools.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        draftStatus=text("本机草稿自动保存",12,R.color.muted);draftTools.addView(draftStatus,new LinearLayout.LayoutParams(0,-2,1));
+        clearDraft=AssignmentChrome.icon(this,AssignmentChrome.Icon.TRASH,"清除本机逐题草稿",this::clearNativeDraft);
+        clearDraft.setVisibility(View.GONE);draftTools.addView(clearDraft,dp(48),dp(48));body.addView(draftTools,-1,-2);
         if(statusOnly||reviewOnly)draftStatus.setVisibility(View.GONE);
         questionsPanel=new LinearLayout(this);questionsPanel.setOrientation(1);body.addView(questionsPanel,-1,-2);
         retry=AssignmentChrome.button(this);retry.setText("重新读取题目和公式图");retry.setVisibility(View.GONE);retry.setOnClickListener(v->retryForm());body.addView(retry,-1,-2);
@@ -528,8 +530,9 @@ public final class CxSubmitActivity extends Activity {
                 if(q.optBoolean("attachmentCapable")){
                     if(!recovery&&CxAttachmentUpload.sessionMatches(current().toString())){
                         LinearLayout rows=new LinearLayout(this);rows.setOrientation(1);card.addView(rows,-1,-2);attachmentRows.put(id,rows);
-                        Button pick=AssignmentChrome.button(this);pick.setAllCaps(false);pick.setText("添加附件（图片 / 文件）");pick.setOnClickListener(v->pickAttachment(id));card.addView(pick,-1,-2);attachmentButtons.put(id,pick);
-                        Button camera=AssignmentChrome.button(this);camera.setAllCaps(false);camera.setText("拍照添加");camera.setOnClickListener(v->takePhoto(id));card.addView(camera,-1,-2);cameraButtons.put(id,camera);
+                        LinearLayout tools=new LinearLayout(this);tools.setGravity(android.view.Gravity.CENTER_VERTICAL);card.addView(tools,-1,-2);
+                        Button pick=AssignmentChrome.icon(this,AssignmentChrome.Icon.FILE,"添加附件（图片 / 文件）",()->pickAttachment(id));tools.addView(pick,dp(48),dp(48));attachmentButtons.put(id,pick);
+                        Button camera=AssignmentChrome.icon(this,AssignmentChrome.Icon.CAMERA,"拍照添加",()->takePhoto(id));tools.addView(camera,dp(48),dp(48));cameraButtons.put(id,camera);
                         renderAttachments(id);
                     }else{
                         discardQuestionPhotos(id);selectedAttachments.remove(id);card.addView(text(recovery?"上次交付待核对，为防止重复上传，恢复作答时不启用附件。":"附件需要已授权的学习通网盘会话；当前仅支持文字。",12,R.color.muted),-1,-2);
@@ -578,12 +581,12 @@ public final class CxSubmitActivity extends Activity {
         new AssignmentChrome.Dialog(this).setTitle("答题卡").setSingleChoiceItems(labels,visibleQuestion,(dialog,index)->{dialog.dismiss();chooseQuestion(index);}).setNegativeButton("取消",null).show();
     }
     private void addCopyPrompt(LinearLayout card,String stem,JSONArray choices){
-        Button copy=AssignmentChrome.button(this);copy.setAllCaps(false);copy.setText("复制题干文字");copy.setOnClickListener(v->{
+        Button copy=AssignmentChrome.icon(this,AssignmentChrome.Icon.COPY,"复制题干文字",()->{
             StringBuilder plain=new StringBuilder(stem);
             for(int i=0;choices!=null&&i<choices.length();i++){JSONObject c=choices.optJSONObject(i);if(c!=null&&!c.optString("text").isBlank())plain.append("\n").append(c.optString("letter")).append(". ").append(c.optString("text"));}
             ClipboardManager clip=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             if(clip!=null){clip.setPrimaryClip(ClipData.newPlainText("作业题干",plain.toString()));Toast.makeText(this,"已复制文字（不包含公式图片）",Toast.LENGTH_SHORT).show();}
-        });card.addView(copy,-1,-2);
+        });card.addView(copy,dp(48),dp(48));
     }
     private int attachmentCount(){int n=0;for(List<CxAttachmentUpload.Input> files:selectedAttachments.values())n+=files.size();return n;}
     private void pickAttachment(String question){
@@ -649,12 +652,11 @@ public final class CxSubmitActivity extends Activity {
     private void renderAttachments(String id){
         LinearLayout rows=attachmentRows.get(id);if(rows==null)return;rows.removeAllViews();
         for(CxAttachmentUpload.Input file:new ArrayList<>(selectedAttachments.getOrDefault(id,List.of()))){
-            LinearLayout row=new LinearLayout(this);row.setOrientation(1);row.addView(text(file.name()+" · "+CxAttachmentPolicy.sizeText(file.size()),13,R.color.ink),-1,-2);
-            Button remove=AssignmentChrome.button(this);remove.setAllCaps(false);remove.setText("移除此附件");remove.setOnClickListener(v->{
+            LinearLayout row=AssignmentChrome.fileRow(this,file.name()+" · "+CxAttachmentPolicy.sizeText(file.size()),null,()->{
                 if(stage!=Stage.READY||pending)return;List<CxAttachmentUpload.Input> items=selectedAttachments.get(id);if(items!=null){items.remove(file);CxPhotoProvider.delete(this,file.uri());if(items.isEmpty())selectedAttachments.remove(id);}renderAttachments(id);refreshReady();
-            });row.addView(remove,-1,-2);rows.addView(row,-1,-2);
+            });rows.addView(row,-1,-2);
         }
-        if(!selectedAttachments.getOrDefault(id,List.of()).isEmpty())rows.addView(text("附件仅在本次确认后上传至学习通网盘，关闭页面需重新选择。",12,R.color.muted),-1,-2);
+        if(!selectedAttachments.getOrDefault(id,List.of()).isEmpty())rows.addView(text("附件确认后上传；退出需重新选择。",12,R.color.muted),-1,-2);
     }
     private TextWatcher watcher(){return new TextWatcher(){
         public void beforeTextChanged(CharSequence x,int st,int co,int af){}
@@ -768,6 +770,11 @@ public final class CxSubmitActivity extends Activity {
     }
     private void clearNativeDraft(){
         if(!live()||statusOnly||pending||fields.isEmpty()||!journalEditable())return;
+        Map<String,String> local=collect(false);
+        if(local!=null&&local.isEmpty()&&keptDrafts.isEmpty()&&writing.isEmpty()&&attachmentCount()==0){
+            boolean nonempty=false;for(AnswerField f:fields){if(f.text()!=null&&f.text().length()>0)nonempty=true;for(EditText e:f.blanks())if(e.length()>0)nonempty=true;}
+            if(!nonempty)return;
+        }
         new AssignmentChrome.Dialog(this).setMessage("清除这些题目的本机草稿？不会修改学习通上的作答。")
                 .setNegativeButton("取消",null).setPositiveButton("清除",(d,n)->{
                     if(!CxNativeDrafts.current(this,draftScope)){fail("账号已变化，请重新打开作业。");return;}

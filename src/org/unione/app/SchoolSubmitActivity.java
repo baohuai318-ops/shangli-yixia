@@ -27,12 +27,12 @@ public final class SchoolSubmitActivity extends Activity {
         for(String raw:pictures){Uri u=Uri.parse(raw);String type=getContentResolver().getType(u);if(!"content".equals(u.getScheme())||type==null||!type.startsWith("image/")){finish();return;}imageUris.add(u);}
         WebProfiles.prepare(true);
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(16),dp(16),dp(16));root.setBackgroundColor(getColor(R.color.paper));
-        root.addView(action("‹ 返回",()->{if(sending)Toast.makeText(this,"正在等待学校回执",Toast.LENGTH_SHORT).show();else finish();}),-1,-2);
+        AssignmentChrome.back(root,()->{if(sending)Toast.makeText(this,"正在等待学校回执",Toast.LENGTH_SHORT).show();else finish();});
         TextView title=new TextView(this);title.setText(wanted);Chrome.type(title,24);title.setTextColor(getColor(R.color.ink));title.setPadding(0,dp(18),0,dp(8));root.addView(title);
         status=new TextView(this);status.setText("正在核对学校作业表单…");status.setTextSize(16);status.setTextColor(getColor(R.color.ink));status.setPadding(0,dp(12),0,dp(12));root.addView(status);
         TextView review=new TextView(this);review.setText("本次文字 "+writing.codePointCount(0,writing.length())+" 字 · "+pictures.size()+" 张图片");review.setTextColor(getColor(R.color.muted));root.addView(review);
-        send=action("正式交付作业",this::confirm);AssignmentChrome.styleButton(send,true);send.setEnabled(false);root.addView(send,-1,-2);
-        web=new WebView(this);web.setAlpha(0f);web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        send=action("正式交付作业",this::confirm);AssignmentChrome.styleButton(send,true);send.setEnabled(false);
+        web=new WebView(this);web.setAlpha(0f);web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));root.addView(send,-1,-2);
         WebSettings settings=web.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(true);settings.setSupportMultipleWindows(false);settings.setCacheMode(WebSettings.LOAD_NO_CACHE);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         web.setWebChromeClient(new WebChromeClient(){

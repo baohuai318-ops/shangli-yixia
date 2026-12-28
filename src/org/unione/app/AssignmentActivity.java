@@ -24,8 +24,11 @@ public final class AssignmentActivity extends CardActivity {
     private android.content.SharedPreferences drafts;
     private String key;
     private EditText text; private TextView description,statusView; private static final int DETAIL=602;
-    private ScrollView scroll;
-    private LinearLayout body,attachments,teacherAttachments,draftPanel;private boolean statusRefreshing,statusBackgroundFailed;private Button statusRefreshButton;
+    private AssignmentPullScroll scroll;
+    private final android.os.Handler draftHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable saveDraftTask=this::save;
+    private Button clearDraftButton;private View submitFooter;
+    private LinearLayout body,attachments,teacherAttachments,draftPanel;private boolean statusRefreshing,statusBackgroundFailed,statusRefreshLaunching;
     static void open(Activity a,View from,Source source,Item item,String cxTermKey){
         launch(a,from,new Intent(a,AssignmentActivity.class)
             .putExtra("source",source.name()).putExtra("identity",item.id())
@@ -76,67 +79,93 @@ public final class AssignmentActivity extends CardActivity {
         key=key(source,i.getStringExtra("identity"));
         drafts=getSharedPreferences(PREFS,MODE_PRIVATE);
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(getColor(R.color.paper));
-        button(root,"‹ 返回",this::returnToCard);
-        scroll=new ScrollView(this);scroll.setId(0x00715002);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(16),dp(12),dp(16),dp(28));scroll.addView(body);
+        LinearLayout toolbar=new LinearLayout(this);toolbar.setPadding(dp(8),0,dp(8),0);root.addView(toolbar,-1,-2);
+        AssignmentChrome.back(toolbar,this::returnToCard);
+        FrameLayout reader=new FrameLayout(this);root.addView(reader,new LinearLayout.LayoutParams(-1,0,1));
+        TextView pullHint=new TextView(this);Chrome.type(pullHint,13);pullHint.setTextColor(getColor(R.color.muted));pullHint.setGravity(Gravity.CENTER);pullHint.setVisibility(View.INVISIBLE);
+        pullHint.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);reader.addView(pullHint,new FrameLayout.LayoutParams(-1,dp(48),Gravity.TOP));
+        scroll=new AssignmentPullScroll(this,pullHint,this::canRefreshStatus,this::pullRefreshStatus);scroll.setId(0x00715002);reader.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+        body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(16),dp(2),dp(16),dp(20));scroll.addView(body);
         Chrome.install(this,root);
         LinearLayout info=card();
         line(info,i.getStringExtra("title"),24,R.color.ink,true);
         line(info,i.getStringExtra("course")+" · "+("USST".equals(source)?"一网畅学":"学习通"),14,R.color.muted,false);
         String status=i.getStringExtra("status");boolean closed=i.getBooleanExtra("closed",false);
         statusView=line(info,"PENDING".equals(SubmissionJournal.state(this,key))?"提交结果待确认":"VERIFIED".equals(SubmissionJournal.state(this,key))?"上次已确认提交":"SUBMITTED".equals(status)?"已提交":"NOT_SUBMITTED".equals(status)?"未提交":"提交状态未知",16,R.color.accent,true);
-        if("USST".equals(source)&&safeSchoolList(i.getStringExtra("officialUrl")))statusRefreshButton=button(info,"刷新这份作业",this::refreshStatus);
-        else if("CHAOXING".equals(source)&&cxEligible(i))statusRefreshButton=button(info,"刷新这份作业",()->openCx(true));
-
-
         line(info,i.getStringExtra("deadline"),14,R.color.muted,false);
         description=line(info,"",14,R.color.muted,false);teacherAttachments=new LinearLayout(this);teacherAttachments.setOrientation(1);info.addView(teacherAttachments,-1,-2);
         String detailUrl=i.getStringExtra("detailUrl");
-        if(cxEligible(i)){description.setText("打开作业即可查看官方题目、作答、得分与评语。");}else if((detailUrl!=null&&!detailUrl.isBlank())||("USST".equals(source)?safeSchoolList(i.getStringExtra("officialUrl")):safeCxCourse(i.getStringExtra("officialUrl")))){description.setText("正在读取作业内容…");readDetail();}else description.setText("已同步标题、截止时间和提交状态。平台尚未提供可读取的正文入口。");
+        if(cxEligible(i)){description.setVisibility(View.GONE);}else if((detailUrl!=null&&!detailUrl.isBlank())||("USST".equals(source)?safeSchoolList(i.getStringExtra("officialUrl")):safeCxCourse(i.getStringExtra("officialUrl")))){description.setText("正在读取作业内容…");readDetail();}else description.setText("平台暂未提供正文入口。");
         if("SUBMITTED".equals(status)||"VERIFIED".equals(SubmissionJournal.state(this,key))||closed){
-            line(info,"SUBMITTED".equals(status)?"已提交的作业仅供查看。":"已截止，不在此修改提交。",14,R.color.muted,false);
+            if(closed&&!"SUBMITTED".equals(status))line(info,"已截止，不在此修改提交。",14,R.color.muted,false);
             if(cxEligible(i))button(info,"查看题目、得分与教师评语",this::openCxReview);
             return;
         }
         if(cxEligible(i))button(info,"查看官方作答/草稿详情",this::openCxReview);
         LinearLayout draft=card();draftPanel=draft;
-        line(draft,"作业草稿",18,R.color.ink,true);
-        line(draft,"保存草稿不会提交给老师。",14,R.color.muted,false);
-        text=new EditText(this);AssignmentChrome.editor(text);text.setGravity(Gravity.TOP|Gravity.START);text.setMinLines(4);text.setHint("输入自己的作业文字");
+        line(draft,"本机草稿 · 自动保存",16,R.color.ink,true);
+        text=new EditText(this);AssignmentChrome.editor(text);text.setGravity(Gravity.TOP|Gravity.START);text.setMinLines(3);text.setHint("输入作业内容");
         text.setText(drafts.getString(key+"-text",""));draft.addView(text,-1,-2);
         try{org.json.JSONArray arr=new org.json.JSONArray(drafts.getString(key+"-images","[]"));for(int n=0;n<arr.length();n++)pictures.add(Uri.parse(arr.getString(n)));}catch(Exception ignored){}
         attachments=new LinearLayout(this);attachments.setOrientation(1);draft.addView(attachments);renderAttachments();
-        if("USST".equals(source))button(draft,"添加图片",()->{
+        LinearLayout tools=new LinearLayout(this);tools.setGravity(Gravity.CENTER_VERTICAL);draft.addView(tools,-1,-2);
+        if("USST".equals(source))tools.addView(AssignmentChrome.icon(this,AssignmentChrome.Icon.IMAGE,"添加图片",()->{
             Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             startActivityForResult(pick,PICK);
-        });else if("CHAOXING".equals(source))line(draft,
-            pictures.isEmpty()?"如题目支持附件，请在逐题作答页选择图片或文件；确认后仅上传至学习通网盘。":"旧版图片草稿仍保存在本机，不会自动上传。请在逐题作答页重新选择对应附件。",
+        }),dp(48),dp(48));else if("CHAOXING".equals(source))line(draft,
+            pictures.isEmpty()?"图片与文件请在对应题目内添加。":"旧版草稿图片不会自动上传，请在对应题目内重新选择。",
             13,R.color.muted,false);
-        button(draft,"保存本机草稿",()->{save();Toast.makeText(this,"已保存到本机，未提交",Toast.LENGTH_SHORT).show();});
-        if("USST".equals(source))button(draft,"准备提交到一网畅学",this::prepareSubmission);else if(cxEligible(i)){button(draft,"\u6253\u5f00\u5b66\u4e60\u901a\u4f5c\u4e1a",()->openCx(false));}else line(draft,"未核实本学期作业来源，暂仅保留本机草稿。",14,R.color.warning,false);
-        button(draft,"清除本机草稿",()->new AssignmentChrome.Dialog(this).setMessage("清除该作业在本机的文字和图片草稿？")
-            .setNegativeButton("取消",null).setPositiveButton("清除",(dialog,n)->{
-            text.setText("");List<Uri> removed=new ArrayList<>(pictures);pictures.clear();save();for(Uri u:removed)releaseIfUnused(this,u);renderAttachments();
-        }).show());
+        tools.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        clearDraftButton=AssignmentChrome.icon(this,AssignmentChrome.Icon.TRASH,"清除本机草稿",()->{
+            if(!hasDraft())return;
+            new AssignmentChrome.Dialog(this).setMessage("清除本机的文字和图片草稿？不会修改学校上的作答。")
+                .setNegativeButton("取消",null).setPositiveButton("清除",(dialog,n)->{
+                    text.setText("");List<Uri> removed=new ArrayList<>(pictures);pictures.clear();save();for(Uri u:removed)releaseIfUnused(this,u);renderAttachments();
+                }).show();
+        });
+        tools.addView(clearDraftButton,dp(48),dp(48));updateDraftControls();
+        text.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){updateDraftControls();draftHandler.removeCallbacks(saveDraftTask);draftHandler.postDelayed(saveDraftTask,250);}
+            public void afterTextChanged(android.text.Editable e){}
+        });
+        if("USST".equals(source)||cxEligible(i)){
+            LinearLayout footer=new LinearLayout(this);footer.setPadding(dp(16),0,dp(16),dp(12));root.addView(footer,-1,-2);submitFooter=footer;
+            Button submit=AssignmentChrome.button(this);AssignmentChrome.styleButton(submit,true);
+            boolean school="USST".equals(source);submit.setText(school?"准备提交到一网畅学":"打开学习通作业");
+            submit.setOnClickListener(v->{if(school)prepareSubmission();else openCx(false);});footer.addView(submit,-1,-2);
+        }else line(draft,"未核实本学期作业来源，暂仅保留本机草稿。",14,R.color.warning,false);
+    }
+    private boolean hasDraft(){return text!=null&&(text.getText().length()>0||!pictures.isEmpty());}
+    private void updateDraftControls(){if(clearDraftButton!=null)clearDraftButton.setEnabled(hasDraft());}
+    private void hideDraftPanel(){if(draftPanel!=null)draftPanel.setVisibility(View.GONE);if(submitFooter!=null)submitFooter.setVisibility(View.GONE);}
+    private boolean canRefreshStatus(){
+        Intent i=getIntent();String source=i.getStringExtra("source");
+        return !statusRefreshing&&!statusRefreshLaunching&&("USST".equals(source)&&safeSchoolList(i.getStringExtra("officialUrl"))||"CHAOXING".equals(source)&&cxEligible(i));
+    }
+    private void pullRefreshStatus(){
+        if(!canRefreshStatus())return;
+        if("USST".equals(getIntent().getStringExtra("source")))refreshStatus();
+        else{statusRefreshLaunching=true;openCx(true);}
     }
     private void refreshStatus(){
-        if(statusRefreshing)return;if(statusBackgroundFailed){statusBackgroundFailed=false;Intent i=getIntent();startActivityForResult(new Intent(this,TaskStatusActivity.class).putExtra("id",i.getStringExtra("identity")).putExtra("title",i.getStringExtra("title")).putExtra("url",i.getStringExtra("officialUrl")),604);return;}statusRefreshing=true;if(statusRefreshButton!=null){statusRefreshButton.setEnabled(false);statusRefreshButton.setText("更新中…");}
+        if(statusRefreshing||statusRefreshLaunching)return;if(statusBackgroundFailed){statusBackgroundFailed=false;statusRefreshLaunching=true;Intent i=getIntent();startActivityForResult(new Intent(this,TaskStatusActivity.class).putExtra("id",i.getStringExtra("identity")).putExtra("title",i.getStringExtra("title")).putExtra("url",i.getStringExtra("officialUrl")),604);return;}statusRefreshing=true;if(scroll!=null)scroll.setBusy(true);
         Intent i=getIntent();
         android.os.ResultReceiver receiver=new android.os.ResultReceiver(new android.os.Handler(android.os.Looper.getMainLooper())){
             @Override protected void onReceiveResult(int code,Bundle result){
                 statusRefreshing=false;if(isDestroyed()||isFinishing())return;
-                if(statusRefreshButton!=null){statusRefreshButton.setEnabled(true);statusRefreshButton.setText("刷新这份作业");}
+                if(scroll!=null)scroll.setBusy(false);
                 if(code!=1||result==null||!result.getBoolean("known")||!Objects.equals(i.getStringExtra("identity"),result.getString("id"))||!Objects.equals(i.getStringExtra("title"),result.getString("title"))){statusBackgroundFailed=true;Toast.makeText(AssignmentActivity.this,"暂未确认，可重试",Toast.LENGTH_SHORT).show();return;}
                 String raw=result.getString("status"),state=result.getString("submission");
-                if("SUBMITTED".equals(state)){SubmissionJournal.put(AssignmentActivity.this,key,"VERIFIED");if(key.startsWith("CHAOXING-"))CxNativeDrafts.clearWork(AssignmentActivity.this,key);statusView.setText("已提交");if(draftPanel!=null)draftPanel.setVisibility(View.GONE);}
+                if("SUBMITTED".equals(state)){SubmissionJournal.put(AssignmentActivity.this,key,"VERIFIED");if(key.startsWith("CHAOXING-"))CxNativeDrafts.clearWork(AssignmentActivity.this,key);statusView.setText("已提交");hideDraftPanel();}
                 else if("NOT_SUBMITTED".equals(state)){statusView.setText("学校显示未提交");if("PENDING".equals(SubmissionJournal.state(AssignmentActivity.this,key)))SubmissionJournal.clear(AssignmentActivity.this,key);}else return;
                 setResult(RESULT_OK,new Intent().putExtra("taskIdentity",i.getStringExtra("identity")).putExtra("taskSource",i.getStringExtra("source")).putExtra("taskStatus",raw));
                 Toast.makeText(AssignmentActivity.this,statusView.getText(),Toast.LENGTH_SHORT).show();
             }
         };
         try{startService(new Intent(this,TaskStatusService.class).putExtra("id",i.getStringExtra("identity")).putExtra("title",i.getStringExtra("title")).putExtra("url",i.getStringExtra("officialUrl")).putExtra("receiver",receiver));}
-        catch(Exception e){statusRefreshing=false;if(statusRefreshButton!=null){statusRefreshButton.setEnabled(true);statusRefreshButton.setText("刷新这份作业");}Toast.makeText(this,"暂时无法刷新",Toast.LENGTH_SHORT).show();}
+        catch(Exception e){statusRefreshing=false;if(scroll!=null)scroll.setBusy(false);Toast.makeText(this,"暂时无法刷新",Toast.LENGTH_SHORT).show();}
     }
     private static boolean safeSchoolList(String url){if(url==null)return false;Uri u=Uri.parse(url);return "https".equals(u.getScheme())&&u.getUserInfo()==null&&u.getHost()!=null&&u.getHost().endsWith(".usst.edu.cn")&&u.getPath()!=null&&u.getPath().matches("/course/[0-9]+/homework")&&u.getQuery()==null;}
     private static boolean safeCxCourse(String url){try{return url!=null&&CxWorkRefreshService.validAuthorizedOrigin(Uri.parse(url));}catch(Exception e){return false;}}
@@ -148,7 +177,7 @@ public final class AssignmentActivity extends CardActivity {
                 String bodyText=result.getString("body",""),files=result.getString("files","[]"),failure=result.getString("failure","");
                 description.setText(!bodyText.isBlank()?bodyText:(!failure.isBlank()?failure:""));showTeacherAttachments(files);
                 String raw=result.getString("status","");
-                if("已交".equals(raw)||"已提交".equals(raw)){SubmissionJournal.put(AssignmentActivity.this,key,"VERIFIED");if(key.startsWith("CHAOXING-"))CxNativeDrafts.clearWork(AssignmentActivity.this,key);statusView.setText("已提交");if(draftPanel!=null)draftPanel.setVisibility(View.GONE);}
+                if("已交".equals(raw)||"已提交".equals(raw)){SubmissionJournal.put(AssignmentActivity.this,key,"VERIFIED");if(key.startsWith("CHAOXING-"))CxNativeDrafts.clearWork(AssignmentActivity.this,key);statusView.setText("已提交");hideDraftPanel();}
                 else if("未交".equals(raw)||"未提交".equals(raw)){statusView.setText("未提交");if("PENDING".equals(SubmissionJournal.state(AssignmentActivity.this,key)))SubmissionJournal.clear(AssignmentActivity.this,key);}
                 else return;
                 setResult(RESULT_OK,new Intent().putExtra("taskIdentity",i.getStringExtra("identity")).putExtra("taskSource",i.getStringExtra("source")).putExtra("taskStatus",raw));
@@ -172,12 +201,14 @@ public final class AssignmentActivity extends CardActivity {
     void renderAttachments(){
         attachments.removeAllViews();
         for(Uri u:new ArrayList<>(pictures)){
-            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView name=new TextView(this);name.setText(displayName(u));name.setTextColor(getColor(R.color.ink));name.setMaxLines(2);row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-            Button remove=ButtonChrome.create(this,"移除",ButtonChrome.Role.TINT);remove.setOnClickListener(v->{pictures.remove(u);save();releaseIfUnused(this,u);renderAttachments();});row.addView(remove);attachments.addView(row);
+            attachments.addView(AssignmentChrome.fileRow(this,displayName(u),null,()->{
+                pictures.remove(u);save();releaseIfUnused(this,u);renderAttachments();
+            }),-1,-2);
         }
+        updateDraftControls();
     }
     void save(){
+        draftHandler.removeCallbacks(saveDraftTask);
         if(text==null||drafts==null)return;
         org.json.JSONArray arr=new org.json.JSONArray();for(Uri u:pictures)arr.put(u.toString());
         drafts.edit().putString(key+"-text",text.getText().toString()).putString(key+"-images",arr.toString()).apply();
@@ -229,12 +260,13 @@ public final class AssignmentActivity extends CardActivity {
             for(int n=0;n<arr.length();n++){
                 org.json.JSONObject file=arr.getJSONObject(n);String link=file.optString("url"),name=file.optString("name");
                 if(name.isBlank()||name.length()>260||!TaskAttachmentActivity.allowed(link))continue;
-                button(teacherAttachments,name+"  ›",()->startActivity(new Intent(this,TaskAttachmentActivity.class).putExtra("url",link).putExtra("name",name)));
+                teacherAttachments.addView(AssignmentChrome.fileRow(this,name,()->startActivity(new Intent(this,TaskAttachmentActivity.class).putExtra("url",link).putExtra("name",name)),null),-1,-2);
             }
         }catch(Exception ignored){}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==603||request==604)statusRefreshLaunching=false;
         if(request==604&&result==RESULT_OK&&data!=null){
             Intent i=getIntent();
             if(!Objects.equals(i.getStringExtra("identity"),data.getStringExtra("id"))||!Objects.equals(i.getStringExtra("title"),data.getStringExtra("title")))return;
