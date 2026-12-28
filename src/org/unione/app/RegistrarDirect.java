@@ -218,7 +218,7 @@ final class RegistrarDirect {
         if(v.length()>64||!v.matches("(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)"))throw new IOException("invalid credits");
         java.math.BigDecimal exact=new java.math.BigDecimal(v);
         if(exact.signum()<0||exact.compareTo(java.math.BigDecimal.valueOf(1000))>0)throw new IOException("invalid credits");
-        return v;
+        return exact.stripTrailingZeros().toPlainString();
     }
     private static JSONObject row(String name,String code,String term)throws JSONException{return new JSONObject().put("name",name).put("code",code).put("term",term);}
     private static void add(Map<String,JSONObject> rows,String key,JSONObject row)throws Exception{JSONObject old=rows.putIfAbsent(key,row);if(old!=null&&!old.toString().equals(row.toString()))throw new IOException("ambiguous identity");}
@@ -258,7 +258,16 @@ final class RegistrarDirect {
         return value instanceof String&&((String)value).trim().isEmpty();
     }
     private static String[] timetableParts(String value){
-        String[] parts=value.split("[;；\\n]",-1);int end=parts.length;
+        // A separator inside the week list belongs to that slot, not the next classroom.
+        StringBuilder fields=new StringBuilder(value);
+        boolean weeks=false;
+        for(int i=0;i<value.length();i++){
+            char c=value.charAt(i);
+            if(c=='{')weeks=true;
+            else if(c=='}')weeks=false;
+            else if(weeks&&(c==';'||c=='；'))fields.setCharAt(i,',');
+        }
+        String[] parts=fields.toString().split("[;；\\n]",-1);int end=parts.length;
         while(end>0&&parts[end-1].isBlank())end--;
         return Arrays.copyOf(parts,end);
     }
@@ -266,7 +275,10 @@ final class RegistrarDirect {
         for(String key:List.of("kcmc","kch","kch_id","xf","jxbmc","jxb","jxb_id","sksj","jxdd","xqj","jcs","zcd","cdmc","xnmc","xnmmc","xnm","xqmmc","xqm")){
             String upper=key.toUpperCase(Locale.ROOT);
             if(!v.has(upper)||v.isNull(upper))continue;
-            if(v.has(key)&&!v.isNull(key)&&!value(v,key).equals(value(v,upper)))throw new IOException("ambiguous identity");
+            if(v.has(key)&&!v.isNull(key)&&!value(v,key).equals(value(v,upper))){
+                if(!key.equals("xf")||!timetableCredits(v).equals(timetableCredits(new JSONObject().put("xf",v.opt(upper)))))
+                    throw new IOException("ambiguous identity");
+            }
             v.put(key,v.opt(upper));
         }
         return v;
@@ -281,6 +293,15 @@ final class RegistrarDirect {
         String label=first(v,"jxbmc","jxb","jxb_id");
         AcademicTerm actual=AcademicTerm.identify(label);
         if(actual!=null&&!actual.equals(requested))throw new IOException("wrong timetable semester");
+        // XQM is the code (3/12/16). A matching year cannot validate a
+        // different semester. The calendar's short weeks are still regular weeks.
+        if("16".equals(value(v,"xqm"))||"3".equals(value(v,"xqmmc")))
+            throw new IOException("wrong timetable semester");
+        for(String key:List.of("xqmmc","xqm","xqmc","XQMC")){
+            String display=value(v,key).replaceAll("\\s+","");
+            if(display.matches("(?:[0-9]{4}[-—–/][0-9]{4}(?:学年)?)?第?[3三]学期"))
+                throw new IOException("wrong timetable semester");
+        }
         // xqmc is also the official timetable campus-name field. Non-semester
         // values in it must not reject a course. Retain compatibility with
         // responses where it explicitly contains a recognizable semester label.
@@ -333,7 +354,12 @@ final class RegistrarDirect {
                 String t=requested.key(),name=need(v,"kcmc"),code=need(v,"kch","kch_id");
                 JSONObject course=row(name,code,t);
                 String id=value(v,"kch_id");if(!id.isEmpty())course.put("courseId",id);
-                try{course.put("credit",timetableCredits(v));}catch(IOException unknown){partial=true;}
+                String classId=value(v,"jxb_id");
+                if(!classId.isBlank())course.put("classId",classId);
+                // A missing credit does not invalidate an official meeting.
+                // Malformed values still prevent an authoritative replacement.
+                if(!value(v,"xf").isEmpty()||v.has("xf")&&!v.isNull("xf")&&!(v.opt("xf") instanceof String))
+                    try{course.put("credit",timetableCredits(v));}catch(IOException unknown){partial=true;}
                 String rooms=timetableField(v,"jxdd",false);
                 // The future-term course-selection endpoint can omit sksj
                 // entirely for a verified enrolled course that has not yet
@@ -374,6 +400,9 @@ final class RegistrarDirect {
             }
         }
         if(rows.isEmpty()&&partial)throw new IOException(firstProblem==null?"row_shape":firstProblem);
+        Set<String> arranged=new HashSet<>();
+        for(JSONObject r:rows.values())if(!pending(r))arranged.add(offering(r));
+        rows.values().removeIf(r->pending(r)&&arranged.contains(offering(r)));
         return new JSONObject().put("kind","schedule").put("rows",new JSONArray(rows.values())).put("complete",!partial).put("empty",rows.isEmpty()).put("term",requested.key());
     }
 
@@ -407,40 +436,101 @@ final class RegistrarDirect {
         if(rows.isEmpty()&&!rejected.isEmpty())throw new IOException("missing row");
         if(rows.isEmpty()&&!p.complete())throw new IOException("empty data");return new JSONObject().put("kind",kind).put("rows",new JSONArray(rows.values())).put("complete",p.complete()&&rejected.isEmpty()).put("empty",rows.isEmpty()).put("term",requested.key());
     }
-    private static boolean hasMeetings(JSONObject capture){
-        JSONArray rows=capture.optJSONArray("rows");
-        if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&Agenda.parse(row.optString("meeting"))!=null)return true;}
-        return false;
+    private static boolean pending(JSONObject row){return "待排课".equals(row.optString("meeting"));}
+    private static String offering(JSONObject r){
+        return new JSONArray(List.of(r.optString("code"),r.optString("name"),r.optString("courseId"),r.optString("classId"))).toString();
+    }
+    private static boolean fastSufficient(JSONObject capture)throws JSONException{
+        JSONArray rows=capture.getJSONArray("rows");
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            if(pending(row)||!row.has("credit"))return false;
+        }
+        return rows.length()>0;
+    }
+    private static Map<String,List<JSONObject>> offerings(JSONObject capture)throws JSONException{
+        Map<String,List<JSONObject>> result=new LinkedHashMap<>();
+        JSONArray rows=capture.getJSONArray("rows");
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            result.computeIfAbsent(row.getString("code"),k->new ArrayList<>()).add(row);
+        }
+        return result;
+    }
+    private static boolean compatible(List<JSONObject> a,List<JSONObject> b){
+        for(String field:List.of("name","courseId","classId","credit")){
+            String known="";
+            for(List<JSONObject> group:List.of(a,b))for(JSONObject row:group){
+                String value=row.optString(field);
+                if(value.isBlank())continue;
+                if(!known.isBlank()&&!known.equals(value))return false;
+                known=value;
+            }
+        }
+        return true;
+    }
+    // Keep one coherent set of meetings per course. A missing room is less
+    // specific than a verified room, but conflicting rooms cannot be spliced.
+    private static boolean covers(List<JSONObject> candidate,List<JSONObject> other){
+        Set<String> times=new HashSet<>(),slots=new HashSet<>();
+        for(JSONObject r:candidate){
+            String time=r.optString("meeting");
+            times.add(time);
+            slots.add(time+"/"+r.optString("room"));
+        }
+        for(JSONObject r:other){
+            if(pending(r))continue;
+            String time=r.optString("meeting"),room=r.optString("room");
+            if(room.isBlank()?!times.contains(time):!slots.contains(time+"/"+room))return false;
+        }
+        return true;
+    }
+    private static JSONObject combineSchedules(JSONObject fast,JSONObject standard)throws JSONException{
+        if(!fast.getString("term").equals(standard.getString("term")))return fast;
+        if(standard.getJSONArray("rows").length()==0)return fast;
+        if(fast.getJSONArray("rows").length()==0)return standard;
+        JSONObject primary=standard.optBoolean("complete")?standard:fast;
+        JSONObject secondary=primary==fast?standard:fast;
+        Map<String,List<JSONObject>> selected=offerings(primary);
+        Set<String> ids=new HashSet<>();
+        for(List<JSONObject> group:selected.values())for(JSONObject row:group)
+            ids.add(row.optString("courseId",row.optString("code")));
+        boolean complete=primary.optBoolean("complete");
+        for(var entry:offerings(secondary).entrySet()){
+            String code=entry.getKey();
+            List<JSONObject> current=selected.get(code),other=entry.getValue();
+            if(current==null){
+                complete=false;
+                if(other.stream().noneMatch(r->ids.contains(r.optString("courseId",code))))selected.put(code,other);
+                continue;
+            }
+            if(!compatible(current,other)){complete=false;continue;}
+            boolean useOther=!covers(current,other);
+            if(useOther)complete=false;
+            if(useOther&&!covers(other,current))continue;
+            List<JSONObject> chosen=useOther?other:current;
+            List<JSONObject> alternate=useOther?current:other;
+            // compatible() established a unique credit across this offering.
+            // Only enrich a missing value; never change a verified one.
+            String credit="";
+            for(JSONObject r:alternate)if(r.has("credit")){credit=r.getString("credit");break;}
+            List<JSONObject> enriched=new ArrayList<>();
+            for(JSONObject r:chosen)enriched.add(r.has("credit")||credit.isEmpty()?r:new JSONObject(r.toString()).put("credit",credit));
+            selected.put(code,enriched);
+        }
+        JSONArray merged=new JSONArray();
+        for(List<JSONObject> group:selected.values())for(JSONObject row:group)merged.put(row);
+        return new JSONObject(primary.toString()).put("rows",merged).put("complete",complete);
     }
     /** Keep the fast path, use the first-party structured timetable only as a bounded fallback. */
     static JSONObject scheduleWithFallback(ReadQuery fast,ReadQuery standard)throws Exception{
         JSONObject result=null;String fastCode="partial";
-        try{result=fast.read();if(result.optBoolean("complete")&&hasMeetings(result))return result;}
+        try{result=fast.read();if(result.optBoolean("complete")&&fastSufficient(result))return result;}
         catch(Exception error){if("session".equals(failureCode(error))||Thread.currentThread().isInterrupted())throw error;fastCode=failureCode(error);}
         if(Thread.currentThread().isInterrupted())throw new IOException("official query timeout");
         try{
             JSONObject fallback=standard.read();
-            if(result==null)return fallback;
-            int fastCount=result.getJSONArray("rows").length(),fallbackCount=fallback.getJSONArray("rows").length();
-            if(fallbackCount==0&&fastCount>0)return result;
-            if(fastCount==0&&fallbackCount>0)return fallback;
-            if(fallback.optBoolean("complete")&&(hasMeetings(fallback)||!hasMeetings(result)))return fallback;
-            if(result.optBoolean("complete")&&!hasMeetings(fallback))return result;
-            // Both snapshots lack coverage. Only import distinct course identities,
-            // never splice differing times/rooms for the same course across sources.
-            if(!result.optString("term").equals(fallback.optString("term")))return result;
-            JSONObject primary=hasMeetings(result)?result:fallback;
-            JSONArray merged=new JSONArray(primary.getJSONArray("rows").toString());
-            JSONArray extra=(primary==result?fallback:result).getJSONArray("rows");
-            Set<String> codes=new HashSet<>(),ids=new HashSet<>();
-            for(int i=0;i<merged.length();i++){
-                JSONObject r=merged.getJSONObject(i);codes.add(r.optString("code"));ids.add(r.optString("courseId",r.optString("code")));
-            }
-            for(int i=0;i<extra.length();i++){
-                JSONObject r=extra.getJSONObject(i);
-                if(!codes.contains(r.optString("code"))&&!ids.contains(r.optString("courseId",r.optString("code"))))merged.put(r);
-            }
-            return new JSONObject(primary.toString()).put("rows",merged).put("complete",false);
+            return result==null?fallback:combineSchedules(result,fallback);
         }catch(Exception error){
             if("session".equals(failureCode(error))||Thread.currentThread().isInterrupted())throw error;
             if(result==null)throw new RouteFailure(fastCode,failureCode(error));
@@ -468,9 +558,10 @@ final class RegistrarDirect {
                     timetableKeys(v);
                     if(!timetableTerm(v,requested))throw new IOException("unknown term");
                     JSONObject row=new JSONObject().put("kcmc",need(v,"kcmc")).put("kch",need(v,"kch","kch_id"))
-                            .put("kch_id",value(v,"kch_id")).put("xf",value(v,"xf"));
+                            .put("kch_id",value(v,"kch_id")).put("jxb_id",value(v,"jxb_id")).put("xf",v.opt("xf"));
                     boolean explicitlyUnarranged=list==0&&v.has("xqj")&&v.has("jcs")&&blankTimetableField(v,"xqj")
-                            &&blankTimetableField(v,"jcs")&&blankTimetableField(v,"zcd")&&blankTimetableField(v,"cdmc")&&blankTimetableField(v,"jxdd");
+                            &&blankTimetableField(v,"jcs")&&blankTimetableField(v,"zcd")&&blankTimetableField(v,"cdmc")&&blankTimetableField(v,"jxdd")
+                            &&blankTimetableField(v,"sksj");
                     if(list==1||explicitlyUnarranged)row.put("sksj",JSONObject.NULL).put("jxdd",JSONObject.NULL);
                     else{
                         String day=need(v,"xqj"),section=notation(need(v,"jcs")).replaceAll("\\s*([-—~至])\\s*","$1");
