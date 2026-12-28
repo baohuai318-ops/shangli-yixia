@@ -754,6 +754,7 @@ public class MainActivity extends Activity {
     private AcademicTerm scheduleTerm;
     private int courseWeek;
     private boolean semesterGrid,timetableSyncPending;
+    private float weekEntryOffset;
     private String failedScheduleTerm="";
     private AcademicTerm courseTerm(){return scheduleTerm==null?TeachingCalendar.termFor(today()):scheduleTerm;}
     private LocalDate monday(LocalDate d){return d.minusDays(d.getDayOfWeek().getValue()-1);}
@@ -912,7 +913,16 @@ public class MainActivity extends Activity {
                 lp.setMargins(dp(1),dp(1),dp(1),dp(1));col.addView(v,lp);cursor=end+1;
             }
         }
-        body.addView(grid,new LinearLayout.LayoutParams(-1,-2));
+        if (!all && bounds != null) {
+            WeekSwipeLayout pager=new WeekSwipeLayout(this,week>1,week<bounds.weeks(),(step,offset)->{
+                int oldY=activeScroll==null?0:activeScroll.getScrollY();
+                courseWeek=bounds.clamp(week+step);weekEntryOffset=offset;show();
+                ScrollView nextScroll=activeScroll;if(nextScroll!=null)nextScroll.post(()->nextScroll.scrollTo(0,oldY));
+            });
+            pager.addView(grid,new FrameLayout.LayoutParams(-1,-2));
+            body.addView(pager,new LinearLayout.LayoutParams(-1,-2));
+            if(weekEntryOffset!=0){float offset=weekEntryOffset;weekEntryOffset=0;pager.enter(offset);}
+        } else {weekEntryOffset=0;body.addView(grid,new LinearLayout.LayoutParams(-1,-2));}
         space(12);link("课程表设置",weekLabel(),()->open(4,2));
     }
     private Instant exam(JSONObject r){return ExamTime.read(r.optString("time"));}
