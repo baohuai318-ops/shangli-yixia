@@ -11,6 +11,7 @@ import java.util.*;
 
 public class DetailActivity extends Activity {
     LinearLayout root,toolbar,content;
+    private boolean animateProgress;private ScrollView scroll;
     static void open(Activity a,String title,String type,JSONObject... data){
         Intent i=new Intent(a,DetailActivity.class).putExtra("title",title).putExtra("type",type);
         if(data.length>0)i.putExtra("data",data[0].toString());
@@ -65,11 +66,11 @@ public class DetailActivity extends Activity {
         c.setPadding(dp(16),dp(12),dp(16),dp(12));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(12);content.addView(c,lp);return c;
     }
     void scrolling(){
-        ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        scroll=new ScrollView(this);scroll.setId(0x00715001);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         content=column();content.setPadding(dp(16),dp(12),dp(16),dp(16));scroll.addView(content);
     }
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);
+        super.onCreate(state);animateProgress=state==null;
         root=column();root.setBackgroundColor(getColor(R.color.paper));
         toolbar=new LinearLayout(this);toolbar.setGravity(Gravity.CENTER_VERTICAL);toolbar.setMinimumHeight(dp(56));root.addView(toolbar,-1,-2);
         button(R.drawable.back,"返回",this::finish);
@@ -103,9 +104,15 @@ public class DetailActivity extends Activity {
     static String studyNumber(double x){return java.math.BigDecimal.valueOf(x).stripTrailingZeros().toPlainString();}
     void progress(LinearLayout group,JSONObject row,double inStudy,boolean known,boolean satisfied){
         double required=row.optDouble("required",0),got=row.optDouble("earned",0);int shade=getColor(R.color.secondary);
-        View bar=new View(this){final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        View bar=new View(this){
+          final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+          float fraction=1;android.animation.ValueAnimator animator;boolean played;
+          @Override protected void onAttachedToWindow(){super.onAttachedToWindow();if(!played&&animateProgress&&required>0&&DetailMotion.enabled()){
+            played=true;fraction=0;animator=DetailMotion.animate(0,1,350,a->{fraction=(float)a.getAnimatedValue();invalidate();});}}
+          @Override protected void onDetachedFromWindow(){if(animator!=null)animator.cancel();fraction=1;super.onDetachedFromWindow();}
+
           @Override protected void onDraw(Canvas canvas){float w=getWidth(),h=getHeight(),r=h/2;p.setColor(getColor(R.color.rule));canvas.drawRoundRect(0,0,w,h,r,r,p);if(required<=0)return;
-            float a=(float)Math.min(1,Math.max(0,got/required))*w,b=(float)Math.min(1,Math.max(0,(got+inStudy)/required))*w;Path clip=new Path();clip.addRoundRect(0,0,w,h,r,r,Path.Direction.CW);canvas.save();canvas.clipPath(clip);p.setColor(Color.argb(92,Color.red(shade),Color.green(shade),Color.blue(shade)));canvas.drawRect(0,0,b,h,p);p.setColor(shade);canvas.drawRect(0,0,a,h,p);canvas.restore();}
+            float a=(float)Math.min(1,Math.max(0,got/required))*w*fraction,b=(float)Math.min(1,Math.max(0,(got+inStudy)/required))*w*fraction;Path clip=new Path();clip.addRoundRect(0,0,w,h,r,r,Path.Direction.CW);canvas.save();canvas.clipPath(clip);p.setColor(Color.argb(92,Color.red(shade),Color.green(shade),Color.blue(shade)));canvas.drawRect(0,0,b,h,p);p.setColor(shade);canvas.drawRect(0,0,a,h,p);canvas.restore();}
         };bar.setContentDescription("深色已获，浅色在修");if(row.has("left"))group.addView(bar,-1,dp(12));group.addView(label("已获 "+number(row,"earned")+" + 在修 "+(known?studyNumber(inStudy):"—")+" / "+number(row,"required")+" 学分",14,R.color.secondary));
         group.addView(label(RegistrarPlanDirect.status(row,satisfied),13,R.color.muted));
     }

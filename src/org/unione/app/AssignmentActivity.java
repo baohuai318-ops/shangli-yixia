@@ -24,6 +24,7 @@ public final class AssignmentActivity extends Activity {
     private android.content.SharedPreferences drafts;
     private String key;
     private EditText text; private TextView description,statusView; private static final int DETAIL=602;
+    private ScrollView scroll;
     private LinearLayout body,attachments,teacherAttachments,draftPanel;private boolean statusRefreshing,statusBackgroundFailed;private Button statusRefreshButton;
     static void open(Activity a,Source source,Item item,String cxTermKey){
         a.startActivityForResult(new Intent(a,AssignmentActivity.class)
@@ -76,7 +77,7 @@ public final class AssignmentActivity extends Activity {
         drafts=getSharedPreferences(PREFS,MODE_PRIVATE);
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(getColor(R.color.paper));
         button(root,"‹ 返回",this::finish);
-        ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        scroll=new ScrollView(this);scroll.setId(0x00715002);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(16),dp(12),dp(16),dp(28));scroll.addView(body);
         Chrome.install(this,root);
         LinearLayout info=card();

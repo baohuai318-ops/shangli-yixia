@@ -246,7 +246,7 @@ public final class CxSubmitActivity extends Activity {
                         draftCleared=true;draftDirty=false;keptDrafts.clear();CxNativeDrafts.clearWork(this,draftScope,key);
                         stage=Stage.STOPPED;pending=false;handler.removeCallbacksAndMessages(null);status.setText("学习通已确认提交");proceed.setEnabled(false);
                         setResult(RESULT_OK,new Intent().putExtra("submitted",true).putExtra("status",o.optString("status")));
-                        new AssignmentChrome.Dialog(this).setTitle("作业已提交").setPositiveButton("完成",(d,n)->finish()).show();return;
+                        DetailMotion.confirmed(this,!statusOnly&&!recovery);return;
                     }
                     if(statusOnly&&"draft".equals(state)){fail("学习通当前显示已暂存草稿，尚未正式提交。");return;}
                     if(statusOnly&&"not-submitted".equals(state)){fail("学习通当前显示未提交，可能仍有自动保存的草稿；不会重复写入。");return;}

@@ -219,7 +219,7 @@ public final class SchoolSubmitActivity extends Activity {
     }
     private void verifiedReceipt(){
         if(stopped)return;stopped=true;SubmissionJournal.put(this,submissionKey,"VERIFIED");status.setText("学校已确认作业交付");setResult(RESULT_OK,new Intent().putExtra("submitted",true));send.setEnabled(false);
-        new AssignmentChrome.Dialog(this).setTitle("作业已提交").setPositiveButton("完成",(d,n)->finish()).show();
+        DetailMotion.confirmed(this,sending);
     }
     private void fail(String note){if(stopped)return;stopped=true;ready=false;send.setEnabled(false);status.setText(note);handler.removeCallbacksAndMessages(null);}
     @Override protected void onDestroy(){stopped=true;handler.removeCallbacksAndMessages(null);if(web!=null){web.stopLoading();web.destroy();}super.onDestroy();}

@@ -14,6 +14,7 @@ final class Forecast {
     private final AcademicTerm now=AcademicTerm.now();
     private final List<Entry> entries=new ArrayList<>();
     private final TextView[] metrics=new TextView[3];
+    private final DetailMotion.Metric[] movingMetrics=new DetailMotion.Metric[3];
     private static class Entry {
         String name; AcademicTerm term; double credits,points;
         int score=-1; boolean official; String officialGrade="";
@@ -39,7 +40,7 @@ final class Forecast {
             LinearLayout b=column();b.setBackground(shape(i==0?R.color.accent:R.color.tint,22));b.setPadding(dp(9),dp(12),dp(9),dp(12));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(i>0)lp.leftMargin=dp(6);overview.addView(b,lp);
             int color=i==0?R.color.on_primary:R.color.accent;text(b,labels[i],12,color,true).setGravity(Gravity.CENTER);
-            metrics[i]=text(b,"—",28,color,true);metrics[i].setGravity(Gravity.CENTER);
+            metrics[i]=text(b,"—",28,color,true);metrics[i].setGravity(Gravity.CENTER);movingMetrics[i]=new DetailMotion.Metric(metrics[i]);
         }
         // Grades are only official grade-query rows. The cultivation plan is only used to infer unique credits.
         Set<String> known=new HashSet<>(),current=new HashSet<>();
@@ -129,6 +130,6 @@ final class Forecast {
     private void refresh(){
         GradeMath period=new GradeMath(),year=new GradeMath(),all=new GradeMath();
         for(Entry e:entries){all.add(e.credits,e.points);if(e.term!=null&&e.term.year()==now.year())year.add(e.credits,e.points);if(now.equals(e.term))period.add(e.credits,e.points);}
-        metrics[0].setText(period.mean());metrics[1].setText(year.mean());metrics[2].setText(all.mean());
+        movingMetrics[0].set(period.mean());movingMetrics[1].set(year.mean());movingMetrics[2].set(all.mean());
     }
 }
