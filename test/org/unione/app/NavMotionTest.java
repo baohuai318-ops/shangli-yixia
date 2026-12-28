@@ -39,6 +39,16 @@ public final class NavMotionTest {
         for(int i=0;i<24;i++)fast.advance(1.0/120);
         close(sixty.position(),fast.position(),.00001f,"refresh-rate independent position");
         close(sixty.velocity(),fast.velocity(),.00001f,"refresh-rate independent velocity");
+        NavMotion drag=new NavMotion(5);
+        drag.snapTo(2);drag.dragTo(2.6f);close(drag.position(),2.6f,.00001f,"drag position follows hand exactly");
+        drag.dragTo(9);close(drag.position(),4,0,"drag respects end boundary");
+        drag.dragTo(-1);close(drag.position(),0,0,"drag respects start boundary");
+        drag.dragTo(1.6f);drag.releaseTo(2,2.4f);
+        close(drag.position(),1.6f,.00001f,"release starts where finger lifted");close(drag.velocity(),2.4f,.00001f,"release inherits momentum");
+        drag.advance(.016);check(drag.position()>1.6f,"release moves toward target");
+        float captured=drag.position();drag.dragTo(captured);close(drag.position(),captured,0,"animation can be interrupted without a jump");
+        drag.releaseTo(1,0);for(int i=0;i<60;i++)drag.advance(1.0/120);
+        close(drag.position(),1,.005f,"cancel returns to selected tab");
         System.out.println("NavMotionTest: "+checks+" passed");
     }
 }

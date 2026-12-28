@@ -85,7 +85,9 @@ final class FoxPanel extends ScrollView {
     static class Runner extends View{
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path path=new Path();
+        private boolean running=true;
         Runner(Activity a){super(a);}
+        void setRunning(boolean value){if(running!=value){running=value;invalidate();}}
         void oval(Canvas c,int color,float x,float y,float w,float h){
             p.setColor(color);c.drawOval(x-w,y-h,x+w,y+h,p);
         }
@@ -98,7 +100,7 @@ final class FoxPanel extends ScrollView {
             oval(c,0xff55334a,1,20,5,3);c.restore();
         }
         @Override protected void onDraw(Canvas c){
-            boolean move=ValueAnimator.areAnimatorsEnabled()&&isShown()&&getWindowVisibility()==VISIBLE;
+            boolean move=running&&ValueAnimator.areAnimatorsEnabled()&&isShown()&&getWindowVisibility()==VISIBLE;
             double t=move?android.os.SystemClock.uptimeMillis()%660/660.0:0.10;
             float k=(float)Math.sin(t*Math.PI*2),bounce=4*k*k;
             c.scale(getWidth()/210f,getHeight()/116f);

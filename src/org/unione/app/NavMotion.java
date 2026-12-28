@@ -10,6 +10,8 @@ final class NavMotion {
     NavMotion(int count){this.count=count;}
     void retarget(int index){target=bound(index);if(Double.isNaN(position))snapTo(target);}
     void snapTo(int index){target=bound(index);position=target;velocity=0;}
+    void dragTo(float index){position=Math.max(0,Math.min(count-1,index));velocity=0;}
+    void releaseTo(int index,float cellsPerSecond){target=bound(index);velocity=cellsPerSecond;}
     private int bound(int index){return Math.max(0,Math.min(count-1,index));}
     void advance(double seconds){
         if(settled()||seconds<=0)return;
