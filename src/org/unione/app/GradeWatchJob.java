@@ -406,7 +406,7 @@ public final class GradeWatchJob extends JobService {
                 AcademicTerm observed=Forecast.term(raw);if(observed==null)continue;
                 JSONObject row=clean(raw,observed);if(row==null)continue;
                 String k=identity(row);
-                if(!duplicate.contains(k)&&(raw.optLong("observedAt")>foregroundAt||!combined.containsKey(k))){
+                if(!duplicate.contains(k)&&GradeAttempts.mergeWatchObservation(records.has("updated-grades"),foregroundAt,raw.optLong("observedAt"),combined.containsKey(k))){
                     combined.put(k,GradeAttempts.newerObservation(combined.get(k),row));
                 }
             }

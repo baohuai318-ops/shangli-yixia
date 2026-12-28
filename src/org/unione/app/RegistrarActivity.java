@@ -538,6 +538,7 @@ public final class RegistrarActivity extends Activity {
         AcademicTerm t=Forecast.term(row);if(t==null&&kind.equals("exams")){java.time.Instant time=ExamTime.read(row.optString("time"));if(time!=null)t=AcademicTerm.at(time.atZone(AcademicTerm.SHANGHAI).toLocalDate());}return t;
     }
     static JSONArray merge(String kind,JSONArray previous,JSONArray incoming,boolean complete,String emptyTerm)throws JSONException{
+        if(kind.equals("grades"))return GradeAttempts.mergeOfficial(previous,incoming,complete);
         LinkedHashMap<String, JSONObject> records = new LinkedHashMap<>();
         java.util.Set<AcademicTerm> replace=new java.util.HashSet<>();
         if(complete&&(kind.equals("schedule")||kind.equals("exams"))){

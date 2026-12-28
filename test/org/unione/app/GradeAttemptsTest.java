@@ -78,6 +78,15 @@ public final class GradeAttemptsTest {
         JSONObject sameId=new JSONObject(next.toString()).put("courseId","A");
         check(GradeAttempts.effective(List.of(idA,sameId)).equals(List.of(sameId)));
         check(GradeAttempts.examNature("补考","补考考试").equals("补考"));
+        org.json.JSONArray snapshot=new org.json.JSONArray(List.of(fail,other)),updatedSnapshot=new org.json.JSONArray(List.of(makeup));
+        check(GradeAttempts.mergeOfficial(snapshot,updatedSnapshot,true).length()==1);
+        check(GradeAttempts.mergeOfficial(snapshot,new org.json.JSONArray(),true).length()==0);
+        check(GradeAttempts.mergeOfficial(snapshot,updatedSnapshot,false).length()==2);
+        check(GradeAttempts.isMakeup(GradeAttempts.mergeOfficial(updatedSnapshot,new org.json.JSONArray(List.of(fail)),false).getJSONObject(0)));
+        check(!GradeAttempts.mergeWatchObservation(true,100,99,false));
+        check(!GradeAttempts.mergeWatchObservation(true,100,100,false));
+        check(GradeAttempts.mergeWatchObservation(true,100,101,false));
+        check(GradeAttempts.mergeWatchObservation(false,100,99,false));
         System.out.println("GradeAttempts: "+count+" checks passed");
     }
 }

@@ -1,6 +1,7 @@
 package org.unione.app;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
 import org.json.JSONException;
 import java.math.BigDecimal;
 import java.util.*;
@@ -10,6 +11,28 @@ import java.util.*;
  */
 final class GradeAttempts {
     private GradeAttempts() {}
+    private static String cacheIdentity(JSONObject row){
+        AcademicTerm parsed=term(row);String code=row.optString("code");
+        return (code.isBlank()?row.optString("name"):code)+"/"+(parsed==null?row.optString("term"):parsed.key());
+    }
+    /** The official grades query is unfiltered by year and semester. Only a
+     * complete response can replace its prior full snapshot; partial results
+     * preserve previous records, including confirmed makeup evidence. */
+    static JSONArray mergeOfficial(JSONArray previous,JSONArray incoming,boolean complete)throws JSONException{
+        if(complete)return new JSONArray(incoming.toString());
+        LinkedHashMap<String,JSONObject> result=new LinkedHashMap<>();
+        if(previous!=null)for(int i=0;i<previous.length();i++){
+            JSONObject row=previous.getJSONObject(i);result.put(cacheIdentity(row),row);
+        }
+        for(int i=0;i<incoming.length();i++){
+            JSONObject row=incoming.getJSONObject(i);String key=cacheIdentity(row);
+            result.put(key,newerObservation(result.get(key),row));
+        }
+        return new JSONArray(result.values());
+    }
+    static boolean mergeWatchObservation(boolean haveCompleteSnapshot,long foregroundAt,long observedAt,boolean hasCourse){
+        return observedAt>foregroundAt||!haveCompleteSnapshot&&!hasCourse;
+    }
 
     private static String nature(String s) {
         return switch(s.trim()){

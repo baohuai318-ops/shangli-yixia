@@ -5,6 +5,8 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.TreeSet;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONException;
@@ -50,6 +52,65 @@ final class ScheduleTermCache {
     }
     private static String courseIdentity(JSONObject row){String code=row.optString("code");return code.isBlank()?"name:"+row.optString("name"):"code:"+code;}
     private static boolean pending(JSONObject row){return "待排课".equals(row.optString("meeting"));}
+    private static boolean sameSlot(JSONObject a,JSONObject b){
+        String code=a.optString("code"),name=a.optString("name");
+        if(code.isBlank()||!code.equals(b.optString("code"))||name.isBlank()||!name.equals(b.optString("name"))||!java.util.Objects.equals(term(a),term(b)))return false;
+        for(String field:List.of("courseId","classId")){
+            String left=a.optString(field),right=b.optString(field);
+            if(!left.isBlank()&&!right.isBlank()&&!left.equals(right))return false;
+        }
+        String am=a.optString("meeting"),bm=b.optString("meeting");
+        Agenda.Slot as=Agenda.parse(am),bs=Agenda.parse(bm);
+        return as!=null&&as.equals(bs)&&am.length()>=2&&bm.length()>=2&&am.substring(0,2).equals(bm.substring(0,2));
+    }
+    private static TreeSet<Integer> verifiedWeeks(JSONObject row){
+        TreeSet<Integer> weeks=new TreeSet<>();
+        String meeting=row.optString("meeting");int end=meeting.indexOf('节');
+        if(end<0||!Agenda.validWeeks(meeting.substring(end+1).trim()))return weeks;
+        for(int i=1;i<=30;i++)if(Agenda.occurs(meeting,i))weeks.add(i);
+        return weeks;
+    }
+    private static JSONObject restrictWeeks(JSONObject row,Set<Integer> remaining)throws JSONException{
+        String meeting=row.optString("meeting");int end=meeting.indexOf('节');
+        StringBuilder label=new StringBuilder();int start=-1,last=-1;
+        for(int i:new TreeSet<>(remaining)){
+            if(start<0){start=last=i;continue;}
+            if(i==last+1){last=i;continue;}
+            if(label.length()>0)label.append(',');
+            label.append(start);if(last!=start)label.append('-').append(last);label.append('周');
+            start=last=i;
+        }
+        if(start>0){if(label.length()>0)label.append(',');label.append(start);if(last!=start)label.append('-').append(last);label.append('周');}
+        return new JSONObject(row.toString()).put("meeting",meeting.substring(0,end+1)+" "+label);
+    }
+    // On a partial refresh, a new verified room supersedes only the exact
+    // matching course/slot/weeks. Preserve other weeks and do not replace
+    // a known room with an empty room or resolve conflicting fresh rooms by guessing.
+    private static void mergePartialMeeting(LinkedHashMap<String,JSONObject> rows,JSONArray fresh,JSONObject row)throws JSONException{
+        TreeSet<Integer> weeks=verifiedWeeks(row),original=new TreeSet<>(weeks);
+        if(weeks.isEmpty()){rows.putIfAbsent(key(row),row);return;}
+        String room=row.optString("room");
+        for(int i=0;i<fresh.length();i++){
+            JSONObject other=fresh.getJSONObject(i);
+            if(other==row||!sameSlot(row,other))continue;
+            String otherRoom=other.optString("room");
+            if(!otherRoom.isBlank()&&(room.isBlank()||!room.equals(otherRoom)))weeks.removeAll(verifiedWeeks(other));
+        }
+        if(weeks.isEmpty())return;
+        for(var entry:new ArrayList<>(rows.entrySet())){
+            JSONObject old=entry.getValue();if(!sameSlot(row,old))continue;
+            TreeSet<Integer> oldWeeks=verifiedWeeks(old);
+            if(oldWeeks.isEmpty())continue;
+            if(room.isBlank()&&!old.optString("room").isBlank()){weeks.removeAll(oldWeeks);continue;}
+            if(java.util.Collections.disjoint(oldWeeks,weeks))continue;
+            oldWeeks.removeAll(weeks);rows.remove(entry.getKey());
+            if(!oldWeeks.isEmpty()){JSONObject remainder=restrictWeeks(old,oldWeeks);rows.put(key(remainder),remainder);}
+        }
+        if(!weeks.isEmpty()){
+            JSONObject visible=weeks.equals(original)?row:restrictWeeks(row,weeks);
+            rows.putIfAbsent(key(visible),visible);
+        }
+    }
     static boolean apply(JSONObject cache,JSONObject capture,AcademicTerm requested,AcademicTerm current,long now)throws JSONException{
         if(requested==null||current==null||!"schedule".equals(capture.optString("kind"))||
                 !requested.key().equals(capture.optString("term")))return false;
@@ -79,7 +140,7 @@ final class ScheduleTermCache {
             JSONObject row=received.getJSONObject(i);
             // A partial result cannot replace known meetings with a less specific pending placeholder.
             if(!complete&&pending(row)&&confirmed.contains(courseIdentity(row)))continue;
-            if(complete)rows.put(key(row),row);else rows.putIfAbsent(key(row),row);
+            if(complete)rows.put(key(row),row);else if(Agenda.parse(row.optString("meeting"))!=null)mergePartialMeeting(rows,received,row);else rows.putIfAbsent(key(row),row);
         }
         JSONObject states=cache.optJSONObject("schedule-states");if(states==null)states=new JSONObject();
         states.put(requested.key(),new JSONObject().put("state",state).put("updated",now));

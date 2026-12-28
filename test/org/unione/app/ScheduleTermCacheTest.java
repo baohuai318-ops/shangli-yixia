@@ -68,6 +68,24 @@ public final class ScheduleTermCacheTest {
         ok(termCount(cache,spring)==1);
         ok(cache.getJSONObject("schedule-states").getJSONObject(spring.key()).getString("state").equals("partial"));
         ok(termCount(cache,fall)==1&&termCount(cache,old)==1);
+        JSONObject moved=new JSONObject();
+        JSONObject oldRoom=row(fall,"Same course","周一 第1-2节 3-18周").put("room","T101");
+        JSONObject newRoom=new JSONObject(oldRoom.toString()).put("room","T202");
+        ok(ScheduleTermCache.apply(moved,capture(fall,true,oldRoom),fall,fall,200));
+        ok(ScheduleTermCache.apply(moved,capture(fall,false,newRoom),fall,fall,201));
+        ok(moved.getJSONArray("schedule").length()==1&&moved.getJSONArray("schedule").getJSONObject(0).getString("room").equals("T202"));
+        JSONObject oneWeek=new JSONObject(oldRoom.toString()).put("meeting","周一 第1-2节 6周").put("room","T202");
+        ok(ScheduleTermCache.apply(moved,capture(fall,true,oldRoom),fall,fall,202));
+        ok(ScheduleTermCache.apply(moved,capture(fall,false,oneWeek),fall,fall,203));
+        int weekSix=0,otherWeeks=0;
+        for(int i=0;i<moved.getJSONArray("schedule").length();i++){
+            JSONObject item=moved.getJSONArray("schedule").getJSONObject(i);
+            if(Agenda.occurs(item.optString("meeting"),6)){weekSix++;ok(item.getString("room").equals("T202"));}
+            if(Agenda.occurs(item.optString("meeting"),7)){otherWeeks++;ok(item.getString("room").equals("T101"));}
+        }
+        ok(weekSix==1&&otherWeeks==1);
+        ok(ScheduleTermCache.apply(moved,capture(fall,false,new JSONObject(oneWeek.toString()).put("room","")),fall,fall,204));
+        ok(moved.getJSONArray("schedule").length()==2);
         System.out.println("ScheduleTermCacheTest: "+checks+" checks passed");
     }
 }
