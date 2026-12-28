@@ -17,7 +17,7 @@ import java.util.*;
 import static org.unione.app.SyncState.*;
 
 /** Native assignment summary and a clearly local-only draft. No unverified submit endpoint. */
-public final class AssignmentActivity extends Activity {
+public final class AssignmentActivity extends CardActivity {
     static final String PREFS="assignment-drafts";
     private static final int PICK=601;
     private final List<Uri> pictures=new ArrayList<>();
@@ -26,8 +26,8 @@ public final class AssignmentActivity extends Activity {
     private EditText text; private TextView description,statusView; private static final int DETAIL=602;
     private ScrollView scroll;
     private LinearLayout body,attachments,teacherAttachments,draftPanel;private boolean statusRefreshing,statusBackgroundFailed;private Button statusRefreshButton;
-    static void open(Activity a,Source source,Item item,String cxTermKey){
-        a.startActivityForResult(new Intent(a,AssignmentActivity.class)
+    static void open(Activity a,View from,Source source,Item item,String cxTermKey){
+        launch(a,from,new Intent(a,AssignmentActivity.class)
             .putExtra("source",source.name()).putExtra("identity",item.id())
             .putExtra("course",item.course()).putExtra("title",item.title()).putExtra("detailUrl",item.detailUrl()).putExtra("officialUrl",item.officialUrl())
             .putExtra("deadline",item.deadline()==null?"截止时间未知":
@@ -76,7 +76,7 @@ public final class AssignmentActivity extends Activity {
         key=key(source,i.getStringExtra("identity"));
         drafts=getSharedPreferences(PREFS,MODE_PRIVATE);
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(getColor(R.color.paper));
-        button(root,"‹ 返回",this::finish);
+        button(root,"‹ 返回",this::returnToCard);
         scroll=new ScrollView(this);scroll.setId(0x00715002);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(16),dp(12),dp(16),dp(28));scroll.addView(body);
         Chrome.install(this,root);

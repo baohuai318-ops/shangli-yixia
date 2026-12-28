@@ -9,7 +9,8 @@ import android.widget.*;
 import org.json.*;
 import java.util.*;
 
-public class DetailActivity extends Activity {
+public class DetailActivity extends CardActivity {
+    public static final class FromCard extends DetailActivity {}
     LinearLayout root,toolbar,content;
     private boolean animateProgress;private ScrollView scroll;
     static void open(Activity a,String title,String type,JSONObject... data){
@@ -18,8 +19,12 @@ public class DetailActivity extends Activity {
         a.startActivity(i);a.overridePendingTransition(R.anim.push,android.R.anim.fade_out);
     }
     static void lines(Activity a,String title,List<String> items){
-        Intent i=new Intent(a,DetailActivity.class).putExtra("title",title).putExtra("type","list")
+        linesFrom(a,null,title,items);
+    }
+    static void linesFrom(Activity a,View from,String title,List<String> items){
+        Intent i=new Intent(a,from==null?DetailActivity.class:FromCard.class).putExtra("title",title).putExtra("type","list")
             .putStringArrayListExtra("items",new ArrayList<>(items));
+        if(from!=null){launch(a,from,i,-1);return;}
         a.startActivity(i);a.overridePendingTransition(R.anim.push,android.R.anim.fade_out);
     }
     static void choose(Activity a,String title,int req,String[] names,boolean[] active,String[] ids){
@@ -73,7 +78,7 @@ public class DetailActivity extends Activity {
         super.onCreate(state);animateProgress=state==null;
         root=column();root.setBackgroundColor(getColor(R.color.paper));
         toolbar=new LinearLayout(this);toolbar.setGravity(Gravity.CENTER_VERTICAL);toolbar.setMinimumHeight(dp(56));root.addView(toolbar,-1,-2);
-        button(R.drawable.back,"返回",this::finish);
+        button(R.drawable.back,"返回",this::returnToCard);
         TextView title=label(getIntent().getStringExtra("title"),20,R.color.ink);
         title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         toolbar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
@@ -167,5 +172,5 @@ public class DetailActivity extends Activity {
             });
         }
     }
-    @Override public void finish(){super.finish();overridePendingTransition(android.R.anim.fade_in,R.anim.pop);}
+    @Override public void finish(){super.finish();if(!(this instanceof FromCard))overridePendingTransition(android.R.anim.fade_in,R.anim.pop);}
 }

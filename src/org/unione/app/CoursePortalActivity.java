@@ -12,7 +12,7 @@ import java.util.concurrent.*;
 import static org.unione.app.SyncState.Source;
 
 /** Explicitly opened, native read-only course portal; no background roster or activity harvesting. */
-public class CoursePortalActivity extends Activity {
+public class CoursePortalActivity extends CardActivity {
     public static class School extends CoursePortalActivity{}
     public static class Chaoxing extends CoursePortalActivity{}
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -23,7 +23,7 @@ public class CoursePortalActivity extends Activity {
         ownerProof=school?boundOwner():"";cxScope=school?"":CxNativeDrafts.scope(this);if(!authorized()){finish();return;}session=CoursePortalReader.session(url);if(school){registrarSession=android.webkit.CookieManager.getInstance().getCookie(RegistrarDirect.MENU);userAgent=android.webkit.WebSettings.getDefaultUserAgent(this);}
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(getColor(R.color.paper));
         LinearLayout header=new LinearLayout(this);header.setOrientation(1);header.setPadding(dp(18),dp(12),dp(18),dp(10));root.addView(header);
-        TextView back=text("‹  返回",16,R.color.accent);back.setOnClickListener(v->finish());header.addView(back);
+        TextView back=text("‹  返回",16,R.color.accent);back.setOnClickListener(v->returnToCard());header.addView(back);
         TextView title=text(name,24,R.color.ink);title.setTypeface(null,Typeface.BOLD);title.setPadding(0,dp(12),0,dp(4));header.addView(title);
         subtitle=text(school?"一网畅学 · 课程详情":"学习通 · 课程详情",14,R.color.muted);header.addView(subtitle);
         LinearLayout tabs=new LinearLayout(this);tabs.setOrientation(1);root.addView(tabs);tabs.setPadding(dp(12),0,dp(12),dp(6));

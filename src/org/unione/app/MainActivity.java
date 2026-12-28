@@ -732,15 +732,17 @@ public class MainActivity extends Activity {
         parent.addView(body,new LinearLayout.LayoutParams(-1,-2));
         content.run();body=parent;space(12);
     }
-    private TextView touch(String title,int size,int color,Runnable click){
+    private TextView touch(String title,int size,int color,Runnable click){return cardTouch(title,size,color,x->click.run());}
+    private TextView cardTouch(String title,int size,int color,View.OnClickListener click){
         TextView v=label(title,size,color,true);v.setGravity(Gravity.CENTER);
         v.setMinimumHeight(dp(44));v.setFocusable(true);
-        v.setBackground(ripple(Color.TRANSPARENT,dp(12)));v.setOnClickListener(x->click.run());return v;
+        v.setBackground(ripple(Color.TRANSPARENT,dp(12)));v.setOnClickListener(click);return v;
     }
-    private void link(String title,String detail,Runnable click){
+    private void link(String title,String detail,Runnable click){cardLink(title,detail,x->click.run());}
+    private void cardLink(String title,String detail,View.OnClickListener click){
         LinearLayout row=new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(56));row.setPadding(dp(16),dp(8),dp(16),dp(8));
-        row.setBackground(ripple(getColor(R.color.surface),dp(20)));row.setOnClickListener(x->click.run());row.setFocusable(true);
+        row.setBackground(ripple(getColor(R.color.surface),dp(20)));row.setOnClickListener(click);row.setFocusable(true);
         boolean stack=getResources().getConfiguration().fontScale>1.3f && getResources().getConfiguration().screenWidthDp<410;
         if(stack) row.setOrientation(LinearLayout.VERTICAL);
         row.addView(label(title,16,INK,true),new LinearLayout.LayoutParams(stack?-1:0,-2,stack?0:1));
@@ -908,10 +910,10 @@ public class MainActivity extends Activity {
         semesterGrid=false;scheduleTerm=TeachingCalendar.termFor(d);
         TeachingCalendar.TermWeeks bounds=timetableBounds(courseTerm());courseWeek=bounds==null?0:bounds.nearestWeek(d);select(1);
     }
-    private void daySheet(LocalDate d,boolean all){
+    private void daySheet(View from,LocalDate d,boolean all){
         List<String> lines=new ArrayList<>();
         for(JSONObject r:scheduled(courseTerm(),d,all))lines.add(r.optString("name")+"\n"+slot(r).time()+"  ·  "+room(r)+"\n"+weekly(r));
-        DetailActivity.lines(this,(all?"":d.format(DateTimeFormatter.ofPattern("M月d日  ")))+"周"+"一二三四五六日".charAt(d.getDayOfWeek().getValue()-1)+"课表",lines);
+        DetailActivity.linesFrom(this,from,(all?"":d.format(DateTimeFormatter.ofPattern("M月d日  ")))+"周"+"一二三四五六日".charAt(d.getDayOfWeek().getValue()-1)+"课表",lines);
     }
     private JSONObject scheduleState(AcademicTerm term){
         JSONObject states=records.optJSONObject("schedule-states");
@@ -950,7 +952,7 @@ public class MainActivity extends Activity {
             JSONArray roster;try{roster=new JSONArray(data.settings.getString("work-roster-"+source.name()+"-"+AcademicTerm.now().key(),"[]"));}catch(JSONException invalid){continue;}if(roster.length()==0)continue;section(name(source));Set<String> seen=new HashSet<>();
             for(int i=0;i<roster.length();i++){JSONObject course=roster.optJSONObject(i);if(course==null)continue;String url=course.optString("url"),title=course.optString("course");if(url.isBlank()||title.isBlank()||!seen.add(url))continue;count++;
                 Class<?> detail=source==Source.USST?CoursePortalActivity.School.class:CoursePortalActivity.Chaoxing.class;
-                link(title,"课程详情",()->startActivity(new Intent(this,detail).putExtra("courseUrl",url).putExtra("courseName",title).putExtra("term",AcademicTerm.now().key())));
+                cardLink(title,"课程详情",v->CardActivity.launch(this,v,new Intent(this,detail).putExtra("courseUrl",url).putExtra("courseName",title).putExtra("term",AcademicTerm.now().key()),-1));
             }
         }
         if(count==0)link("同步本学期课程","账号管理",()->open(4,1));
@@ -1021,7 +1023,7 @@ public class MainActivity extends Activity {
             grid.addView(col,new LinearLayout.LayoutParams(0,-2,1));
             boolean current=!all&&today().equals(d);
             if(current)col.setBackground(ripple(getColor(R.color.calendar_active),dp(12)));
-            TextView date=touch("周"+"一二三四五六日".charAt(i)+(all?"":"\n"+d.format(DateTimeFormatter.ofPattern("M/d"))),12,current?ACCENT:INK,()->daySheet(d,all));
+            TextView date=cardTouch("周"+"一二三四五六日".charAt(i)+(all?"":"\n"+d.format(DateTimeFormatter.ofPattern("M/d"))),12,current?ACCENT:INK,x->daySheet(x,d,all));
             date.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
             col.addView(date,-1,top);
             List<JSONObject> rows=scheduled(term,d,all);
@@ -1038,7 +1040,7 @@ public class MainActivity extends Activity {
                 }
                 String name=r.optString("name");
                 String display=count>1?name+"\n等 "+count+" 门":name+"\n"+room(r);
-                TextView v=touch(display,12,INK,()->daySheet(d,all));
+                TextView v=cardTouch(display,12,INK,x->daySheet(x,d,all));
                 v.setContentDescription(display+"  "+weekly(r));
                 v.setOnLongClickListener(anchor->CardQuickActions.show(this,anchor,name,display+"  "+weekly(r),v::performClick));
                 v.setPadding(dp(2),dp(4),dp(2),dp(4));
@@ -1258,7 +1260,7 @@ public class MainActivity extends Activity {
                 card.addView(label(r.optString("grade","—"),26,getColor(R.color.grade_blue),true));
                 card.addView(label(r.optString("credit","—")+" 学分 · "+(r.has("effectiveGpa")?num(GradeAttempts.effectivePoints(r))+" 绩点(换算)":r.optString("gpa","—")+" 绩点"),12,MUTED,false));
                 card.addView(label(semester(r.optString("term")),12,MUTED,false));
-                card.setOnClickListener(v->DetailActivity.lines(this,r.optString("name"),List.of("正式成绩  "+r.optString("grade","—"),"学分  "+r.optString("credit","—"),"绩点  "+(r.has("effectiveGpa")?num(GradeAttempts.effectivePoints(r))+" (换算)":r.optString("gpa","—")),"学期  "+semester(r.optString("term")))));
+                card.setOnClickListener(v->DetailActivity.linesFrom(this,v,r.optString("name"),List.of("正式成绩  "+r.optString("grade","—"),"学分  "+r.optString("credit","—"),"绩点  "+(r.has("effectiveGpa")?num(GradeAttempts.effectivePoints(r))+" (换算)":r.optString("gpa","—")),"学期  "+semester(r.optString("term")))));
             }
         }
     }
@@ -1510,7 +1512,7 @@ public class MainActivity extends Activity {
             String state=switch(item.submission()){case SUBMITTED->"已提交";case NOT_SUBMITTED->"未提交";case UNKNOWN->"提交状态未知";};
             textColumn.addView(label(state,13,switch(item.submission()){case SUBMITTED->getColor(R.color.secondary);case NOT_SUBMITTED->getColor(overdue?R.color.warning:R.color.exam_mark);case UNKNOWN->MUTED;},false));
         }
-        TextView details=touch("详情",14,ACCENT,()->{if(item.readOnly()){DetailActivity.lines(this,item.title(),List.of(item.course(),item.deadline()==null?"截止时间未知":(item.deadlineEstimated()?"约截止 ":"截止 ")+TIME.format(item.deadline()),"已读取平台待办；正文及应用内提交入口尚未确认。"));}else if(!item.notice())AssignmentActivity.open(this,source,item,source==Source.CHAOXING&&!CourseTermMatcher.names(currentCourseNames()).isEmpty()&&CourseTermMatcher.names(currentCourseNames()).contains(CourseTermMatcher.name(item.course()))&&belongsTo(item,AcademicTerm.now())?AcademicTerm.now().key():"");else DetailActivity.lines(this,item.title(),List.of(item.course(),"课程通知 · "+name(source)));});
+        TextView details=touch("详情",14,ACCENT,()->{if(item.readOnly()){DetailActivity.linesFrom(this,row,item.title(),List.of(item.course(),item.deadline()==null?"截止时间未知":(item.deadlineEstimated()?"约截止 ":"截止 ")+TIME.format(item.deadline()),"已读取平台待办；正文及应用内提交入口尚未确认。"));}else if(!item.notice())AssignmentActivity.open(this,row,source,item,source==Source.CHAOXING&&!CourseTermMatcher.names(currentCourseNames()).isEmpty()&&CourseTermMatcher.names(currentCourseNames()).contains(CourseTermMatcher.name(item.course()))&&belongsTo(item,AcademicTerm.now())?AcademicTerm.now().key():"");else DetailActivity.linesFrom(this,row,item.title(),List.of(item.course(),"课程通知 · "+name(source)));});
         details.setContentDescription(item.notice()?"通知详情":"作业详情");details.setPadding(dp(14),0,dp(14),0);details.setBackground(ripple(getColor(R.color.tint),dp(22)));
         LinearLayout.LayoutParams btn=new LinearLayout.LayoutParams(-2,-2);btn.leftMargin=dp(10);row.addView(details,btn);
         row.setOnLongClickListener(anchor->CardQuickActions.show(this,anchor,item.title(),item.course()+"  "+item.title(),details::performClick));
