@@ -30,7 +30,7 @@ final class HomeLayout {
         Runnable render=new Runnable(){public void run(){rows.removeAllViews();for(int i=0;i<ordered.size();i++){
             Module module=ordered.get(i);int index=i;
             LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(Math.round(48*a.getResources().getDisplayMetrics().density));
-            Switch toggle=new Switch(a);toggle.setText(module.title);Chrome.type(toggle,15);toggle.setChecked(!hidden.contains(module.name()));toggle.setOnCheckedChangeListener((v,on)->{if(on)hidden.remove(module.name());else hidden.add(module.name());});row.addView(toggle,new LinearLayout.LayoutParams(0,-2,1));
+            Switch toggle=new JellySwitch(a,"home:"+module.name());toggle.setText(module.title);Chrome.type(toggle,15);toggle.setChecked(!hidden.contains(module.name()));toggle.setOnCheckedChangeListener((v,on)->{if(on)hidden.remove(module.name());else hidden.add(module.name());});row.addView(toggle,new LinearLayout.LayoutParams(0,-2,1));
             for(int step:new int[]{-1,1}){Button button=ButtonChrome.create(a,step<0?"\u2191":"\u2193",ButtonChrome.Role.TINT);button.setContentDescription(module.title+(step<0?"\u4e0a\u79fb":"\u4e0b\u79fb"));button.setEnabled(index+step>=0&&index+step<ordered.size());button.setOnClickListener(v->{Collections.swap(ordered,index,index+step);run();});row.addView(button,new LinearLayout.LayoutParams(-2,-2));}
             rows.addView(row);
         }}};render.run();

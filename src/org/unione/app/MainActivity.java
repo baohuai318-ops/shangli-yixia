@@ -1209,7 +1209,7 @@ public class MainActivity extends Activity {
         rankOverview();
         List<JSONObject> a=list("grades");
         a.sort(Comparator.comparing((JSONObject r)->r.optString("term")).reversed());
-        Switch estimate=new Switch(this);estimate.setText("预估加权绩点");estimate.setTextColor(INK);
+        Switch estimate=new JellySwitch(this,"grades:estimate");estimate.setText("预估加权绩点");estimate.setTextColor(INK);
         estimate.setChecked(projecting);estimate.setTextSize(16);estimate.setTypeface(null,1);
         estimate.setPadding(dp(16),dp(12),dp(16),dp(12));estimate.setBackground(ripple(getColor(R.color.surface),dp(16)));
         body.addView(estimate,-1,-2);
@@ -1593,7 +1593,7 @@ public class MainActivity extends Activity {
         link("\u9996\u9875\u5e03\u5c40","\u8c03\u6574",()->HomeLayout.edit(this,data.settings));
         ReminderSettings.renderTimetable(this,body,data.settings,start(),()->{courseWeek=0;updateAlarms();show();});
         if(android.os.Build.VERSION.SDK_INT>=33){
-            Switch recents=new Switch(this);recents.setText("\u9690\u85cf\u540e\u53f0\u4efb\u52a1\u9884\u89c8");recents.setTextColor(INK);Chrome.type(recents,16);
+            Switch recents=new JellySwitch(this,"settings:recents");recents.setText("\u9690\u85cf\u540e\u53f0\u4efb\u52a1\u9884\u89c8");recents.setTextColor(INK);Chrome.type(recents,16);
             recents.setPadding(0,dp(10),0,dp(10));recents.setChecked(SensitiveValue.hideRecents(this));
             recents.setOnCheckedChangeListener((button,on)->{boolean stored=SensitiveValue.chooseRecents(this,on);if(stored!=on){recents.setChecked(stored);Toast.makeText(this,"\u672a\u80fd\u4fdd\u5b58\u663e\u793a\u8bbe\u7f6e",Toast.LENGTH_SHORT).show();}});
             body.addView(recents);note("\u5728\u591a\u4efb\u52a1\u754c\u9762\u9690\u85cf\u5e94\u7528\u9884\u89c8\uff0c\u4e0d\u5f71\u54cd\u6b63\u5e38\u622a\u56fe\u3002");
@@ -1611,7 +1611,7 @@ public class MainActivity extends Activity {
         link("隐私政策","查看",()->PrivacyPolicy.show(this));
         if(Telemetry.available(this)){
 
-            Switch stats=new Switch(this);stats.setText(Telemetry.LABEL);stats.setTextSize(16);stats.setPadding(0,dp(10),0,dp(10));
+            Switch stats=new JellySwitch(this,"settings:stats");stats.setText(Telemetry.LABEL);stats.setTextSize(16);stats.setPadding(0,dp(10),0,dp(10));
             stats.setChecked(Telemetry.enabled(this));
             stats.setOnCheckedChangeListener((button,on)->Telemetry.choose(this,on));body.addView(stats);
             note("默认开启，每日匿名统计活跃安装及版本，可随时关闭");
@@ -1633,7 +1633,7 @@ public class MainActivity extends Activity {
         serviceRow(services, "统一认证", "ids6.usst.edu.cn");
         space(20);
         rule();
-        Switch background=new Switch(this);background.setText("后台自动更新");background.setTextSize(16);background.setPadding(0,dp(10),0,dp(10));
+        Switch background=new JellySwitch(this,"settings:background");background.setText("后台自动更新");background.setTextSize(16);background.setPadding(0,dp(10),0,dp(10));
         background.setChecked(data.settings.getBoolean("background-auto-update",false));
         background.setOnCheckedChangeListener((button,on)->{
             data.settings.edit().putBoolean("background-update-asked",true).putBoolean("background-auto-update",on).putBoolean(GradeWatchJob.CONFIG,on).apply();if(on&&!Reminders.allowed(this)&&android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},87);updateAlarms();

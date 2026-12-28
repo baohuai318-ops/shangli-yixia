@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.provider.CalendarContract;
 import android.view.Gravity;
@@ -52,10 +51,9 @@ final class ReminderSettings {
     private static Button button(Activity a,String label,Runnable action){Button b=ButtonChrome.create(a,label,ButtonChrome.Role.TINT);b.setOnClickListener(v->action.run());return b;}
     private static void section(Activity a,LinearLayout root,String label){TextView t=text(a,label,18,R.color.ink,true);t.setPadding(0,dp(a,12),0,dp(a,8));root.addView(t);}
     private static void description(Activity a,LinearLayout root,String label){TextView t=text(a,label,13,R.color.muted,false);t.setPadding(0,dp(a,5),0,dp(a,8));root.addView(t);}
-    private static Switch toggle(Activity a,String label,boolean checked){
-        Switch s=new Switch(a);s.setText(label);Chrome.type(s,16);s.setTextColor(a.getColor(R.color.ink));
+    private static Switch toggle(Activity a,String label,boolean checked,String motionKey){
+        Switch s=new JellySwitch(a,motionKey);s.setText(label);Chrome.type(s,16);s.setTextColor(a.getColor(R.color.ink));
         s.setPadding(0,dp(a,6),0,dp(a,6));s.setChecked(checked);
-        s.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{a.getColor(R.color.accent),a.getColor(R.color.surface)}));
         return s;
     }
     private static void separator(Activity a,LinearLayout group){View v=new View(a);v.setBackgroundColor(a.getColor(R.color.rule));group.addView(v,-1,Math.max(1,dp(a,1)));}
@@ -63,7 +61,7 @@ final class ReminderSettings {
     private static TextView value(Activity a,String value){TextView t=text(a,value,14,R.color.muted,false);t.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);t.setPadding(dp(a,12),dp(a,4),0,dp(a,4));return t;}
     private static void switchRow(Activity a,LinearLayout group,String label,boolean checked,java.util.function.Consumer<Boolean> action){
         LinearLayout r=row(a);TextView name=text(a,label,16,R.color.ink,false);r.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-        Switch sw=toggle(a,"",checked);sw.setContentDescription(label);r.addView(sw,new LinearLayout.LayoutParams(-2,-2));
+        Switch sw=toggle(a,"",checked,"timetable:"+label);sw.setContentDescription(label);r.addView(sw,new LinearLayout.LayoutParams(-2,-2));
         sw.setOnCheckedChangeListener((v,on)->action.accept(on));r.setOnClickListener(v->sw.setChecked(!sw.isChecked()));group.addView(r,-1,-2);
     }
     /** Grouped rows, one primary switch per reminder and time text only when enabled. */
@@ -74,7 +72,7 @@ final class ReminderSettings {
             LinearLayout labels=column(a);TextView title=text(a,kind.label,16,R.color.ink,false);labels.addView(title);
             TextView timing=text(a,leadLabel(lead(prefs,kind))+"  ›",13,R.color.accent,false);timing.setVisibility(enabled(prefs,kind)?View.VISIBLE:View.GONE);labels.addView(timing);
             labels.setPadding(0,0,dp(a,8),0);line.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-            Switch sw=toggle(a,"",enabled(prefs,kind));sw.setContentDescription(kind.label);line.addView(sw,new LinearLayout.LayoutParams(-2,-2));group.addView(line,-1,-2);
+            Switch sw=toggle(a,"",enabled(prefs,kind),"reminder:"+kind.name());sw.setContentDescription(kind.label);line.addView(sw,new LinearLayout.LayoutParams(-2,-2));group.addView(line,-1,-2);
             labels.setOnClickListener(v->{if(sw.isChecked())chooseLead(a,prefs,kind,changed);else sw.setChecked(true);});
             sw.setOnCheckedChangeListener((v,on)->{set(prefs,kind,on?priorLead(prefs,kind):0);timing.setText(leadLabel(lead(prefs,kind))+"  ›");timing.setVisibility(on?View.VISIBLE:View.GONE);changed.run();});
             if(kind!=Kind.TASK)separator(a,group);

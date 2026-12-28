@@ -352,7 +352,7 @@ public final class AttendanceActivity extends Activity {
         gap(body,12);
         LinearLayout watchBox=new LinearLayout(this);watchBox.setOrientation(LinearLayout.VERTICAL);
         watchBox.setPadding(dp(16),dp(12),dp(16),dp(12));watchBox.setBackground(rounded(R.color.surface,24));
-        watchToggle=new Switch(this);watchToggle.setText("课堂提醒");Chrome.type(watchToggle,16);
+        watchToggle=new JellySwitch(this,"attendance:watch");watchToggle.setText("课堂提醒");Chrome.type(watchToggle,16);
         watchToggle.setTextColor(getColor(R.color.ink));watchToggle.setSaveEnabled(false);
         watchBox.addView(watchToggle);
         watchLabel=text("开启后，本页每30秒检查一次，5分钟后或离开本页时停止。",12,R.color.muted,false);
