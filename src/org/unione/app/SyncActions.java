@@ -30,7 +30,10 @@ final class SyncActions {
         }else{
             row.addView(back,new LinearLayout.LayoutParams(-2,-2));
             LinearLayout.LayoutParams main=new LinearLayout.LayoutParams(0,-2,1);
-            main.setMarginStart(dp(c,8));row.addView(primary,main);
+            // Keep the weighted center slot even while the primary action is hidden.
+            android.widget.FrameLayout primarySlot=new android.widget.FrameLayout(c);
+            primarySlot.addView(primary,new android.widget.FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL));
+            main.setMarginStart(dp(c,8));row.addView(primarySlot,main);
             if(secondary!=null){
                 LinearLayout.LayoutParams side=new LinearLayout.LayoutParams(-2,-2);
                 side.setMarginStart(dp(c,8));row.addView(secondary,side);
