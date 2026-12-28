@@ -18,6 +18,7 @@ final class CampusSignIn {
     private final EditText account;
     private final EditText password;
     private final Button submit;
+    private final String connectedStatus;
     private boolean submitted;
 
     static void prepareProfile() {
@@ -35,7 +36,12 @@ final class CampusSignIn {
     }
 
     CampusSignIn(Activity activity, LinearLayout root, Runnable onSubmit) {
+        this(activity,root,onSubmit,"上海理工大学");
+    }
+
+    CampusSignIn(Activity activity, LinearLayout root, Runnable onSubmit,String connectedStatus) {
         this.activity = activity;
+        this.connectedStatus=connectedStatus;
         layout = new ScrollView(activity);
         layout.setFillViewport(true);
         layout.setVisibility(View.GONE);
@@ -154,7 +160,7 @@ final class CampusSignIn {
             if (!url.equals(web.getUrl())) return;
             if ("true".equals(result)) {
                 show(web);
-                status.setText("上海理工大学");
+                status.setText(connectedStatus);
             } else {
                 hide(web);
                 status.setText("请在学校认证页完成验证。");

@@ -54,11 +54,13 @@ public final class RegistrarActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         CampusSignIn.prepareProfile();
+        LinearLayout screen=new LinearLayout(this);
+        screen.setOrientation(LinearLayout.VERTICAL);screen.setBackgroundColor(getColor(R.color.paper));
+        FrameLayout stage=new FrameLayout(this);
+        screen.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        bar.setPadding(ButtonChrome.dp(this,12),ButtonChrome.dp(this,8),ButtonChrome.dp(this,12),ButtonChrome.dp(this,8));
+        stage.addView(root,new FrameLayout.LayoutParams(-1,-1));
         boolean startup=getIntent().getBooleanExtra("startup",false);
         back = ButtonChrome.create(this,startup?"‹ 稍后登录":"‹ 返回",ButtonChrome.Role.BACK);
         back.setOnClickListener(v -> finish());
@@ -71,32 +73,19 @@ public final class RegistrarActivity extends Activity {
         retry.setOnClickListener(v -> {
             markOwnerPending();open();
         });
-        // Keep all actions legible and tappable on narrow screens and large text.
-        boolean stack=getResources().getConfiguration().screenWidthDp<340||getResources().getConfiguration().fontScale>=1.35f;
-        if(stack){
-            LinearLayout top=new LinearLayout(this);top.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            top.addView(back,new LinearLayout.LayoutParams(0,-2,1));
-            LinearLayout.LayoutParams reauth=new LinearLayout.LayoutParams(0,-2,1);reauth.setMarginStart(ButtonChrome.dp(this,8));top.addView(retry,reauth);
-            bar.setOrientation(LinearLayout.VERTICAL);bar.addView(top,new LinearLayout.LayoutParams(-1,-2));
-            LinearLayout.LayoutParams action=new LinearLayout.LayoutParams(-1,-2);action.topMargin=ButtonChrome.dp(this,8);bar.addView(read,action);
-        }else{
-            bar.addView(back,new LinearLayout.LayoutParams(-2,-2));
-            LinearLayout.LayoutParams action=new LinearLayout.LayoutParams(0,-2,1);action.setMarginStart(ButtonChrome.dp(this,8));bar.addView(read,action);
-            LinearLayout.LayoutParams reauth=new LinearLayout.LayoutParams(-2,-2);reauth.setMarginStart(ButtonChrome.dp(this,8));bar.addView(retry,reauth);
-        }
-        root.addView(bar,new LinearLayout.LayoutParams(-1,-2));
+        screen.addView(SyncActions.footer(this,back,read,retry),new LinearLayout.LayoutParams(-1,-2));
         status = new TextView(this);
         int inset = (int)(16 * getResources().getDisplayMetrics().density);
-        status.setPadding(inset + inset / 2, 0, inset, inset / 2);
+        status.setPadding(inset + inset / 2, inset / 2, inset, inset / 2);
         status.setText("请在学校官方页面登录。");
         root.addView(status);
         progress = new SoftProgress(this);
         progress.setIndeterminate(true);
         if(fox!=null)fox.active(false); progress.setVisibility(android.view.View.GONE);
         root.addView(progress);
-        campusSignIn = new CampusSignIn(this, root, () -> {markOwnerPending();campusSignIn.submit(web, status);});
-        Chrome.install(this,root);
-        fox=new FoxPanel(this,"正在同步本科教务",status,progress);
+        campusSignIn = new CampusSignIn(this, root, () -> {markOwnerPending();campusSignIn.submit(web, status);},"连接成功-上海理工大学");
+        Chrome.install(this,screen);
+        fox=new FoxPanel(this,stage,"正在同步本科教务",status,progress);
         attachWebView();
         if (getIntent().getBooleanExtra("clear", false)) {
             CookieManager.getInstance().removeAllCookies(ignored -> {
@@ -175,7 +164,7 @@ public final class RegistrarActivity extends Activity {
                         authenticated = true;entryPending=false;entryGeneration++;
                         menuUrl = url;
                         markOwnerPending();
-                        back.setText("返回");
+                        back.setText("‹ 返回");
                     }
                     CookieManager.getInstance().flush();
                     if (authenticated) {
@@ -218,7 +207,7 @@ public final class RegistrarActivity extends Activity {
         read.setEnabled(false);
         read.setVisibility(android.view.View.GONE);
         retry.setVisibility(android.view.View.GONE);
-        status.setText("正在打开学校统一认证…");
+        status.setText("正在连接教务处…");
         entryPending=true;loginPagePresented=false;retryScheduled=false;entryAttempts=0;
         loadEntry();
     }

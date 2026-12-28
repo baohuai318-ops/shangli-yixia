@@ -37,12 +37,12 @@ public final class CampusServicesActivity extends Activity {
         super.onCreate(b);CampusSignIn.prepareProfile();electric="electric".equals(getIntent().getStringExtra("service"));
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(getColor(R.color.paper));
         LinearLayout front=new LinearLayout(this);front.setOrientation(1);front.setPadding(dp(20),dp(16),dp(20),dp(16));root.addView(front,-1,-2);
-        TextView back=text(front,"‹ 返回",16,R.color.accent);back.setOnClickListener(v->finish());
+        Button back=ButtonChrome.create(this,"‹ 返回",ButtonChrome.Role.BACK);back.setOnClickListener(v->finish());
         text(front,electric?"宿舍电费":"校园卡",28,R.color.ink);
         LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setPadding(dp(16),dp(14),dp(16),dp(14));GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(dp(24));bg.setColor(getColor(R.color.surface));box.setBackground(bg);front.addView(box,-1,-2);
         status=text(box,"正在核对校园统一认证…",17,R.color.ink);
         found=text(box,"只读检查校园卡与宿舍服务，不提交充值或读取动态消费码。",14,R.color.muted);
-        Button retry=ButtonChrome.create(this,"重新检查",ButtonChrome.Role.TINT);retry.setOnClickListener(v->open());front.addView(retry,-1,-2);
+        Button retry=ButtonChrome.create(this,"重新检查",ButtonChrome.Role.PRIMARY);retry.setOnClickListener(v->open());
         web=new WebView(this);web.setAlpha(0f);web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
         officialSignIn=new CampusSignIn(this,root,()->officialSignIn.submit(web,status));
@@ -75,6 +75,7 @@ public final class CampusServicesActivity extends Activity {
                 if(q.isForMainFrame()){if(directDorm){directDorm=false;cardClicked=false;web.loadUrl(directDorm?DORM:ENTRY);}else status.setText("校园服务返回 HTTP "+e.getStatusCode());}
             }
         });
+        root.addView(SyncActions.footer(this,back,retry,null),new LinearLayout.LayoutParams(-1,-2));
         Chrome.install(this,root);open();
     }
     private void open(){matches.clear();upgraded.clear();foundPortal=false;authRequired=false;loginClicked=false;networkOpened=false;directDorm=false;dormTried=false;cardClicked=false;status.setText("正在查询校园服务…");found.setText("使用现有校园认证会话。");web.loadUrl(directDorm?DORM:ENTRY);}

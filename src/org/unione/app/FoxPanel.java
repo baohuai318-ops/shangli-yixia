@@ -25,7 +25,7 @@ final class FoxPanel extends ScrollView {
         }
     };
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
-    FoxPanel(Activity a,String title,TextView detail,ProgressBar progress){
+    FoxPanel(Activity a,FrameLayout stage,String title,TextView detail,ProgressBar progress){
         super(a);
         source=detail;
         setFillViewport(true);setBackground(new CampusBackdrop(a));setVisibility(GONE);
@@ -49,8 +49,7 @@ final class FoxPanel extends ScrollView {
             public void onTextChanged(CharSequence s,int i,int n,int k){line.setText(s);}
             public void afterTextChanged(android.text.Editable e){}
         });
-        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-1);lp.topMargin=dp(65);
-        a.addContentView(this,lp);
+        stage.addView(this,new FrameLayout.LayoutParams(-1,-1));
     }
     void active(boolean yes){
         source.setVisibility(yes?GONE:VISIBLE);

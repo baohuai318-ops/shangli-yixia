@@ -66,22 +66,21 @@ public class PlatformActivity extends Activity {
             WebProfiles.prepare(usst);
             profileSet = true;
         }
+        LinearLayout screen=new LinearLayout(this);
+        screen.setOrientation(LinearLayout.VERTICAL);screen.setBackgroundColor(getColor(R.color.paper));
+        FrameLayout stage=new FrameLayout(this);
+        screen.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout bar = new LinearLayout(this);
-        bar.setPadding(dp(16), dp(9), dp(16), dp(5));
-        Button back = toolbarButton("返回", false);
+        stage.addView(root,new FrameLayout.LayoutParams(-1,-1));
+        Button back = ButtonChrome.create(this,"‹ 返回",ButtonChrome.Role.BACK);
         back.setOnClickListener(v -> closePage());
-        bar.addView(back);
         action = toolbarButton("刷新任务", true);
         action.setOnClickListener(v -> {
             if (officialError) openLogin();
             else sync();
         });
-        LinearLayout.LayoutParams actionSpace = new LinearLayout.LayoutParams(0, -2, 1);
-        actionSpace.setMarginStart(dp(10));
-        bar.addView(action, actionSpace);
-        root.addView(bar);
+        screen.addView(SyncActions.footer(this,back,action,null),new LinearLayout.LayoutParams(-1,-2));
         status = new TextView(this);
         status.setPadding(dp(17), dp(5), dp(17), dp(10));
         status.setTextColor(getColor(R.color.muted));
@@ -199,8 +198,8 @@ public class PlatformActivity extends Activity {
                 }
             }
         });
-        Chrome.install(this,root);
-        fox=new FoxPanel(this,usst?"正在同步一网畅学":"正在同步学习通",status,progress);
+        Chrome.install(this,screen);
+        fox=new FoxPanel(this,stage,usst?"正在同步一网畅学":"正在同步学习通",status,progress);
         if (getIntent().getBooleanExtra("clear", false)) {
             CookieManager.getInstance().removeAllCookies(ignored -> {
                 WebStorage.getInstance().deleteAllData();
