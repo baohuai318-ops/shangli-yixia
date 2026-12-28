@@ -512,7 +512,7 @@ public class MainActivity extends Activity {
     private void renderCardBalance(){
         if(cardAmountView==null||cardUpdatedView==null||data==null)return;
         String card=data.settings.getString("campus-card-balance","");
-        cardAmountView.setText(card.isBlank()?"—":card+" 元");
+        SensitiveValue.show(cardAmountView,"balance",card.isBlank()?"—":card+" 元",!card.isBlank());
         long last=data.settings.getLong("campus-card-time",0);
         String info=last>0?"更新时间 "+TIME.format(Instant.ofEpochMilli(last)):"尚未取得学校真实余额";
         if(cardUpdating)info="正在自动刷新 · "+info;else if(cardFailed)info="本次未更新 · "+info;
@@ -534,7 +534,7 @@ public class MainActivity extends Activity {
     private void renderSpending(){
         if(spendingSummaryView==null||spendingUpdatedView==null||data==null)return;JSONObject s=spendingSnapshot();JSONArray rows=s.optJSONArray("rows");long time=s.optLong("time",0);
         String total=s.optString("observedMonth","");
-        spendingSummaryView.setText(rows==null?"—":(s.optBoolean("monthComplete",false)?"本月消费 ":"本月近期消费小计 ")+(total.isBlank()?"查看明细":total+" 元"));
+        SensitiveValue.show(spendingSummaryView,"spending",rows==null?"—":(s.optBoolean("monthComplete",false)?"本月消费 ":"本月近期消费小计 ")+(total.isBlank()?"查看明细":total+" 元"),rows!=null&&!total.isBlank());
         String info=time>0?"最近 "+s.optInt("rowsRead",0)+" 笔交易 · "+TIME.format(Instant.ofEpochMilli(time)):"尚未读取交易记录";
         spendingUpdatedView.setText((spendingUpdating?"更新中 · ":spendingFailed?"本次未更新 · ":"")+info);
     }
@@ -1203,7 +1203,7 @@ public class MainActivity extends Activity {
         int rank=data.settings.getInt("official-major-rank",0),total=data.settings.getInt("official-major-total",0);long stamp=data.settings.getLong("official-major-rank-time",0);
         panel(getColor(R.color.surface),()->{
             LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);LinearLayout content=column();line.addView(content,new LinearLayout.LayoutParams(0,-2,1));
-            content.addView(label("专业排名",15,MUTED,true));content.addView(label(rank>0&&total>=rank?rank+" / "+total:"— / —",27,INK,true));
+            content.addView(label("专业排名",15,MUTED,true));TextView rankValue=label("",27,INK,true);SensitiveValue.show(rankValue,"rank",rank>0&&total>=rank?rank+" / "+total:"— / —",rank>0&&total>=rank);content.addView(rankValue);
             if(stamp>0){String basis=data.settings.getString("official-major-rank-basis",""),term=data.settings.getString("official-major-rank-term",""),stat=data.settings.getString("official-major-rank-stat-time","");content.addView(label(basis.isBlank()?"官方排名 · "+TIME.format(Instant.ofEpochMilli(stamp)):"教务统计 · "+basis+(term.isBlank()?"":" · "+term),12,MUTED,false));if(!stat.isBlank())content.addView(label("统计时间 "+stat,12,MUTED,false));}
             TextView button=touch(rank>0?"刷新排名":"查询排名",14,ACCENT,()->startActivityForResult(new Intent(this,RankActivity.class).putExtra("query",true),95));button.setBackground(ripple(getColor(R.color.tint),dp(20)));button.setPadding(dp(12),dp(8),dp(12),dp(8));line.addView(button,-2,-2);body.addView(line,-1,-2);
         });
@@ -1229,7 +1229,7 @@ public class MainActivity extends Activity {
                 if(c>0&&g>=0){credits+=c;total+=c*g;}
             }
             note("已同步课程加权绩点");
-            text(credits>0?String.format(Locale.ROOT,"%.2f",total/credits):"未提供",32,getColor(R.color.grade_blue),true);
+            TextView gpaValue=label("",32,getColor(R.color.grade_blue),true);SensitiveValue.show(gpaValue,"gpa",credits>0?String.format(Locale.ROOT,"%.2f",total/credits):"未提供",credits>0);body.addView(gpaValue);
             note(shown.size()+" 门课程   ·   计入绩点 "+num(credits)+" 学分");
             if(counted.size()<a.size())note("已通过补考的原挂科记录不重复计入绩点。");
         });
