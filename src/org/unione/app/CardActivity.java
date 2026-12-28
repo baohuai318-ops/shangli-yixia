@@ -78,6 +78,7 @@ abstract class CardActivity extends Activity {
             }
         });
         if (Build.VERSION.SDK_INT >= 34) unregister = Predictive.register(this);
+        else if (Build.VERSION.SDK_INT >= 33) unregister = Back33.register(this);
     }
 
     private void draw(float fraction) {
@@ -143,6 +144,15 @@ abstract class CardActivity extends Activity {
         stopAnimation();
         if (unregister != null) unregister.run();
         super.onDestroy();
+    }
+
+    private static final class Back33 {
+        static Runnable register(CardActivity page) {
+            android.window.OnBackInvokedCallback callback=page::returnToCard;
+            android.window.OnBackInvokedDispatcher dispatcher=page.getOnBackInvokedDispatcher();
+            dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,callback);
+            return ()->dispatcher.unregisterOnBackInvokedCallback(callback);
+        }
     }
 
     // Keep API 34 types out of classes loaded by Android 9–13.
