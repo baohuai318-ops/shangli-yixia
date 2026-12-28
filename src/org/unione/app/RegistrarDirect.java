@@ -118,6 +118,7 @@ final class RegistrarDirect {
         String key=y+"-"+s;if(AcademicTerm.identify(key)==null)throw new IOException("unknown term");return key;
     }
     private static String examTerm(JSONObject v,AcademicTerm requested,String time)throws Exception {
+        if("16".equals(value(v,"xqm")))throw new IOException("unknown term");
         String y=first(v,"xnmmc","xnm"),s=first(v,"xqmmc","xqm");
         if(!y.isEmpty()||!s.isEmpty()){
             String year=y.matches("20[0-9]{2}")?y+"-"+(Integer.parseInt(y)+1):y;
@@ -212,13 +213,21 @@ final class RegistrarDirect {
         return new ResultPage(rows,known&&!truncated);
     }
     private static JSONArray all(String raw,int limit)throws Exception{ResultPage p=page(raw,limit,false);if(p.rows().length()==0)throw new IOException("missing/nonpositive rows");return p.rows();}
-    private static String credits(JSONObject o)throws Exception{String v=need(o,"xf");if(!v.matches("[0-9]{1,2}(?:\\.[0-9]{1,3})?"))throw new IOException("invalid credits");return v;}
-    private static String timetableCredits(JSONObject o)throws Exception{
-        String v=need(o,"xf");
-        if(v.length()>64||!v.matches("(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)"))throw new IOException("invalid credits");
-        java.math.BigDecimal exact=new java.math.BigDecimal(v);
-        if(exact.signum()<0||exact.compareTo(java.math.BigDecimal.valueOf(1000))>0)throw new IOException("invalid credits");
-        return exact.stripTrailingZeros().toPlainString();
+    private static java.math.BigDecimal decimal(String v,String failure)throws IOException{
+        if(v.length()>64||!v.matches("(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)"))throw new IOException(failure);
+        return new java.math.BigDecimal(v).stripTrailingZeros();
+    }
+    private static String timetableCredits(JSONObject o)throws IOException{
+        java.math.BigDecimal exact=decimal(need(o,"xf"),"invalid credits");
+        if(exact.compareTo(java.math.BigDecimal.valueOf(1000))>0)throw new IOException("invalid credits");
+        return exact.toPlainString();
+    }
+    private static String gradeNumber(String value,boolean credits)throws IOException{
+        String failure=credits?"invalid credits":"invalid grade point";
+        java.math.BigDecimal n=decimal(value,failure);
+        if(credits?n.compareTo(java.math.BigDecimal.valueOf(100))>=0:n.compareTo(java.math.BigDecimal.valueOf(5))>0)
+            throw new IOException(failure);
+        return n.toPlainString();
     }
     private static JSONObject row(String name,String code,String term)throws JSONException{return new JSONObject().put("name",name).put("code",code).put("term",term);}
     private static void add(Map<String,JSONObject> rows,String key,JSONObject row)throws Exception{JSONObject old=rows.putIfAbsent(key,row);if(old!=null&&!old.toString().equals(row.toString()))throw new IOException("ambiguous identity");}
@@ -406,35 +415,54 @@ final class RegistrarDirect {
         return new JSONObject().put("kind","schedule").put("rows",new JSONArray(rows.values())).put("complete",!partial).put("empty",rows.isEmpty()).put("term",requested.key());
     }
 
+    private static String gradeTerm(JSONObject v)throws IOException{
+        String semester=value(v,"xqm"),year=value(v,"xnm");
+        if("16".equals(semester))throw new IOException("unknown term");
+        String y=need(v,"xnmmc","xnm"),s=need(v,"xqmmc","xqm"),key=termKey(y,s);
+        if((!semester.isBlank()&&!termKey(y,semester).equals(key))||
+                (!year.isBlank()&&!termKey(year,s).equals(key)))throw new IOException("unknown term");
+        return key;
+    }
     static JSONObject parse(String kind,AcademicTerm requested,String raw)throws Exception{
         if("exams".equals(kind))return parseExams(requested,raw);
         if("schedule".equals(kind))return parseSchedule(requested,raw);
         if(!"grades".equals(kind))throw new IOException("unknown kind");
+        ResultPage p=page(raw,PAGE,true);JSONArray items=p.rows();
+        Map<String,List<JSONObject>> groups=new LinkedHashMap<>();
         Set<String> rejected=new HashSet<>();
-        ResultPage p=page(raw,PAGE,true);JSONArray items=p.rows();Map<String,JSONObject> rows=new LinkedHashMap<>();
+        boolean partial=!p.complete();
         for(int i=0;i<items.length();i++){
-            JSONObject v=items.optJSONObject(i);if(v==null)throw new IOException("missing row");
-            String name=need(v,"kcmc"),code=first(v,"kch","kch_id");if(code.isBlank())throw new IOException("missing field");
-            // Only isolate value errors after the course and semester are verified.
-            String t=term(v,"xnmmc","xqmmc"),key=code+"/"+t;
-            if(rejected.contains(key))continue;
+            String key=null;
             try{
-                String grade=need(v,"bfzcj","cj"),gpa=value(v,"jd");
-                if(!gpa.isEmpty()&&(!gpa.matches("[0-9](?:\\.[0-9]{1,4})?")||Double.parseDouble(gpa)>5))throw new IOException("invalid grade point");
-                JSONObject r=row(name,code,t).put("grade",grade).put("credit",credits(v)).put("gpa",gpa);
-                String examNature=GradeAttempts.examNature(value(v,"ksxz"),value(v,"ksxzmc"));
-                if(examNature.equals("补考")||examNature.equals("补考考试"))r.put("examNature",examNature);
-                JSONObject old=rows.get(key);
-                JSONObject pass=old==null?null:GradeAttempts.sameTermReplacement(old,r);
-                if(pass==null&&old!=null)pass=GradeAttempts.sameResultWithMakeup(old,r);
-                if(pass!=null)rows.put(key,pass);else add(rows,key,r);
+                JSONObject v=items.optJSONObject(i);if(v==null)throw new IOException("missing row");
+                String code=need(v,"kch","kch_id");
+                String t=gradeTerm(v);
+                key=code+"/"+t;
+                String name=need(v,"kcmc"),grade=need(v,"bfzcj","cj"),gpa=value(v,"jd");
+                JSONObject r=row(name,code,t).put("grade",grade).put("credit",gradeNumber(need(v,"xf"),true))
+                        .put("gpa",gpa.isEmpty()?"":gradeNumber(gpa,false));
+                if(!value(v,"kch_id").isEmpty())r.put("courseId",value(v,"kch_id"));
+                if(value(v,"kch").isEmpty())r.put("codeIsId",true);
+                String a=value(v,"ksxz"),b=value(v,"ksxzmc"),label=GradeAttempts.examNature(a,b);
+                if(!label.isEmpty())r.put("examNature",label);
+                else if(!GradeAttempts.examNature(a,"").isEmpty())r.put("natureConflict",true);
+                groups.computeIfAbsent(key,k->new ArrayList<>()).add(r);
             }catch(IOException invalid){
-                rows.remove(key);rejected.add(key);
                 if(items.length()==1)throw invalid;
+                if(key!=null)rejected.add(key);
+                partial=true;
             }
         }
-        if(rows.isEmpty()&&!rejected.isEmpty())throw new IOException("missing row");
-        if(rows.isEmpty()&&!p.complete())throw new IOException("empty data");return new JSONObject().put("kind",kind).put("rows",new JSONArray(rows.values())).put("complete",p.complete()&&rejected.isEmpty()).put("empty",rows.isEmpty()).put("term",requested.key());
+        JSONArray rows=new JSONArray();
+        for(var entry:groups.entrySet()){
+            if(rejected.contains(entry.getKey()))continue;
+            JSONObject result=GradeAttempts.resolve(entry.getValue());
+            if(result==null)partial=true;
+            else rows.put(result);
+        }
+        if(rows.length()==0&&partial)throw new IOException("missing row");
+        return new JSONObject().put("kind",kind).put("rows",rows).put("complete",!partial)
+                .put("empty",rows.length()==0).put("term",requested.key());
     }
     private static boolean pending(JSONObject row){return "待排课".equals(row.optString("meeting"));}
     private static String offering(JSONObject r){

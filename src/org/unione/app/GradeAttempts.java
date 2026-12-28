@@ -1,6 +1,8 @@
 package org.unione.app;
 
 import org.json.JSONObject;
+import org.json.JSONException;
+import java.math.BigDecimal;
 import java.util.*;
 
 /** Only confirmed, unambiguous makeup passes replace the original failure in GPA.
@@ -9,24 +11,41 @@ import java.util.*;
 final class GradeAttempts {
     private GradeAttempts() {}
 
-    static String examNature(String first, String second) {
-        first=first.trim();second=second.trim();
-        boolean a=knownNature(first),b=knownNature(second);
-        if(a&&b&&!first.equals(second))return "";
-        return a?first:b?second:"";
+    private static String nature(String s) {
+        return switch(s.trim()){
+            case "正常考试","正常","正考" -> "正常考试";
+            case "重修考试","重修" -> "重修";
+            case "补考考试","补考" -> "补考";
+            case "缓考" -> "缓考";
+            default -> "";
+        };
     }
-    private static boolean knownNature(String s) {
-        return Set.of("正常考试","正常","正考","补考","补考考试","缓考","重修","重修考试").contains(s);
+    static String examNature(String first,String second) {
+        String a=nature(first),b=nature(second);
+        if(!a.isEmpty()&&!b.isEmpty()&&!a.equals(b))return "";
+        return a.isEmpty()?b:a;
     }
     static boolean isMakeup(JSONObject r) {
         String s=r.optString("examNature").trim();
-        return s.equals("补考")||s.equals("补考考试");
+        return !r.optBoolean("natureConflict")&&nature(s).equals("补考");
+    }
+    private static String canonical(String text) {
+        String s=text.trim();
+        if(s.length()<=64&&s.matches("(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)"))
+            return new BigDecimal(s).stripTrailingZeros().toPlainString();
+        return s;
+    }
+    private static boolean sameIdentity(JSONObject a,JSONObject b) {
+        String code=a.optString("code").trim(),name=a.optString("name").trim();
+        String id=a.optString("courseId"),other=b.optString("courseId");
+        return !code.isBlank()&&!name.isBlank()&&code.equals(b.optString("code").trim())&&
+                name.equals(b.optString("name").trim())&&(id.isBlank()||other.isBlank()||id.equals(other))&&
+                a.optBoolean("codeIsId")==b.optBoolean("codeIsId");
     }
     static boolean sameCourse(JSONObject a,JSONObject b) {
-        String code=a.optString("code").trim(),name=a.optString("name").trim();
-        double ac=a.optDouble("credit", -1),bc=b.optDouble("credit", -1);
-        return !code.isEmpty()&&!name.isEmpty()&&code.equals(b.optString("code").trim())&&
-                name.equals(b.optString("name").trim())&&Double.isFinite(ac)&&ac>0&&ac==bc;
+        double credit=a.optDouble("credit",-1);
+        return sameIdentity(a,b)&&Double.isFinite(credit)&&credit>0&&
+                canonical(a.optString("credit")).equals(canonical(b.optString("credit")));
     }
     private static AcademicTerm term(JSONObject row) {
         String raw=row.optString("term").replace(" ","").replace('–','-').replace('—','-');
@@ -58,13 +77,74 @@ final class GradeAttempts {
     }
     /** Equivalent grade rows must not conflict merely because one source omits the label. */
     static JSONObject sameResultWithMakeup(JSONObject a,JSONObject b) {
-        if(!sameCourse(a,b)||!grade(a).equals(grade(b))||
+        if(a.optBoolean("natureConflict")||b.optBoolean("natureConflict")||
+                !sameCourse(a,b)||!canonical(grade(a)).equals(canonical(grade(b)))||
                 a.optDouble("gpa",-1)!=b.optDouble("gpa",-1))return null;
         AcademicTerm t=term(a);
         if(t==null||!t.equals(term(b)))return null;
         if(passedMakeup(a)&&b.optString("examNature").isBlank())return a;
         if(passedMakeup(b)&&a.optString("examNature").isBlank())return b;
         return null;
+    }
+    private static void mergeNature(JSONObject result,JSONObject other)throws JSONException {
+        String a=nature(result.optString("examNature")),b=nature(other.optString("examNature"));
+        if(result.optBoolean("natureConflict")||other.optBoolean("natureConflict")||
+                !a.isEmpty()&&!b.isEmpty()&&!a.equals(b)){
+            result.remove("examNature");
+            result.put("natureConflict",true);
+        }else if(!b.isEmpty())result.put("examNature",b);
+    }
+    private record Result(String grade,String gpa){}
+    /** Resolve one course and term only after all pages have been collected.
+     * Equal failed scores have one weight. Conflicting labels never prove a pass. */
+    static JSONObject resolve(List<JSONObject> attempts)throws JSONException {
+        if(attempts.isEmpty())return null;
+        if(attempts.size()==1)return attempts.get(0);
+        JSONObject first=attempts.get(0);
+        String credit=canonical(first.optString("credit")),id="";
+        Map<Result,JSONObject> results=new LinkedHashMap<>();
+        for(JSONObject row:attempts){
+            if(!sameIdentity(first,row)||!first.optString("term").equals(row.optString("term"))||
+                    !credit.equals(canonical(row.optString("credit"))))return null;
+            String candidate=row.optString("courseId");
+            if(!candidate.isBlank()){
+                if(!id.isBlank()&&!id.equals(candidate))return null;
+                id=candidate;
+            }
+            Result key=new Result(canonical(grade(row)),canonical(row.optString("gpa")));
+            JSONObject prior=results.get(key);
+            if(prior==null){
+                if(results.size()==2)return null;
+                results.put(key,new JSONObject(row.toString()));
+                continue;
+            }
+            mergeNature(prior,row);
+        }
+        Iterator<JSONObject> it=results.values().iterator();
+        JSONObject result=it.next();
+        if(it.hasNext())result=sameTermReplacement(result,it.next());
+        if(result!=null&&!id.isBlank())result.put("courseId",id);
+        return result;
+    }
+
+    // A newer rendering of the same result may omit columns. Preserve evidence
+    // only for the same verified course, term and grade, never on a changed mark.
+    static JSONObject newerObservation(JSONObject prior,JSONObject fresh)throws JSONException {
+        if(prior==null)return fresh;
+        AcademicTerm previousTerm=term(prior);
+        if(previousTerm==null||!previousTerm.equals(term(fresh))||!sameIdentity(prior,fresh))return prior;
+        JSONObject replacement=sameTermReplacement(prior,fresh);
+        if(replacement!=null)return replacement;
+        if(!canonical(grade(prior)).equals(canonical(grade(fresh))))return fresh;
+        JSONObject merged=new JSONObject(fresh.toString());
+        for(String field:List.of("courseId","credit","gpa")){
+            String before=prior.optString(field).trim(),now=fresh.optString(field).trim();
+            if(before.isEmpty())continue;
+            if(now.isEmpty())merged.put(field,before);
+            else if(!canonical(before).equals(canonical(now)))return fresh;
+        }
+        mergeNature(merged,prior);
+        return merged;
     }
     /** Keep original grade records intact; select the actual official rows to count.
      * Cross-term replacement requires precisely one failed and one confirmed passing

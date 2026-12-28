@@ -29,6 +29,33 @@ public final class RegistrarDirectTest {
         }
         JSONObject sameResult=j(makeup.toString()).put("ksxz","");
         check(RegistrarDirect.parse("grades",t,page(sameResult,makeup)).getJSONArray("rows").getJSONObject(0).getString("examNature").equals("补考"));
+        JSONObject repeatFail=j(failed.toString()).put("bfzcj","45.0").put("ksxz","补考").put("jd","0.00000");
+        JSONObject secondFail=j(failed.toString()).put("bfzcj","55");
+        for(String payload:new String[]{page(failed,repeatFail),page(repeatFail,failed)}){
+            JSONObject retained=RegistrarDirect.parse("grades",t,payload);
+            JSONObject zero=retained.getJSONArray("rows").getJSONObject(0);
+            check(retained.getBoolean("complete")&&retained.getJSONArray("rows").length()==1);
+            check(zero.getDouble("grade")==45&&zero.getDouble("gpa")==0&&!GradeAttempts.isMakeup(zero));
+        }
+        JSONObject longMark=j(makeup.toString()).put("ksxzmc","补考考试").put("xf","3.50000").put("jd","1.00000");
+        for(String payload:new String[]{page(failed,sameResult,longMark),page(longMark,failed,sameResult),page(sameResult,longMark,failed)}){
+            JSONObject resolved=RegistrarDirect.parse("grades",t,payload);
+            check(resolved.getBoolean("complete")&&GradeAttempts.isMakeup(resolved.getJSONArray("rows").getJSONObject(0)));
+        }
+        rejects(()->RegistrarDirect.parse("grades",t,page(failed,makeup,secondFail)));
+        rejects(()->RegistrarDirect.parse("grades",t,page(secondFail,failed,makeup)));
+        rejects(()->RegistrarDirect.parse("grades",t,page(failed,makeup,j(makeup.toString()).put("ksxz","重修"))));
+        rejects(()->RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("ksxzmc","重修"))));
+        rejects(()->RegistrarDirect.parse("grades",t,page(j(failed.toString()).put("kch_id","A"),j(makeup.toString()).put("kch_id","B"))));
+        rejects(()->RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("kch",JSONObject.NULL).put("kch_id","M1"))));
+        JSONObject missingTerm=j(grade.toString()).put("xqmmc",JSONObject.NULL).put("kch","U");
+        JSONObject isolated=RegistrarDirect.parse("grades",t,page(missingTerm,grade));
+        check(!isolated.getBoolean("complete")&&isolated.getJSONArray("rows").length()==1);
+        check(RegistrarDirect.parse("grades",t,page(j(missingTerm.toString()).put("xqm","3"))).getBoolean("complete"));
+        rejects(()->RegistrarDirect.parse("grades",t,page(j(grade.toString()).put("xqm","16").put("xqmmc","3"))));
+        rejects(()->RegistrarDirect.parse("grades",t,page(j(grade.toString()).put("xqm","12"))));
+        rejects(()->RegistrarDirect.parse("grades",t,page(j(grade.toString()).put("xf","100"))));
+        rejects(()->RegistrarDirect.parse("grades",t,page(j(grade.toString()).put("jd","5.000000000000001"))));
         JSONObject crossTerm=j(makeup.toString()).put("xqmmc","2");
         check(RegistrarDirect.parse("grades",t,page(failed,crossTerm)).getJSONArray("rows").length()==2);
         rejects(()->RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("ksxz","正常考试"))));
@@ -43,6 +70,7 @@ public final class RegistrarDirectTest {
         rejects(()->RegistrarDirect.parse("grades",t,new JSONObject(page(grade,invalid)).put("totalPage",2).toString()));
         rejects(()->RegistrarDirect.parse("grades",t,new JSONObject(page(grade)).put("currentPage",2).toString()));
         JSONObject exam=j("{\"kcmc\":\"代数\",\"kch\":\"M1\",\"kssj\":\"2027-01-15 09:00-11:00\",\"cdmc\":\"A201\",\"zwh\":\"12\",\"xnmmc\":\"2026-2027\",\"xqmmc\":\"1\"}");
+        rejects(()->RegistrarDirect.parse("exams",t,page(j(exam.toString()).put("xqm","16").put("xqmmc","3"))));
         r=RegistrarDirect.parse("exams",t,page(exam)).getJSONArray("rows").getJSONObject(0);check(r.getString("room").equals("A201 · 座位 12"));check(r.getString("time").startsWith("2027-01-15"));
         check(RegistrarDirect.parse("exams",t,page(j(exam.toString()).put("kssj","待定"))).getJSONArray("rows").getJSONObject(0).getString("time").equals("待定"));
         JSONObject noTerm=j(exam.toString());noTerm.remove("xnmmc");noTerm.remove("xqmmc");check(RegistrarDirect.parse("exams",t,page(noTerm)).getJSONArray("rows").getJSONObject(0).getString("term").equals(t.key()));

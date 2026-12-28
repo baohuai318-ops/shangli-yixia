@@ -54,6 +54,30 @@ public final class GradeAttemptsTest {
         check(GradeAttempts.examNature("2","").isEmpty());
         check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"及格","1","补考考试",5))).size()==1);
         check(GradeAttempts.effective(List.of(fail,row("M1",autumn,"45","1","补考",5))).size()==2);
+        JSONObject noColumns=row("M1",spring,"60.0","","",5);
+        noColumns.remove("credit");
+        JSONObject preserved=GradeAttempts.newerObservation(next,noColumns);
+        check(preserved.getDouble("credit")==5&&preserved.getDouble("gpa")==1&&GradeAttempts.isMakeup(preserved));
+        check(!noColumns.has("credit")&&noColumns.optString("gpa").isEmpty());
+        check(math(List.of(fail,preserved)).mean().equals("1.00")&&math(List.of(fail,preserved)).weight==5);
+        check(GradeAttempts.newerObservation(fail,makeup)==makeup);
+        check(GradeAttempts.newerObservation(makeup,fail)==makeup);
+        JSONObject correction=GradeAttempts.newerObservation(next,row("M1",spring,"63","","",5));
+        check(correction.optString("gpa").isEmpty()&&!GradeAttempts.isMakeup(correction));
+        JSONObject normal=row("M1",spring,"60","1","重修",5);
+        JSONObject conflict=GradeAttempts.resolve(List.of(normal,next));
+        check(conflict.optBoolean("natureConflict")&&!GradeAttempts.isMakeup(conflict));
+        check(math(List.of(fail,conflict)).weight==10);
+        check(!GradeAttempts.isMakeup(GradeAttempts.newerObservation(next,conflict)));
+        check(!GradeAttempts.isMakeup(GradeAttempts.newerObservation(next,normal)));
+        check(!GradeAttempts.isMakeup(GradeAttempts.newerObservation(normal,next)));
+        check(!GradeAttempts.isMakeup(GradeAttempts.newerObservation(conflict,next)));
+        JSONObject idA=new JSONObject(fail.toString()).put("courseId","A"),idB=new JSONObject(next.toString()).put("courseId","B");
+        check(GradeAttempts.effective(List.of(idA,idB)).size()==2);
+        check(GradeAttempts.newerObservation(idA,new JSONObject(makeup.toString()).put("courseId","B"))==idA);
+        JSONObject sameId=new JSONObject(next.toString()).put("courseId","A");
+        check(GradeAttempts.effective(List.of(idA,sameId)).equals(List.of(sameId)));
+        check(GradeAttempts.examNature("补考","补考考试").equals("补考"));
         System.out.println("GradeAttempts: "+count+" checks passed");
     }
 }

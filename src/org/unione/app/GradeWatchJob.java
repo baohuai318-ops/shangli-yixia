@@ -33,7 +33,8 @@ public final class GradeWatchJob extends JobService {
     private int pageCount, polls, stablePolls, navigationGeneration;
     private String pageSignature="";
     private final LinkedHashMap<String,JSONObject> gathered=new LinkedHashMap<>();
-    private final Set<String> conflicts=new HashSet<>();
+    private final Map<String,List<JSONObject>> attempts=new LinkedHashMap<>();
+    private int observedRows;
 
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("platforms",Context.MODE_PRIVATE);}
     private static AtomicFile file(Context c,String kind){return new AtomicFile(new File(c.getFilesDir(),PREFIX+kind+".json"));}
@@ -110,8 +111,8 @@ public final class GradeWatchJob extends JobService {
         JSONObject next=read(file(this,"plan"));
         if(next==null||!AcademicTerm.now().key().equals(next.optString("term"))||next.optString("generation").isBlank())return false;
         active=params;plan=next;opened=false;queried=false;menuConfirmed=false;waitingPage=false;
-        pageCount=0;polls=0;stablePolls=0;navigationGeneration=0;pageSignature="";gathered.clear();conflicts.clear();
-        handler.postDelayed(()->finish(gathered.isEmpty()?UNAVAILABLE:PARTIAL),LIMIT);
+        pageCount=0;polls=0;stablePolls=0;navigationGeneration=0;pageSignature="";gathered.clear();attempts.clear();observedRows=0;
+        handler.postDelayed(()->finish(attempts.isEmpty()?UNAVAILABLE:PARTIAL),LIMIT);
         handler.post(this::start);
         return true;
     }
@@ -167,7 +168,7 @@ public final class GradeWatchJob extends JobService {
                     if(registrar(page)&&path(page).startsWith(MENU))menuConfirmed=true;
                 }
                 @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
-                    if(r.isForMainFrame())handler.post(()->finish(gathered.isEmpty()?UNAVAILABLE:PARTIAL));
+                    if(r.isForMainFrame())handler.post(()->finish(attempts.isEmpty()?UNAVAILABLE:PARTIAL));
                 }
                 @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){
                     if(r.isForMainFrame())handler.post(()->finish(e.getStatusCode()==401||e.getStatusCode()==403?EXPIRED:UNAVAILABLE));
@@ -212,7 +213,7 @@ public final class GradeWatchJob extends JobService {
         Uri u=Uri.parse(url);
         if(login(u)){finish(EXPIRED);return;}
         if(!menuConfirmed||!registrar(u)||web.getProgress()<100){pollLater();return;}
-        if(++polls>70){finish(gathered.isEmpty()?UNAVAILABLE:PARTIAL);return;}
+        if(++polls>70){finish(attempts.isEmpty()?UNAVAILABLE:PARTIAL);return;}
         final int serial=navigationGeneration;
         web.evaluateJavascript(RegistrarTables.scriptFor("grades"),value->{
             if(active==null||web==null||navigationGeneration!=serial){pollLater();return;}
@@ -240,26 +241,22 @@ public final class GradeWatchJob extends JobService {
         if(!fingerprint.equals(pageSignature)){pageSignature=fingerprint;stablePolls=1;waitingPage=false;pollLater();return;}
         if(++stablePolls<2){pollLater();return;}
         stablePolls=0;pageCount++;
-        for(int i=0;i<rows.length()&&gathered.size()<MAX_ROWS;i++){
+        for(int i=0;i<rows.length()&&observedRows<MAX_ROWS;i++){
             JSONObject clean=clean(rows.optJSONObject(i),AcademicTerm.now());if(clean==null)continue;
-            String key=identity(clean);if(conflicts.contains(key))continue;
-            JSONObject previous=gathered.get(key);
-            JSONObject sameResult=previous==null?null:GradeAttempts.sameResultWithMakeup(previous,clean);
-            if(sameResult!=null){gathered.put(key,sameResult);continue;}
-            if(previous!=null&&!previous.optString("grade").equals(clean.optString("grade"))){
-                JSONObject replacement=GradeAttempts.sameTermReplacement(previous,clean);
-                if(replacement!=null){gathered.put(key,replacement);continue;}
-                // Unconfirmed differences are still ambiguous.
-                gathered.remove(key);conflicts.add(key);continue;
-            }
-            gathered.put(key,clean);
+            attempts.computeIfAbsent(identity(clean),k->new ArrayList<>()).add(clean);
+            observedRows++;
         }
+        if(observedRows>=MAX_ROWS){finish(PARTIAL);return;}
         if(capture.optBoolean("complete")){
-            // A full result must contain a verified row for the selected academic term.
-            // An empty or old-term-only grid is not a reliable baseline for new grades.
-            finish(!gathered.isEmpty()&&gathered.size()<MAX_ROWS?OK:PARTIAL);return;
+            try{
+                for(var entry:attempts.entrySet()){
+                    JSONObject grade=GradeAttempts.resolve(entry.getValue());
+                    if(grade!=null)gathered.put(entry.getKey(),grade);
+                }
+            }catch(JSONException invalid){finish(PARTIAL);return;}
+            finish(!gathered.isEmpty()?OK:PARTIAL);return;
         }
-        if(pageCount>=MAX_PAGES||gathered.size()>=MAX_ROWS){finish(PARTIAL);return;}
+        if(pageCount>=MAX_PAGES){finish(PARTIAL);return;}
         web.evaluateJavascript(NEXT_PAGE,result->{
             if(active==null)return;
             if(!"true".equals(result)){finish(PARTIAL);return;}
@@ -276,7 +273,11 @@ public final class GradeWatchJob extends JobService {
         try{
             if(grade.matches("[0-9].*")&&Double.parseDouble(grade)>100)return null;
             JSONObject next=new JSONObject().put("code",code).put("name",name).put("term",expected.key()).put("grade",grade);
-            for(String k:new String[]{"credit","gpa","requirement","examNature"}){String s=row.optString(k);if(s.length()<=80)next.put(k,s);}
+            for(String k:new String[]{"credit","gpa","requirement"}){String s=row.optString(k);if(s.length()<=80)next.put(k,s);}
+            if(row.optBoolean("natureConflict"))next.put("natureConflict",true);
+            else next.put("examNature",GradeAttempts.examNature(row.optString("examNature"),""));
+            if(row.optBoolean("codeIsId"))next.put("codeIsId",true);
+            String id=row.optString("courseId");if(!id.isBlank()&&id.length()<=500)next.put("courseId",id);
             return next;
         }catch(Exception ignored){return null;}
     }
@@ -295,7 +296,7 @@ public final class GradeWatchJob extends JobService {
     }
     private void cleanup(){
         handler.removeCallbacksAndMessages(null);if(web!=null){WebView w=web;web=null;try{w.stopLoading();w.destroy();}catch(RuntimeException ignored){}}
-        gathered.clear();conflicts.clear();plan=null;
+        gathered.clear();attempts.clear();plan=null;
     }
     @Override public boolean onStopJob(JobParameters params){active=null;cleanup();return false;}
     @Override public void onDestroy(){active=null;cleanup();super.onDestroy();}
@@ -361,7 +362,9 @@ public final class GradeWatchJob extends JobService {
                 }
                 for(int i=0;i<rows.length();i++){
                     JSONObject fresh=clean(rows.optJSONObject(i),AcademicTerm.now());if(fresh!=null){
-                        fresh.put("observedAt",time);local.put(identity(fresh),fresh);
+                        String key=identity(fresh);
+                        JSONObject refreshed=GradeAttempts.newerObservation(local.get(key),fresh);
+                        if(refreshed!=local.get(key))local.put(key,refreshed.put("observedAt",time));
                     }
                 }
                 if(local.isEmpty()||!write(file(c,"verified"),new JSONObject().put("account",result.getString("account")).put("rows",new JSONArray(local.values()))))return;
@@ -387,7 +390,7 @@ public final class GradeWatchJob extends JobService {
         if(watch==null||account==null||!p.getBoolean("campus-connected",false)||!account.optString("token").equals(watch.optString("account")))return records;
         JSONArray incoming=watch.optJSONArray("rows");if(incoming==null)return records;
         JSONArray existing=records.optJSONArray("grades");if(existing==null)existing=new JSONArray();
-        long foregroundAt=new File(c.getFilesDir(),RegistrarActivity.CACHE).lastModified();
+        long foregroundAt=records.optLong("updated-grades",new File(c.getFilesDir(),RegistrarActivity.CACHE).lastModified());
         try{
             Map<String,JSONObject> combined=new LinkedHashMap<>();
             Set<String> duplicate=new HashSet<>();
@@ -404,15 +407,7 @@ public final class GradeWatchJob extends JobService {
                 JSONObject row=clean(raw,observed);if(row==null)continue;
                 String k=identity(row);
                 if(!duplicate.contains(k)&&(raw.optLong("observedAt")>foregroundAt||!combined.containsKey(k))){
-                    JSONObject prior=combined.get(k);
-                    JSONObject replacement=prior==null?null:GradeAttempts.sameTermReplacement(prior,row);
-                    if(replacement!=null){combined.put(k,replacement);continue;}
-                    // The watcher may not expose the exam-nature column; retain the verified
-                    // nature only for an otherwise identical official grade.
-                    if(prior!=null&&GradeAttempts.sameCourse(prior,row)&&row.optString("grade").equals(prior.optString("grade"))
-                            &&row.optDouble("gpa",-1)==prior.optDouble("gpa",-1)&&row.optString("examNature").isBlank()
-                            &&GradeAttempts.isMakeup(prior))row.put("examNature",prior.optString("examNature"));
-                    combined.put(k,row);
+                    combined.put(k,GradeAttempts.newerObservation(combined.get(k),row));
                 }
             }
             records.put("grades",new JSONArray(combined.values()));
