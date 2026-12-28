@@ -191,9 +191,9 @@ public final class RegistrarDirectTest {
         JSONObject nextPending=RegistrarDirect.parse("schedule",future,page(noSlot));
         check(nextPending.getBoolean("complete")&&nextPending.getJSONArray("rows").getJSONObject(0).getString("meeting").equals("待排课"));
         rejects(()->RegistrarDirect.parse("schedule",future,page(j(noSlot.toString()).put("jxdd","A201"))));
-        AcademicTerm current=TeachingCalendar.termFor(java.time.LocalDate.now(AcademicTerm.SHANGHAI));
-        AcademicTerm historical=new AcademicTerm(current.year()-1,1);
-        for(AcademicTerm shortTerm:List.of(current,historical)){
+        AcademicTerm activeTerm=TeachingCalendar.termFor(java.time.LocalDate.now(AcademicTerm.SHANGHAI));
+        AcademicTerm historical=new AcademicTerm(activeTerm.year()-1,1);
+        for(AcademicTerm shortTerm:java.util.List.of(activeTerm,historical)){
             JSONObject validPending=RegistrarDirect.parse("schedule",shortTerm,page(noSlot));
             check(validPending.getBoolean("complete")&&validPending.getJSONArray("rows").length()==1&&validPending.getJSONArray("rows").getJSONObject(0).getString("meeting").equals("\u5f85\u6392\u8bfe"));
             rejects(()->RegistrarDirect.parse("schedule",shortTerm,page(j(noSlot.toString()).put("xqj","2"))));
