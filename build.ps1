@@ -58,6 +58,8 @@ Run (Join-Path $javaBin 'java.exe') @('-ea','-cp',$tests,'org.unione.app.Forecas
 Run (Join-Path $javaBin 'java.exe') @('-ea','-cp',$tests,'org.unione.app.ScheduleSyncNoticeTest')
 Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/JellySwitchMotion.java","$PSScriptRoot/test/org/unione/app/JellySwitchMotionTest.java")
 Run (Join-Path $javaBin 'java.exe') @('-ea','-cp',$tests,'org.unione.app.JellySwitchMotionTest')
+Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/PullRefreshMotion.java","$PSScriptRoot/test/org/unione/app/PullRefreshMotionTest.java")
+Run (Join-Path $javaBin 'java.exe') @('-ea','-cp',$tests,'org.unione.app.PullRefreshMotionTest')
 Run $java @('--release','17','-encoding','UTF-8','-d',$tests,"$PSScriptRoot/src/org/unione/app/AcademicTerm.java","$PSScriptRoot/src/org/unione/app/ExamTime.java","$PSScriptRoot/test/org/unione/app/AcademicTermTest.java")
 Run (Join-Path $javaBin 'java.exe') @('-cp',$tests,'org.unione.app.AcademicTermTest')
 Run $java @('--release','17','-encoding','UTF-8','-cp',$tests,'-d',$tests,"$PSScriptRoot/src/org/unione/app/TeachingCalendar.java","$PSScriptRoot/test/org/unione/app/TeachingCalendarTest.java")

@@ -13,6 +13,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -143,23 +144,28 @@ final class CampusLifeInfo {
 
     static View noticesView(Activity a){
         LinearLayout root=column(a);TextView status=label(a,"离线整理资料 · 核验于 "+VERIFIED,12,muted(a),false);root.addView(status);
-        TextView refresh=action(a,"更新公告列表");root.addView(refresh,-1,-2);ScrollView scroll=new ScrollView(a);LinearLayout cards=column(a);scroll.addView(cards);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout cards=column(a);
         SharedPreferences prefs=a.getSharedPreferences(PREFS,Context.MODE_PRIVATE);List<Notice> cached=readCache(prefs);long fetched=prefs.getLong("checked",0);
         if(!cached.isEmpty()&&fetched>0)status.setText("上次公开标题列表更新："+formatTime(fetched)+" · 正文离线整理");
         displayNotices(a,cards,mergeNotices(cached));
         final boolean[] busy={false};Runnable update=()->{
-            if(busy[0])return;busy[0]=true;refresh.setEnabled(false);status.setText("正在更新后勤公开公告… · 可继续浏览");
+            if(busy[0])return;busy[0]=true;status.setText("正在更新后勤公开公告… · 可继续浏览");
             NEWS_IO.execute(()->{
                 List<Notice> latest=null;try{latest=fetchNotices();}catch(Exception ignored){}
                 List<Notice> result=latest;long now=System.currentTimeMillis();if(result!=null&&!result.isEmpty())saveCache(prefs,result,now);
                 a.runOnUiThread(()->{
-                    if(a.isDestroyed()||a.isFinishing())return;busy[0]=false;refresh.setEnabled(true);
+                    if(a.isDestroyed()||a.isFinishing())return;busy[0]=false;
                     if(result==null||result.isEmpty()){
                         long previous=prefs.getLong("checked",0);status.setText("更新失败，保留"+(previous>0?"上次公开列表（"+formatTime(previous)+"）":"离线核验资料（"+VERIFIED+"）"));
                     }else{status.setText("公开标题列表更新："+formatTime(now)+" · 新公告正文未必已整理");displayNotices(a,cards,mergeNotices(result));}
                 });
             });
-        };refresh.setOnClickListener(v->update.run());
+        };
+        PullRefreshScroll scroll=new PullRefreshScroll(a,()->!busy[0]&&!a.isDestroyed()&&!a.isFinishing(),update,"\u5237\u65b0\u516c\u544a\u5217\u8868");
+        scroll.addView(cards);FrameLayout refreshPage=new FrameLayout(a);
+        refreshPage.addView(scroll.indicator(),new FrameLayout.LayoutParams(-1,scroll.indicatorHeight(),Gravity.TOP));
+        refreshPage.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+        root.addView(refreshPage,new LinearLayout.LayoutParams(-1,0,1));
         if(fetched<=0||System.currentTimeMillis()-fetched>300000)update.run();return root;
     }
 

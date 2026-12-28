@@ -75,7 +75,7 @@ public class PlatformActivity extends Activity {
         stage.addView(root,new FrameLayout.LayoutParams(-1,-1));
         Button back = ButtonChrome.create(this,"‹ 返回",ButtonChrome.Role.BACK);
         back.setOnClickListener(v -> closePage());
-        action = toolbarButton("刷新任务", true);
+        action = toolbarButton("同步任务", true);
         action.setOnClickListener(v -> {
             if (officialError) openLogin();
             else sync();
@@ -168,7 +168,7 @@ public class PlatformActivity extends Activity {
                     authenticatedPage |= usst
                             ? "1906.usst.edu.cn".equals(host) && "/user/index".equals(path)
                             : "i.chaoxing.com".equals(host) && "/base".equals(path);
-                    if (authenticatedPage) status.setText("已登录，可以刷新任务。");
+                    if (authenticatedPage) status.setText("已登录，可以同步任务。");
                     if(!usst&&!autoSyncStarted&&getIntent().getBooleanExtra("syncAfterLogin",false)&&allowed(current)&&"i.chaoxing.com".equals(host)){
                         if("/base".equals(path)){autoSyncStarted=true;sync();return;}
                         // Existing mobile sessions can land on the account home instead of /base.
@@ -227,7 +227,7 @@ public class PlatformActivity extends Activity {
     private void openLogin() {
         if (campusSignIn != null) campusSignIn.hide(web);
         officialError = false;
-        action.setText("刷新任务");
+        action.setText("同步任务");
         status.setText("正在打开官方页面…");
         web.loadUrl(usst ? USST + "/user/index" : CX);
     }

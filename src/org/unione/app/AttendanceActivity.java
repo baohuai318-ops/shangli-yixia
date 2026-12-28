@@ -29,7 +29,6 @@ public final class AttendanceActivity extends Activity {
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private LinearLayout cards;
     private TextView status;
-    private Button refresh;
     private CookieManager cookies;
     private String userAgent;
     private AttendanceApi.Snapshot snapshot;
@@ -339,10 +338,10 @@ public final class AttendanceActivity extends Activity {
         TextView title=text("课堂签到",24,R.color.ink,true);
         title.setGravity(Gravity.CENTER);title.setAccessibilityHeading(true);
         bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        refresh=button("刷新",false,this::refreshNow);
-        bar.addView(refresh,new LinearLayout.LayoutParams(-2,-2));
+        View spacer=new View(this);spacer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);bar.addView(spacer,new LinearLayout.LayoutParams(dp(48),1));
+        back.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(spacer.getLayoutParams().width!=r-l){spacer.getLayoutParams().width=r-l;spacer.requestLayout();}});
         root.addView(bar,new LinearLayout.LayoutParams(-1,-2));
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+        PullRefreshScroll scroll=new PullRefreshScroll(this,()->visible&&!busy&&!exchanging,this::refreshNow,"\u5237\u65b0\u7b7e\u5230\u6d3b\u52a8");scroll.setFillViewport(true);
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(20),dp(12),dp(20),dp(24));
         gap(body,12);
@@ -370,7 +369,9 @@ public final class AttendanceActivity extends Activity {
 
         gap(body,8);
         body.addView(text("仅对本人已验证会话及进行中的活动提交签到。扫码、口令、定位和自主签到须由本人按课堂要求完成，结果以学校记录为准。",12,R.color.muted,false));
-        scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        scroll.addView(body);FrameLayout refreshPage=new FrameLayout(this);
+        refreshPage.addView(scroll.indicator(),new FrameLayout.LayoutParams(-1,scroll.indicatorHeight(),Gravity.TOP));
+        refreshPage.addView(scroll,new FrameLayout.LayoutParams(-1,-1));root.addView(refreshPage,new LinearLayout.LayoutParams(-1,0,1));
         Chrome.install(this,root);
     }
 
@@ -439,8 +440,8 @@ public final class AttendanceActivity extends Activity {
             return result;
         };
     }
-    private void startBusy(String message){busy=true;refresh.setEnabled(false);status.setText(message);}
-    private void stopBusy(){busy=false;refresh.setEnabled(true);}
+    private void startBusy(String message){busy=true;status.setText(message);}
+    private void stopBusy(){busy=false;}
     private void failed(int token,Exception error){
         runOnUiThread(()->{
             if(!alive(token))return;

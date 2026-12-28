@@ -150,10 +150,12 @@ public class MainActivity extends Activity {
         stopNavMotion();greetingQuoteView=null;if(selected!=3||sub!=3)creditsShown=false;
         android.widget.FrameLayout root=new android.widget.FrameLayout(this); root.setClipChildren(false);root.setClipToPadding(selected==4&&sub==2);
         root.setBackgroundColor(PAPER);
-        HomeRefreshScroll refreshScroll=selected==0&&!showPastDue?new HomeRefreshScroll():null;
+        PullRefreshScroll refreshScroll=null;
+        if(selected==0&&!showPastDue)refreshScroll=new PullRefreshScroll(this,this::canPullHome,this::refreshAll,"\u5237\u65b0\u4efb\u52a1");
+        else if(selected==3&&sub==2&&hasCachedRank())refreshScroll=new PullRefreshScroll(this,this::canPullRank,this::queryRank,"\u5237\u65b0\u6392\u540d");
         ScrollView scroll=refreshScroll!=null?refreshScroll:new ScrollView(this);
         scroll.setFillViewport(true);
-        if(refreshScroll!=null)root.addView(refreshScroll.indicator,new FrameLayout.LayoutParams(-1,dp(58),Gravity.TOP));
+        if(refreshScroll!=null)root.addView(refreshScroll.indicator(),new FrameLayout.LayoutParams(-1,refreshScroll.indicatorHeight(),Gravity.TOP));
         root.addView(scroll,new android.widget.FrameLayout.LayoutParams(-1,-1));
         LinearLayout page = column();
         page.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -316,85 +318,7 @@ public class MainActivity extends Activity {
         float stretch=navMotion.stretch();
         droplet.setScaleX(1f+stretch);droplet.setScaleY(1f-stretch*.28f);
     }
-    private final class HomeRefreshScroll extends ScrollView {
-        private final LinearLayout indicator;
-        private final FoxPanel.Runner fox;
-        private final TextView hint;
-        private final float slop=android.view.ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
-        private float downX,downY,base;
-        private boolean eligible,dragging,consuming;
-        private android.animation.ValueAnimator settling;
-        private static final int REFRESH_ACTION=0x01020001;
-        HomeRefreshScroll(){
-            super(MainActivity.this);setOverScrollMode(View.OVER_SCROLL_NEVER);
-            indicator=new LinearLayout(MainActivity.this);indicator.setGravity(Gravity.CENTER);indicator.setVisibility(View.INVISIBLE);
-            indicator.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            fox=new FoxPanel.Runner(MainActivity.this);fox.setRunning(false);indicator.addView(fox,dp(54),dp(34));
-            hint=label("\u4e0b\u62c9\u5237\u65b0",12,MUTED,false);indicator.addView(hint,-2,-2);
-        }
-        private boolean canRefresh(){return selected==0&&!showPastDue&&data!=null&&!quickSuspended&&!quickRefreshing&&refreshQueue.isEmpty()&&!CampusOwnerGate.blocked(MainActivity.this);}
-        private float pulled(){return getChildCount()==0?0:getChildAt(0).getTranslationY();}
-        private void position(float pixels){
-            if(getChildCount()==0)return;
-            float limit=dp(90),y=Math.max(0,Math.min(limit,pixels));
-            getChildAt(0).setTranslationY(y);
-            indicator.setTranslationY(Math.min(0,y-dp(58)));
-            indicator.setAlpha(Math.min(1,y/dp(44)));
-            indicator.setVisibility(y>0?View.VISIBLE:View.INVISIBLE);
-            String text=y>=dp(58)?"\u677e\u624b\u5237\u65b0":"\u4e0b\u62c9\u5237\u65b0";if(!text.contentEquals(hint.getText()))hint.setText(text);
-        }
-        private void stopSettle(){if(settling!=null){settling.removeAllUpdateListeners();settling.removeAllListeners();settling.cancel();settling=null;}}
-        private void settle(boolean fire){
-            stopSettle();boolean refresh=fire&&canRefresh();fox.setRunning(refresh);
-            float from=pulled();
-            if(from>0&&android.animation.ValueAnimator.areAnimatorsEnabled()){
-                android.animation.ValueAnimator a=android.animation.ValueAnimator.ofFloat(from,0);settling=a;
-                a.setDuration(190);a.setInterpolator(new android.view.animation.PathInterpolator(.23f,1f,.32f,1f));
-                a.addUpdateListener(v->position((float)v.getAnimatedValue()));
-                a.addListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator v){if(settling==a){settling=null;fox.setRunning(false);position(0);}}});a.start();
-            }else{fox.setRunning(false);position(0);}
-            if(refresh){performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);refreshAll();}
-        }
-        @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
-            int action=event.getActionMasked();
-            if(action==android.view.MotionEvent.ACTION_DOWN){
-                base=pulled();stopSettle();fox.setRunning(false);downX=event.getX();downY=event.getY();
-                eligible=!canScrollVertically(-1)&&canRefresh();dragging=false;consuming=false;
-                if(!eligible&&base>0)settle(false);
-            }else if(action==android.view.MotionEvent.ACTION_POINTER_DOWN){
-                eligible=false;if(dragging){dragging=false;settle(false);}if(consuming)return true;
-            }else if(action==android.view.MotionEvent.ACTION_MOVE&&eligible){
-                float dx=event.getX()-downX,dy=event.getY()-downY;
-                if(!dragging){
-                    if(Math.abs(dx)>slop&&Math.abs(dx)>Math.abs(dy)||dy< -slop){eligible=false;if(base>0)settle(false);}
-                    else if(dy>slop&&dy>Math.abs(dx)*1.2f){
-                        dragging=true;consuming=true;
-                        android.view.MotionEvent cancel=android.view.MotionEvent.obtain(event);cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancel);cancel.recycle();
-                    }
-                }
-                if(dragging){
-                    float distance=base+Math.max(0,dy-slop)*.6f+Math.min(0,dy);
-                    float threshold=dp(58);if(distance>threshold)distance=threshold+(distance-threshold)*.3f;
-                    position(distance);return true;
-                }
-                if(consuming)return true;
-            }else if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL){
-                boolean handled=consuming;
-                if(dragging||base>0)settle(dragging&&action==android.view.MotionEvent.ACTION_UP&&pulled()>=dp(58));
-                dragging=eligible=consuming=false;if(handled)return true;
-            }
-            if(consuming)return true;
-            boolean handled=super.dispatchTouchEvent(event);return handled||action==android.view.MotionEvent.ACTION_DOWN&&eligible;
-        }
-        @Override public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info){
-            super.onInitializeAccessibilityNodeInfo(info);
-            if(canRefresh())info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(REFRESH_ACTION,"\u5237\u65b0\u4efb\u52a1"));
-        }
-        @Override public boolean performAccessibilityAction(int action,Bundle args){
-            if(action==REFRESH_ACTION&&canRefresh()){refreshAll();return true;}return super.performAccessibilityAction(action,args);
-        }
-        @Override protected void onDetachedFromWindow(){stopSettle();fox.setRunning(false);position(0);super.onDetachedFromWindow();}
-    }
+    private boolean canPullHome(){return selected==0&&!showPastDue&&data!=null&&!quickSuspended&&!quickRefreshing&&refreshQueue.isEmpty()&&!CampusOwnerGate.blocked(this);}
     private ScrollView activeScroll;
     private long lastMinute;
     private void addPress(View v){
@@ -1227,13 +1151,31 @@ public class MainActivity extends Activity {
             }
         });render.run();
     }
+    private boolean rankQueryLaunching;
+    private boolean hasCachedRank(){
+        if(data==null)return false;
+        int rank=data.settings.getInt("official-major-rank",0),total=data.settings.getInt("official-major-total",0);
+        return rank>0&&total>=rank;
+    }
+    private boolean canPullRank(){return selected==3&&sub==2&&hasCachedRank()&&resumed&&!rankQueryLaunching&&!CampusOwnerGate.blocked(this);}
+    private void queryRank(){
+        if(rankQueryLaunching||!resumed||CampusOwnerGate.blocked(this))return;
+        rankQueryLaunching=true;
+        try{startActivityForResult(new Intent(this,RankActivity.class).putExtra("query",true),95);}
+        catch(RuntimeException error){rankQueryLaunching=false;throw error;}
+    }
     private void rankOverview(){
         int rank=data.settings.getInt("official-major-rank",0),total=data.settings.getInt("official-major-total",0);long stamp=data.settings.getLong("official-major-rank-time",0);
         panel(getColor(R.color.surface),()->{
             LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);LinearLayout content=column();line.addView(content,new LinearLayout.LayoutParams(0,-2,1));
             content.addView(label("专业排名",15,MUTED,true));TextView rankValue=label("",27,INK,true);SensitiveValue.show(rankValue,"rank",rank>0&&total>=rank?rank+" / "+total:"— / —",rank>0&&total>=rank);content.addView(rankValue);
             if(stamp>0){String basis=data.settings.getString("official-major-rank-basis",""),term=data.settings.getString("official-major-rank-term",""),stat=data.settings.getString("official-major-rank-stat-time","");content.addView(label(basis.isBlank()?"官方排名 · "+TIME.format(Instant.ofEpochMilli(stamp)):"教务统计 · "+basis+(term.isBlank()?"":" · "+term),12,MUTED,false));if(!stat.isBlank())content.addView(label("统计时间 "+stat,12,MUTED,false));}
-            TextView button=touch(rank>0?"刷新排名":"查询排名",14,ACCENT,()->startActivityForResult(new Intent(this,RankActivity.class).putExtra("query",true),95));button.setBackground(ripple(getColor(R.color.tint),dp(20)));button.setPadding(dp(12),dp(8),dp(12),dp(8));line.addView(button,-2,-2);body.addView(line,-1,-2);
+            if(hasCachedRank()){
+                TextView hint=label("\u4e0b\u62c9\u5237\u65b0\u6392\u540d",12,MUTED,false);line.addView(hint,-2,-2);
+            }else{
+                TextView button=touch("\u67e5\u8be2\u6392\u540d",14,ACCENT,this::queryRank);button.setBackground(ripple(getColor(R.color.tint),dp(20)));button.setPadding(dp(12),dp(8),dp(12),dp(8));line.addView(button,-2,-2);
+            }
+            body.addView(line,-1,-2);
         });
     }
     private void actualGrades(List<JSONObject> a){
@@ -1582,7 +1524,7 @@ public class MainActivity extends Activity {
             if(source==Source.USST&&snapshot.outcome()==Outcome.SIGN_IN_REQUIRED)action("重新授权一网畅学",false,()->launch(Source.USST,true,false,null));
             if (linked(source)) {
                 space(8);
-                action("刷新任务", false, () -> launch(source, true, false, null));
+                action("同步任务", false, () -> launch(source, true, false, null));
             }
             space(24);
         }
@@ -1823,7 +1765,7 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent intent) {
         super.onActivityResult(request, result, intent);
         if(UpdateInstaller.onActivityResult(this,request))return;
-        if(request==95){
+        if(request==95){rankQueryLaunching=false;
             if(result==RESULT_OK&&intent!=null&&data!=null&&data.settings.getBoolean("campus-connected",false)){int rank=intent.getIntExtra("rank",0),total=intent.getIntExtra("total",0);long stamp=intent.getLongExtra("time",0);if(rank>0&&total>=rank&&stamp>0){String basis=intent.getStringExtra("rankBasis"),term=intent.getStringExtra("rankTerm"),stat=intent.getStringExtra("rankStatTime");AcademicTerm known=AcademicTerm.identify(term==null?"":term);var edit=data.settings.edit().putInt("official-major-rank",rank).putInt("official-major-total",total).putLong("official-major-rank-time",stamp);if("加权成绩".equals(basis)||"加权绩点".equals(basis)){edit.putString("official-major-rank-basis",basis);if(known!=null)edit.putString("official-major-rank-term",known.label());else edit.remove("official-major-rank-term");if(stat!=null&&stat.matches("[0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2}(?:[ T][0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)?"))edit.putString("official-major-rank-stat-time",stat);else edit.remove("official-major-rank-stat-time");}else edit.remove("official-major-rank-basis").remove("official-major-rank-term").remove("official-major-rank-stat-time");edit.apply();show();}}return;
         }
         if(request==94){
