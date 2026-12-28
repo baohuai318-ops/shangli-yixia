@@ -981,7 +981,6 @@ public class MainActivity extends Activity {
         link("同步此学期课表",readState.optLong("updated")>0?stamp(readState.optLong("updated")):"读取学校教务",this::refreshScheduleTerm);
         if(term.key().equals(failedScheduleTerm))note("本次未能完整读取该学期课表，已保留本机数据。");
         if("future-empty".equals(state))note("教务暂未返回该学期课表安排，可能尚未开放或排课；不代表未选课。已保留旧记录。");
-        else if("partial".equals(state))note("学校返回部分课程，旧数据已保留。");
         List<JSONObject> pendingRows=new ArrayList<>();Set<String> pendingNames=new HashSet<>();
         boolean hasScheduled=false;
         for(JSONObject row:termRows){
@@ -1857,7 +1856,7 @@ public class MainActivity extends Activity {
         final boolean scheduleOnly=request==30&&(timetableSyncPending||intent!=null&&intent.getStringExtra("scheduleTerm")!=null);
         if(scheduleOnly){
             timetableSyncPending=false;
-            failedScheduleTerm=intent!=null&&intent.getBooleanExtra("scheduleComplete",false)?"":courseTerm().key();
+            failedScheduleTerm=intent!=null&&intent.getBooleanExtra("scheduleReadAccepted",intent.getBooleanExtra("scheduleComplete",false))?"":courseTerm().key();
         }
         suspendQuickRefresh();
         Repository.read(this,next->{

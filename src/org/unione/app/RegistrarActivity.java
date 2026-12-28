@@ -421,7 +421,7 @@ public final class RegistrarActivity extends Activity {
                 setUnavailable("学校登录状态已改变，请重新认证。");return;
             }
             android.util.Log.i("UniOnePerf","registrar-native elapsed="+(android.os.SystemClock.elapsedRealtime()-start)+"ms complete-sections="+nativeSaved.size()+" partial-sections="+(saved.size()-nativeSaved.size()));
-            finishDirect(requested,details,failures);
+            finishDirect(requested,details,failures,saved);
         };
         final java.util.function.BiConsumer<String,JSONObject> collect=(kind,value)->{
             if(!syncing||isFinishing()||isDestroyed()||nativeGeneration!=token||!resolved.add(kind))return;
@@ -453,9 +453,9 @@ public final class RegistrarActivity extends Activity {
         }
     }
 
-    private void finishDirect(List<String> requested,boolean details,java.util.Map<String,String> failures){
+    private void finishDirect(List<String> requested,boolean details,java.util.Map<String,String> failures,java.util.Set<String> accepted){
         syncing=false;if(fox!=null)fox.active(false);progress.setVisibility(android.view.View.GONE);
-        for(String kind:requested)if(!nativeSaved.contains(kind)){
+        for(String kind:requested)if(!nativeSaved.contains(kind)&&!ScheduleSyncNotice.suppress(kind,accepted.contains(kind),failures.get(kind))){
             String title;
             if(kind.startsWith("schedule@")){
                 AcademicTerm term=AcademicTerm.identify(kind.substring("schedule@".length()));
@@ -463,8 +463,9 @@ public final class RegistrarActivity extends Activity {
             }else title=NAMES.get(KINDS.indexOf(kind));
             missing.add(title+"（"+RegistrarDirect.failureLabel(failures.getOrDefault(kind,"io_other"))+"；诊断码 "+RegistrarDirect.safeDiagnostic(failures.getOrDefault(kind,"io_other"))+"）");
         }
-        if(savedSections>0)setResult(RESULT_OK,ownerResult());
-        else setResult(AUTHENTICATED,ownerResult());
+        android.content.Intent result=ownerResult().putExtra("scheduleReadAccepted",selectedScheduleTerm()!=null&&accepted.contains("schedule"));
+        if(savedSections>0)setResult(RESULT_OK,result);
+        else setResult(AUTHENTICATED,result);
         if(missing.isEmpty()){finish();return;}
         read.setVisibility(android.view.View.VISIBLE);read.setEnabled(readReady);retry.setVisibility(android.view.View.VISIBLE);
         status.setText((savedSections>0?"部分内容未更新：":"教务同步失败：")+String.join("、",missing)+"。已有数据已保留。");
