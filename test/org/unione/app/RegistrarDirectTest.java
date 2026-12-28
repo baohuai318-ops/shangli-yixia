@@ -191,7 +191,21 @@ public final class RegistrarDirectTest {
         JSONObject nextPending=RegistrarDirect.parse("schedule",future,page(noSlot));
         check(nextPending.getBoolean("complete")&&nextPending.getJSONArray("rows").getJSONObject(0).getString("meeting").equals("待排课"));
         rejects(()->RegistrarDirect.parse("schedule",future,page(j(noSlot.toString()).put("jxdd","A201"))));
-        rejects(()->RegistrarDirect.parse("schedule",TeachingCalendar.termFor(java.time.LocalDate.now(AcademicTerm.SHANGHAI)),page(noSlot)));
+        AcademicTerm current=TeachingCalendar.termFor(java.time.LocalDate.now(AcademicTerm.SHANGHAI));
+        AcademicTerm historical=new AcademicTerm(current.year()-1,1);
+        for(AcademicTerm shortTerm:List.of(current,historical)){
+            JSONObject validPending=RegistrarDirect.parse("schedule",shortTerm,page(noSlot));
+            check(validPending.getBoolean("complete")&&validPending.getJSONArray("rows").length()==1&&validPending.getJSONArray("rows").getJSONObject(0).getString("meeting").equals("\u5f85\u6392\u8bfe"));
+            rejects(()->RegistrarDirect.parse("schedule",shortTerm,page(j(noSlot.toString()).put("xqj","2"))));
+            rejects(()->RegistrarDirect.parse("schedule",shortTerm,page(j(noSlot.toString()).put("jcs",new JSONObject()))));
+            rejects(()->RegistrarDirect.parse("schedule",shortTerm,page(j(noSlot.toString()).put("jxdd","A201"))));
+        }
+        JSONObject genuineFailure=RegistrarDirect.parse("schedule",t,page(schedule,j(noSlot.toString()).put("sksj",new JSONArray())));
+        check(!genuineFailure.getBoolean("complete")&&genuineFailure.getJSONArray("rows").length()==2);
+        JSONObject olderStandard=new JSONObject(standardRaw.toString());olderStandard.getJSONArray("kbList").put(j(standardPending.toString()).put("kch","Q3"));
+        check(RegistrarDirect.parseStandardSchedule(t,olderStandard.toString()).getBoolean("complete"));
+        JSONObject invalidRoom=new JSONObject(olderStandard.toString());invalidRoom.getJSONArray("kbList").getJSONObject(1).put("cdmc","A101");
+        check(!RegistrarDirect.parseStandardSchedule(t,invalidRoom.toString()).getBoolean("complete"));
         int[] fallbackCalls={0};
         JSONObject fastComplete=RegistrarDirect.parse("schedule",t,page(schedule));
         check(RegistrarDirect.scheduleWithFallback(()->fastComplete,()->{fallbackCalls[0]++;return standardCapture;})==fastComplete&&fallbackCalls[0]==0);

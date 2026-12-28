@@ -389,15 +389,16 @@ final class RegistrarDirect {
                 if(!value(v,"xf").isEmpty()||v.has("xf")&&!v.isNull("xf")&&!(v.opt("xf") instanceof String))
                     try{course.put("credit",timetableCredits(v));}catch(IOException unknown){partial=true;}
                 String rooms=timetableField(v,"jxdd",false);
-                // The future-term course-selection endpoint can omit sksj
-                // entirely for a verified enrolled course that has not yet
-                // been arranged. This is a real pending record, not a time
-                // or room to infer. Current/past rows remain strict.
-                boolean pendingFuture=!v.has("sksj")&&rooms.isBlank()&&TeachingCalendar.future(requested,TeachingCalendar.termFor(LocalDate.now(AcademicTerm.SHANGHAI)));
-                String times=pendingFuture?"":timetableField(v,"sksj",true);
+                // A verified course returned by the scoped enrollment query may have
+                // no arranged time at all, including short-term offerings in older
+                // semesters. Missing times are not a failed course read when there
+                // is also no room, day, period or week evidence. Contradictory or
+                // malformed meeting fields still fail normally.
+                boolean unscheduled=rooms.isBlank()&&blankTimetableField(v,"xqj")&&blankTimetableField(v,"jcs")&&blankTimetableField(v,"zcd")&&blankTimetableField(v,"cdmc");
+                String times=!v.has("sksj")&&unscheduled?"":timetableField(v,"sksj",true);
                 Map<String,JSONObject> validated=new LinkedHashMap<>();
                 if(times.isBlank()||times.equals("待排课")){
-                    if(!rooms.isBlank())throw new IOException("unrecognized timetable");
+                    if(!unscheduled)throw new IOException("unrecognized timetable");
                     add(validated,code+"/pending",course.put("meeting","待排课").put("room",""));
                 }else{
                     String[] parts=timetableParts(times),places=rooms.isBlank()?new String[0]:rooms.split("[;；\\n]",-1);
@@ -694,8 +695,7 @@ final class RegistrarDirect {
                     if(!timetableTerm(v,requested))throw new IOException("unknown term");
                     JSONObject row=new JSONObject().put("kcmc",need(v,"kcmc")).put("kch",value(v,"kch"))
                             .put("kch_id",value(v,"kch_id")).put("jxb_id",value(v,"jxb_id")).put("xf",v.opt("xf"));
-                    boolean emptyFields=list==0&&v.has("xqj")&&v.has("jcs")&&blankTimetableField(v,"xqj")
-                            &&blankTimetableField(v,"jcs")&&blankTimetableField(v,"zcd");
+                    boolean emptyFields=list==0&&blankTimetableField(v,"xqj")&&blankTimetableField(v,"jcs")&&blankTimetableField(v,"zcd");
                     if(list==1)row.put("sksj",JSONObject.NULL).put("jxdd",JSONObject.NULL);
                     else if(!v.optString("sksj").isBlank()&&(!v.has("xqj")||!v.has("jcs")||!v.has("zcd"))){
                         row.put("sksj",timetableField(v,"sksj",true)).put("jxdd",first(v,"cdmc","jxdd"));
