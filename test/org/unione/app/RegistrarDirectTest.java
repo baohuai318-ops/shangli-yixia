@@ -15,6 +15,26 @@ public final class RegistrarDirectTest {
         rejects(()->RegistrarDirect.parse("grades",t,page(grade,j(grade.toString()).put("bfzcj","70"))));
         rejects(()->RegistrarDirect.parse("grades",t,"{\"items\":[]}"));
         rejects(()->RegistrarDirect.parse("grades",t,new JSONObject(page(grade)).put("totalResult",2).toString()));
+        // Real official grade-query field names: same-term original failure and explicit makeup pass.
+        JSONObject failed=j(grade.toString()).put("bfzcj","45").put("jd","0").put("ksxz","正常考试");
+        JSONObject makeup=j(grade.toString()).put("bfzcj","60").put("jd","1").put("ksxz","补考");
+        JSONObject makeupAlt=j(makeup.toString()).put("ksxz","2").put("ksxzmc","补考");
+        for(JSONObject pass:new JSONObject[]{makeup,makeupAlt}){
+            for(String payload:new String[]{page(failed,pass),page(pass,failed)}){
+                JSONObject captured=RegistrarDirect.parse("grades",t,payload);
+                check(captured.getBoolean("complete")&&captured.getJSONArray("rows").length()==1);
+                JSONObject effective=captured.getJSONArray("rows").getJSONObject(0);
+                check(effective.getString("grade").equals("60")&&effective.getString("gpa").equals("1")&&effective.getString("examNature").equals("补考"));
+            }
+        }
+        JSONObject sameResult=j(makeup.toString()).put("ksxz","");
+        check(RegistrarDirect.parse("grades",t,page(sameResult,makeup)).getJSONArray("rows").getJSONObject(0).getString("examNature").equals("补考"));
+        JSONObject crossTerm=j(makeup.toString()).put("xqmmc","2");
+        check(RegistrarDirect.parse("grades",t,page(failed,crossTerm)).getJSONArray("rows").length()==2);
+        rejects(()->RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("ksxz","正常考试"))));
+        rejects(()->RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("xf","4"))));
+        rejects(()->RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("jd","0"))));
+        rejects(()->RegistrarDirect.parse("grades",t,page(failed,j(makeup.toString()).put("bfzcj","未公布"))));
         JSONObject invalid=j(grade.toString()).put("kch","OTHER").put("jd","invalid");
         JSONObject mixedGrades=RegistrarDirect.parse("grades",t,page(grade,invalid));
         check(!mixedGrades.getBoolean("complete")&&mixedGrades.getJSONArray("rows").length()==1);

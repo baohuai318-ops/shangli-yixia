@@ -43,7 +43,7 @@ final class Forecast {
         }
         // Grades are only official grade-query rows. The cultivation plan is only used to infer unique credits.
         Set<String> known=new HashSet<>(),current=new HashSet<>();
-        for(JSONObject r:grades){
+        for(JSONObject r:GradeAttempts.effective(grades)){
             AcademicTerm term=term(r);String name=r.optString("name");
             String identity=(term==null?r.optString("term"):term.key())+"|"+(r.optString("code").isBlank()?name:r.optString("code"));
             if(name.isBlank()||!known.add(identity))continue;

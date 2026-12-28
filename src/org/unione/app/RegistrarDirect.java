@@ -364,7 +364,13 @@ final class RegistrarDirect {
             try{
                 String grade=need(v,"bfzcj","cj"),gpa=value(v,"jd");
                 if(!gpa.isEmpty()&&(!gpa.matches("[0-9](?:\\.[0-9]{1,4})?")||Double.parseDouble(gpa)>5))throw new IOException("invalid grade point");
-                JSONObject r=row(name,code,t).put("grade",grade).put("credit",credits(v)).put("gpa",gpa);add(rows,key,r);
+                JSONObject r=row(name,code,t).put("grade",grade).put("credit",credits(v)).put("gpa",gpa);
+                String examNature=GradeAttempts.examNature(value(v,"ksxz"),value(v,"ksxzmc"));
+                if(examNature.equals("补考")||examNature.equals("补考考试"))r.put("examNature",examNature);
+                JSONObject old=rows.get(key);
+                JSONObject pass=old==null?null:GradeAttempts.sameTermReplacement(old,r);
+                if(pass==null&&old!=null)pass=GradeAttempts.sameResultWithMakeup(old,r);
+                if(pass!=null)rows.put(key,pass);else add(rows,key,r);
             }catch(IOException invalid){
                 rows.remove(key);rejected.add(key);
                 if(items.length()==1)throw invalid;

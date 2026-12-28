@@ -59,6 +59,7 @@ final class RegistrarTables {
                     const year = position(heads, ['学年','开课学年','成绩学年']);
                     const credit = position(heads, ['学分']);
                     const gpa = position(heads, ['绩点','课程绩点']);
+                    const examNature = position(heads, ['考试性质','成绩性质']);
                     const room = position(heads, ['考试地点','考场','考试教室','上课地点','教室']);
                     const meeting = position(heads, ['上课时间','教学安排','周次节次','星期节次']);
                     const requirement = position(heads, ['课程性质','课程类别','课程模块']);
@@ -75,7 +76,7 @@ final class RegistrarTables {
                             if (!value(name) || !value(study ? credit : time>=0 ? time : grade>=0 ? grade : meeting>=0 ? meeting : requirement)) continue;
                             rows.push({name:value(name), code:value(code), grade:value(study ? heads.indexOf("成绩") : grade), time:value(time),
                                 term:semester, studyStatus:value(heads.indexOf("修读状态")), module:study ? text(table.closest(".more_con")?.previousElementSibling).split("要求学分")[0].trim() : "", credit:value(credit), gpa:value(gpa), room:value(room),
-                                meeting:value(meeting), requirement:value(requirement)});
+                                meeting:value(meeting), requirement:value(requirement), ...(kind==='grades'?{examNature:value(examNature)}:{})});
                     }
                     if (study) plan.push(...rows);
                     else if (rows.length) {

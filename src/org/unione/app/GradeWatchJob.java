@@ -244,9 +244,12 @@ public final class GradeWatchJob extends JobService {
             JSONObject clean=clean(rows.optJSONObject(i),AcademicTerm.now());if(clean==null)continue;
             String key=identity(clean);if(conflicts.contains(key))continue;
             JSONObject previous=gathered.get(key);
+            JSONObject sameResult=previous==null?null:GradeAttempts.sameResultWithMakeup(previous,clean);
+            if(sameResult!=null){gathered.put(key,sameResult);continue;}
             if(previous!=null&&!previous.optString("grade").equals(clean.optString("grade"))){
-                // Multiple grade rows for the same course+term may be retake attempts. A
-                // difference here is ambiguous, not evidence that one supersedes another.
+                JSONObject replacement=GradeAttempts.sameTermReplacement(previous,clean);
+                if(replacement!=null){gathered.put(key,replacement);continue;}
+                // Unconfirmed differences are still ambiguous.
                 gathered.remove(key);conflicts.add(key);continue;
             }
             gathered.put(key,clean);
@@ -273,7 +276,7 @@ public final class GradeWatchJob extends JobService {
         try{
             if(grade.matches("[0-9].*")&&Double.parseDouble(grade)>100)return null;
             JSONObject next=new JSONObject().put("code",code).put("name",name).put("term",expected.key()).put("grade",grade);
-            for(String k:new String[]{"credit","gpa","requirement"}){String s=row.optString(k);if(s.length()<=80)next.put(k,s);}
+            for(String k:new String[]{"credit","gpa","requirement","examNature"}){String s=row.optString(k);if(s.length()<=80)next.put(k,s);}
             return next;
         }catch(Exception ignored){return null;}
     }
@@ -399,7 +402,18 @@ public final class GradeWatchJob extends JobService {
                 JSONObject raw=incoming.optJSONObject(i);if(raw==null)continue;
                 AcademicTerm observed=Forecast.term(raw);if(observed==null)continue;
                 JSONObject row=clean(raw,observed);if(row==null)continue;
-                String k=identity(row);if(!duplicate.contains(k)&&(raw.optLong("observedAt")>foregroundAt||!combined.containsKey(k)))combined.put(k,row);
+                String k=identity(row);
+                if(!duplicate.contains(k)&&(raw.optLong("observedAt")>foregroundAt||!combined.containsKey(k))){
+                    JSONObject prior=combined.get(k);
+                    JSONObject replacement=prior==null?null:GradeAttempts.sameTermReplacement(prior,row);
+                    if(replacement!=null){combined.put(k,replacement);continue;}
+                    // The watcher may not expose the exam-nature column; retain the verified
+                    // nature only for an otherwise identical official grade.
+                    if(prior!=null&&GradeAttempts.sameCourse(prior,row)&&row.optString("grade").equals(prior.optString("grade"))
+                            &&row.optDouble("gpa",-1)==prior.optDouble("gpa",-1)&&row.optString("examNature").isBlank()
+                            &&GradeAttempts.isMakeup(prior))row.put("examNature",prior.optString("examNature"));
+                    combined.put(k,row);
+                }
             }
             records.put("grades",new JSONArray(combined.values()));
         }catch(JSONException ignored){}

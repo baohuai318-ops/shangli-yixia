@@ -1071,16 +1071,21 @@ public class MainActivity extends Activity {
         List<String> choices=new ArrayList<>();choices.add("全部已同步学期");choices.addAll(terms);
         link(termFilter.isEmpty()?choices.get(0):termFilter,"选择学期",()->DetailActivity.choose(this,"选择学期",90,choices.toArray(new String[0]),null,null));
         
-        if(!termFilter.isEmpty())a.removeIf(r->!termFilter.equals(semester(r.optString("term"))));
+        List<JSONObject> counted=GradeAttempts.effective(a);
+        if(!termFilter.isEmpty()){
+            a.removeIf(r->!termFilter.equals(semester(r.optString("term"))));
+            counted.removeIf(r->!termFilter.equals(semester(r.optString("term"))));
+        }
         panel(getColor(R.color.grade_tint),()->{
             double credits=0,total=0;
-            for(JSONObject r:a){
+            for(JSONObject r:counted){
                 double c=r.optDouble("credit",0),g=r.optDouble("gpa",-1);
                 if(c>0&&g>=0){credits+=c;total+=c*g;}
             }
             note("已同步课程加权绩点");
             text(credits>0?String.format(Locale.ROOT,"%.2f",total/credits):"未提供",32,getColor(R.color.grade_blue),true);
             note(a.size()+" 门课程   ·   计入绩点 "+num(credits)+" 学分");
+            if(counted.size()<a.size())note("已通过补考的原挂科记录不重复计入绩点。");
         });
         for(int i=0;i<a.size();i+=2){
             LinearLayout row=new LinearLayout(this);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(10);body.addView(row,rp);
