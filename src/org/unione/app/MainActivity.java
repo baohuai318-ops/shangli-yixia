@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
     private void show() {
         if(data==null)return;
         if(CampusOwnerGate.blocked(this)){showOwnerGate();return;}
-        stopNavMotion();greetingQuoteView=null;
+        stopNavMotion();greetingQuoteView=null;if(selected!=3||sub!=3)creditsShown=false;
         android.widget.FrameLayout root=new android.widget.FrameLayout(this); root.setClipChildren(false);root.setClipToPadding(selected==4&&sub==2);
         root.setBackgroundColor(PAPER);
         HomeRefreshScroll refreshScroll=selected==0&&!showPastDue?new HomeRefreshScroll():null;
@@ -1296,14 +1296,20 @@ public class MainActivity extends Activity {
     private Map<String,JSONObject> verifiedPlan(){
         return records.optBoolean("planVerified")&&!records.optBoolean("planTreePartial")?RegistrarPlanDirect.coursesByCode(list("plan")):Map.of();
     }
+    private boolean creditsShown,animateCreditBars;
     private void creditMeter(double earned,double inStudy,double goal,int color){
         View bar=new View(this){
             final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
+            final boolean reveal=animateCreditBars&&goal>0;
+            float fraction=reveal?0:1;
+            android.animation.ValueAnimator animator;
+            @Override protected void onAttachedToWindow(){super.onAttachedToWindow();if(reveal&&DetailMotion.enabled()){animator=DetailMotion.animate(0,1,350,a->{fraction=(float)a.getAnimatedValue();invalidate();});}else {fraction=1;invalidate();}}
+            @Override protected void onDetachedFromWindow(){if(animator!=null){animator.cancel();animator=null;}fraction=1;super.onDetachedFromWindow();}
             @Override protected void onDraw(Canvas c){
                 float w=getWidth(),h=getHeight(),radius=h/2f;
                 pen.setColor(getColor(R.color.rule));c.drawRoundRect(0,0,w,h,radius,radius,pen);
                 if(goal<=0)return;
-                float a=(float)Math.max(0,Math.min(1,earned/goal))*w,b=(float)Math.max(0,Math.min(1,(earned+inStudy)/goal))*w;
+                float a=(float)Math.max(0,Math.min(1,earned/goal))*w*fraction,b=(float)Math.max(0,Math.min(1,(earned+inStudy)/goal))*w*fraction;
                 Path clip=new Path();clip.addRoundRect(0,0,w,h,radius,radius,Path.Direction.CW);c.save();c.clipPath(clip);
                 pen.setColor(Color.argb(92,Color.red(color),Color.green(color),Color.blue(color)));c.drawRect(0,0,b,h,pen);
                 pen.setColor(color);c.drawRect(0,0,a,h,pen);c.restore();
@@ -1313,6 +1319,7 @@ public class MainActivity extends Activity {
     private void credits(){
         List<JSONObject> a=list("modules");
         if(a.isEmpty()){note("需要从教务系统更新模块学分。");link("同步培养计划","校园认证",()->campusLogin(false));return;}
+        animateCreditBars=!creditsShown;creditsShown=true;
         Map<String,String> labels=RegistrarPlanDirect.moduleLabels(a);
         if(records.optBoolean("planTreePartial")){
             JSONObject preview=records.optJSONObject("plan-preview");
